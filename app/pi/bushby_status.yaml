@@ -60,7 +60,7 @@ automation:
             {% endfor %}
             {% set quiet = m.e is not none and is_state(m.e, 'unavailable')
                  and (now() - states[m.e].last_changed).total_seconds() < motion_quiet_days * 86400 %}
-            {% if not quiet %}
+            {% if not quiet and 'status_board_ignore' not in labels(d) %}
               {% set ns.l = ns.l + [device_attr(d, 'name_by_user') or device_attr(d, 'name')] %}
             {% endif %}
           {% endfor %}
