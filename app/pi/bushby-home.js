@@ -5,6 +5,7 @@
 // Everything loads from the folder this file sits in, so the folder can have any (hard-to-guess) name,
 // and it works both in the Home Assistant sidebar and in the Bushby app.
 const BASE = new URL("./", import.meta.url).href;
+window.__bushbyBase = BASE; // the model folder, so the page can load its own photos (28 Nov 2026)
 const SUFFIX = /^(assist__|ha-mcp-server-tool-search__)/;
 
 let HASS = null;
