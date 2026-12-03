@@ -9,8 +9,48 @@ const SUFFIX = /^(assist__|ha-mcp-server-tool-search__)/;
 
 let HASS = null;
 const hassListeners = new Set();
-// Shared with optional add-ons such as the Automations page
-window.__bushby = { hass: () => HASS, onHass: (cb) => { hassListeners.add(cb); return () => hassListeners.delete(cb); } };
+
+// History lines run on to "now" (3 Dec 2026, Worthing). Home Assistant only stores a history point when a
+// value changes, so in a quiet house a chart line stopped at the last change (hours ago) although the reading
+// still held. For history requests whose window ends now, add one point at now with each entity's current
+// state, so temperature, setting, radiator-on and boiler lines reach the right-hand edge. Past windows are
+// left alone. Nothing changes in Home Assistant; the page sees this through window.__bushby.hass().
+function historyToNow(msg, res) {
+  try {
+    if (!msg || msg.type !== "history/history_during_period" || !res || typeof res !== "object" || !HASS) return res;
+    const end = msg.end_time ? Date.parse(msg.end_time) : Date.now();
+    if (isFinite(end) && end < Date.now() - 120000) return res;
+    const t = Date.now();
+    Object.keys(res).forEach((id) => {
+      const arr = res[id], st = HASS.states && HASS.states[id];
+      if (!Array.isArray(arr) || !arr.length || !st) return;
+      const last = arr[arr.length - 1];
+      if (t - ((last.lu || last.lc) || 0) * 1000 < 60000) return;
+      const p = { s: st.state, lu: t / 1000 };
+      if ("a" in last) p.a = st.attributes;
+      arr.push(p);
+    });
+  } catch (e) { console.warn("Bushby history-to-now", e); }
+  return res;
+}
+const pageViews = new WeakMap();
+function pageHass() {
+  const h = HASS;
+  if (!h || typeof h.callWS !== "function") return h;
+  if (pageViews.has(h)) return pageViews.get(h);
+  const v = new Proxy(h, {
+    get(target, prop) {
+      if (prop === "callWS") return (msg) => target.callWS(msg).then((r) => historyToNow(msg, r));
+      const x = target[prop];
+      return typeof x === "function" ? x.bind(target) : x;
+    },
+  });
+  pageViews.set(h, v);
+  return v;
+}
+
+// Shared with the page and optional add-ons such as the Automations page
+window.__bushby = { hass: pageHass, onHass: (cb) => { hassListeners.add(cb); return () => hassListeners.delete(cb); } };
 const live = { listeners: new Set(), timer: null, last: 0, exposed: undefined };
 
 // ---------- live states, in the same text form as Home Assistant's GetLiveContext tool ----------
