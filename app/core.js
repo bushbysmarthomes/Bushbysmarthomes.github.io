@@ -243,9 +243,57 @@
     setInterval(() => { if (document.visibilityState === "visible") checkConn(); }, 30000);
     HAWS.subscribeEntities(conn, (ents) => {
       hass.states = ents;
-      if (!started) { started = true; document.body.appendChild(el); }
+      if (!started) { started = true; document.body.appendChild(el); setTimeout(() => setupPush(hass, base, conn), 4000); }
       el.hass = { ...hass };
     });
+  }
+
+  // ---------- push alerts (store app only, 6 Dec 2026) ----------
+  // In the Bushby store app (Capacitor), the phone signs itself in to the home's Home Assistant as a phone, the way the
+  // Home Assistant app does (mobile_app). Home Assistant then has a notify.mobile_app_bushby_... action for it, and sends
+  // each alert to the Bushby push service, which hands it to Firebase for delivery. In a browser this does nothing.
+  const PUSH_URL = "https://push.bushbysmarthomes.co.uk/notify";
+  async function setupPush(hass, base, conn) {
+    const C = window.Capacitor;
+    const PN = C && C.isNativePlatform && C.isNativePlatform() && C.Plugins && C.Plugins.PushNotifications;
+    if (!PN) return;
+    try {
+      let perm = await PN.checkPermissions();
+      if (perm.receive === "prompt" || perm.receive === "prompt-with-rationale") perm = await PN.requestPermissions();
+      if (perm.receive !== "granted") return;
+      try { await PN.createChannel({ id: "bushby_alerts", name: "Home alerts", description: "Leaks, doors, batteries and other alerts from your home", importance: 5, visibility: 1, vibration: true }); } catch (e) {}
+      const token = await new Promise((res, rej) => {
+        let done = false;
+        PN.addListener("registration", (t) => { if (!done) { done = true; res(t.value); } });
+        PN.addListener("registrationError", (e) => { if (!done) { done = true; rej(e); } });
+        PN.register();
+        setTimeout(() => { if (!done) { done = true; rej(new Error("no push token")); } }, 20000);
+      });
+      const key = "push:" + base;
+      const saved = (() => { try { return JSON.parse(store.get(key) || "null"); } catch (e) { return null; } })();
+      const ua = navigator.userAgent, m = ua.match(/Android\s+([\d.]+);\s*([^;)]+)/);
+      let model = (m && m[2] ? m[2].replace(/\s*Build\/.*$/, "").trim() : "phone").slice(0, 40);
+      if (/^K$/.test(model)) model = "phone"; // Chrome hides the real model ("Android 10; K")
+      const osv = m ? m[1] : "";
+      const app_data = { push_token: token, push_url: PUSH_URL };
+      if (saved && saved.webhook_id) {
+        if (saved.token === token) return;
+        const r = await fetch(base + "/api/webhook/" + saved.webhook_id, { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ type: "update_registration", data: { app_data, app_version: "0.4", device_name: saved.device_name, manufacturer: "Android", model, os_version: osv } }) });
+        if (r.ok) { store.set(key, JSON.stringify({ ...saved, token })); return; }
+        // registration was removed in Home Assistant: register again below
+      }
+      let who = "";
+      try { const u = await HAWS.getUser(conn); who = (u && u.name ? String(u.name).split(/\s+/)[0] : ""); } catch (e) {}
+      const device_name = ("Bushby " + (who || "phone") + " " + model).replace(/\s+/g, " ").trim().slice(0, 60);
+      const reg = await hass.callApi("POST", "mobile_app/registrations", {
+        device_id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),
+        app_id: "uk.co.bushbysmarthomes.app", app_name: "Bushby", app_version: "0.4",
+        device_name, manufacturer: "Android", model, os_name: "Android", os_version: osv,
+        supports_encryption: false, app_data,
+      });
+      if (reg && reg.webhook_id) store.set(key, JSON.stringify({ webhook_id: reg.webhook_id, token, device_name }));
+    } catch (e) { console.warn("Bushby push alerts not set up", e); }
   }
 
   // Wall screens: hide the phone/tablet bars and keep the screen on
