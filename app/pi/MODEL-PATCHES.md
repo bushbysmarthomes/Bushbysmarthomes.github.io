@@ -3,6 +3,9 @@
 The four .js files in this folder are generic: copy them next to a home's `home.html` in `/config/www/bushby-<random 12>/`.
 Nothing in them is home-specific. `bushby-home.js` loads `home.html`, then `bushby-automations.js`, which loads
 `bushby-quick.js` (Quick access) and then `bushby-menu.js` (phone menu).
+`bushby-automations.js` is the standard Alerts & automations page (6 Dec 2026): Alerts and Automations tabs list the
+standard choices this home's sensors support (ids `bushby_std_<key>`, settings kept in `variables.bushby`), All lists
+every automation. Alerts go to Bushby app phones by default.
 
 Each home's own `home.html` (its 3D model) must also contain the block below, placed straight after the renderer line:
 

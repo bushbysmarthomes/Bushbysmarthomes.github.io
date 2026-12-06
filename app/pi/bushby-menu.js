@@ -20,7 +20,7 @@ const ITEMS = [
   ["Around the home", "#vEl", "Electricity price", "live", "el"],
   ["Around the home", "#vClim", "Climate", "Temperature and humidity", "clim"],
   ["Around the home", "#vFly", "Flights", "Next flights", "fly"],
-  ["Setup", ".ba-open", "Automations", "Switch on, off or add new", "module"],
+  ["Setup", ".ba-open", "Alerts & automations", "Alerts, timers and more", "module"],
   ["Setup", ".bh-gear", "Sign out", "Sign out or change home", "action"],
 ];
 

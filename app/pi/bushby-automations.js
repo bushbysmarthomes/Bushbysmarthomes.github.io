@@ -1,14 +1,21 @@
-// Bushby Smart Homes: Automations page.
-// Adds an "Automations" button to the 3D home. "Mine" lists the home's automations (switch on/off, run now,
-// last run, details). "Add new" offers ready-made automations to set up with a few taps.
+// Bushby Smart Homes: Alerts & automations page.
+// One standard page for every home. "Alerts" and "Automations" list the standard choices, showing only the ones
+// this home's sensors and devices support. Each has one switch and its own settings; the customer controls all of
+// it. "All" lists every automation in the home (switch on/off, run now, delete). The heating schedule stays on the
+// Climate page; the Automations tab links to it.
+// Standard choices are saved as normal Home Assistant automations with ids "bushby_std_<key>" (or
+// "bushby_std_<key>__<n>" where a home can have several, like a light on with movement per room). Their settings
+// are kept inside the automation (variables.bushby), so the page reads them back to edit.
+// Alerts go to the Bushby app phones by default (notify.mobile_app_bushby_*), else every phone with the Home Assistant app.
 // Colours: Bushby light scheme (dark teal #08807C, light teal #4FD1C0, navy #0B1F33 on a light background).
-// Uses the signed-in person's own Home Assistant connection; creating or deleting needs an admin login.
+// Uses the signed-in person's own Home Assistant connection; saving or deleting needs an admin login.
 const B = window.__bushby;
 const hass = () => B.hass();
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const nameOf = (id) => { const s = hass().states[id]; return (s && s.attributes.friendly_name) || id; };
 const dc = (id) => String((hass().states[id] || {}).attributes?.device_class || "");
 const ents = (pred) => Object.keys(hass().states).filter(pred).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+const homeName = () => (hass().config && hass().config.location_name) || "Home";
 const ago = (iso) => {
   if (!iso) return "Never run";
   const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
@@ -20,122 +27,202 @@ const ago = (iso) => {
   return "Ran " + d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) + " " + d.toTimeString().slice(0, 5);
 };
 
-// ---------- who to notify ----------
-let notifyCache = null;
-async function notifyTargets() {
-  if (notifyCache) return notifyCache;
+// ---------- phones ----------
+let phoneCache = null;
+async function phones() {
+  if (phoneCache) return phoneCache;
   let svc = hass().services;
   if (!svc || !svc.notify) { try { svc = await hass().callWS({ type: "get_services" }); } catch (e) { svc = {}; } }
   const list = Object.keys((svc && svc.notify) || {}).filter((s) => s.startsWith("mobile_app_"));
-  notifyCache = list.map((s) => ({ id: s, label: s.replace(/^mobile_app_/, "").replace(/_/g, " ") + " (phone)" }));
-  return notifyCache;
+  const label = (s) => s.startsWith("mobile_app_bushby_")
+    ? s.replace(/^mobile_app_bushby_/, "").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()) + " (Bushby app)"
+    : s.replace(/^mobile_app_/, "").replace(/_/g, " ") + " (Home Assistant app)";
+  phoneCache = list.map((s) => ({ id: s, label: label(s), bushby: s.startsWith("mobile_app_bushby_") }));
+  return phoneCache;
 }
+const defaultPhones = (list) => { const b = list.filter((p) => p.bushby); return (b.length ? b : list).map((p) => p.id); };
 
-// ---------- ready-made automations ----------
+// ---------- what the home has ----------
 const isDomain = (...d) => (id) => d.includes(id.split(".")[0]);
-const LIGHTS = (id) => isDomain("light")(id) || (isDomain("switch")(id) && ["outlet", ""].includes(dc(id)) && !/dishwasher|power|silence|vario|hygiene|half load|intensive/i.test(nameOf(id)));
-const MOTION = (id) => isDomain("binary_sensor")(id) && ["motion", "occupancy", "presence"].includes(dc(id));
-const DOORS = (id) => isDomain("binary_sensor")(id) && ["door", "window", "opening", "garage_door"].includes(dc(id));
-const LEAKS = (id) => isDomain("binary_sensor")(id) && dc(id) === "moisture";
-const BATT = (id) => isDomain("sensor")(id) && dc(id) === "battery";
-const DEVICES = (id) => isDomain("sensor", "binary_sensor", "light", "switch")(id) && !/^sensor\.(sun|date|time)/.test(id);
-const notifyField = { id: "notify", label: "Send the alert to", type: "notify" };
+const reg = (id) => (hass().entities || {})[id] || {};
+const visible = (id) => { const r = reg(id); return !(r.hidden || r.hidden_by || r.entity_category); };
+const isGroup = (id) => Array.isArray((hass().states[id] || {}).attributes?.entity_id);
+const NOT_ROOM = /processor|cpu|\bpi\b|printer|nozzle|\bbed\b|spa|hot tub|outdoor|outside|fridge|freezer|chip|device temp|gateway|router|weather/i;
+const room = (id) => visible(id) && !NOT_ROOM.test(nameOf(id) + " " + id);
+const bs = (...cls) => (id) => isDomain("binary_sensor")(id) && cls.includes(dc(id)) && room(id);
+const sn = (...cls) => (id) => isDomain("sensor")(id) && cls.includes(dc(id)) && room(id);
+// Same rules as Quick access: no setting switches (dishwasher options, LEDs), nothing that must stay on (Pi, router).
+const SETTING = /dishwasher|washer|dryer|oven|hob|fridge|freezer|half load|hygiene|intensive|silence|vario|child lock|do not disturb|led indicator|power.?on behaviou?r|alarm enabled|display|camera|mode control|filter cycle/i;
+const KEEP_ON = /\b(pi|hub|router|server|modem|nas|fridge|freezer|boiler)\b/i;
+const LAMPISH = /lamp|light|lys|lampe/i;
+const isPlug = (id) => isDomain("switch")(id) && visible(id) && !isGroup(id) && ["outlet", "switch", ""].includes(dc(id)) && !SETTING.test(nameOf(id)) && !KEEP_ON.test(nameOf(id));
+const LIGHTS = (id) => (isDomain("light")(id) && visible(id) && !isGroup(id) && !/printer|chamber/i.test(nameOf(id))) || (isPlug(id) && LAMPISH.test(nameOf(id)));
+const PLUGS = isPlug;
+const LIGHTS_PLUGS = (id) => LIGHTS(id) || PLUGS(id);
+const MOTION = bs("motion", "occupancy", "presence");
+const DOORS = bs("door", "window", "opening", "garage_door");
+const WINDOWS = bs("window", "door", "opening");
+const LEAKS = bs("moisture");
+const SMOKE = bs("smoke", "carbon_monoxide", "gas");
+const TEMP = sn("temperature");
+const HUM = sn("humidity");
+const CO2 = sn("carbon_dioxide");
+const POWER = sn("power");
+const BATT = (id) => sn("battery")(id) && !/_battery_level$/.test(id) && !/phone|tablet|\btb\d|\bsm-|pixel|iphone|ipad|bushby/i.test(nameOf(id) + " " + id);
+const WATCH = (id) => bs("door", "window", "opening", "moisture", "smoke", "carbon_monoxide", "gas", "motion", "occupancy", "presence")(id)
+  || sn("temperature", "humidity", "carbon_dioxide")(id) || (isDomain("climate")(id) && visible(id));
+const WATCH_DEF = (id) => !["motion", "occupancy", "presence"].includes(dc(id)); // motion sensors only talk when they see someone
+const CLIM = (id) => isDomain("climate")(id) && room(id);
+const has = (p) => () => ents(p).length > 0;
+const people = () => !!hass().states["zone.home"];
+
+// ---------- building blocks ----------
 const mins = (n) => ({ hours: Math.floor(n / 60), minutes: n % 60, seconds: 0 });
 const turn = (on, ids) => ({ action: on ? "homeassistant.turn_on" : "homeassistant.turn_off", target: { entity_id: ids } });
-const notifyAction = (f, title, message) => ({ action: "notify." + f.notify, data: { title, message } });
+const tell = (f, title, message, tag, urgent) => (f.phones || []).map((p) => ({
+  action: "notify." + p, continue_on_error: true,
+  data: { title: homeName() + ": " + title, message, data: Object.assign({ tag }, urgent ? { priority: "high", ttl: 0 } : {}) },
+}));
+const DAYS = { "Every day": null, Weekdays: ["mon", "tue", "wed", "thu", "fri"], Weekends: ["sat", "sun"], "Fridays to Sundays": ["fri", "sat", "sun"] };
+// A restart or a sensor dropping out re-arms a numeric_state trigger, so skip runs that start from unavailable.
+const real = [{ condition: "template", value_template: "{{ trigger.from_state is not none and trigger.from_state.state not in ['unavailable', 'unknown'] }}" }];
+const dayCond = (d) => (DAYS[d] ? [{ condition: "time", weekday: DAYS[d] }] : []);
+const phonesF = { id: "phones", label: "Send the alert to", type: "phones" };
+const offset = (o) => { const a = Math.abs(+o); return (+o < 0 ? "-" : "") + `${String(Math.floor(a / 60)).padStart(2, "0")}:${String(a % 60).padStart(2, "0")}:00`; };
 
-const TEMPLATES = [
-  {
-    key: "away_off", icon: "away_off", title: "Lights off when everyone leaves",
-    desc: "When nobody is home for a while, every light switches off. Uses the phones signed in to Home Assistant to know who is home.",
-    needs: () => !!hass().states["zone.home"],
-    fields: [{ id: "mins", label: "Once everyone has been out for", type: "number", unit: "minutes", def: 10, min: 1, max: 240 }],
-    build: (f) => ({ triggers: [{ trigger: "numeric_state", entity_id: "zone.home", below: 1, for: mins(+f.mins) }], conditions: [], actions: [{ action: "light.turn_off", target: { entity_id: "all" } }], mode: "single" }),
-  },
-  {
-    key: "night_off", icon: "night_off", title: "All lights off at bedtime",
-    desc: "Every light in the home switches off at the time you choose, every night.",
-    fields: [{ id: "time", label: "Time", type: "time", def: "23:30" }],
-    build: (f) => ({ triggers: [{ trigger: "time", at: f.time + ":00" }], conditions: [], actions: [{ action: "light.turn_off", target: { entity_id: "all" } }], mode: "single" }),
-  },
-  {
-    key: "sunset_on", icon: "sunset_on", title: "Lights on at sunset",
-    desc: "The lights you pick come on when the sun goes down, every day of the year.",
-    fields: [
-      { id: "lights", label: "Lights", type: "entities", filter: LIGHTS, min: 1 },
-      { id: "offset", label: "Minutes before (−) or after (+) sunset", type: "number", unit: "minutes", def: -15, min: -120, max: 120 },
-    ],
+// ---------- the standard list ----------
+// kind: alert or auto. needs: shown only when it returns true. multi: the home can have several.
+// also: words in other automations' names that mean this home may already do it another way.
+const STD = [
+  // ---- Alerts ----
+  { key: "leak", kind: "alert", icon: "leak", title: "Water leak", also: /leak/i, needs: has(LEAKS),
+    desc: "An urgent alert the moment a leak sensor gets wet, repeated every 5 minutes until it's dry.",
+    fields: [{ id: "sensors", label: "Leak sensors", type: "entities", filter: LEAKS, min: 1 }, { id: "repeat", label: "Repeat every 5 minutes while it's wet (up to 6 times)", type: "check", def: true }, phonesF],
     build: (f) => {
-      const o = +f.offset, a = Math.abs(o);
-      return { triggers: [{ trigger: "sun", event: "sunset", offset: (o < 0 ? "-" : "") + `${String(Math.floor(a / 60)).padStart(2, "0")}:${String(a % 60).padStart(2, "0")}:00` }], conditions: [], actions: [turn(true, f.lights)], mode: "single" };
-    },
-  },
-  {
-    key: "motion_light", icon: "motion_light", title: "Light on with movement",
-    desc: "A light comes on when someone walks in, and goes off again when the room has been empty for a while.",
-    fields: [
-      { id: "sensor", label: "Motion sensor", type: "entity", filter: MOTION },
-      { id: "lights", label: "Lights", type: "entities", filter: LIGHTS, min: 1 },
-      { id: "mins", label: "Switch off after no movement for", type: "number", unit: "minutes", def: 2, min: 1, max: 120 },
-      { id: "dark", label: "Only when it's dark outside", type: "check", def: true },
-    ],
-    build: (f) => ({
-      triggers: [{ trigger: "state", entity_id: f.sensor, to: "on" }],
-      conditions: f.dark ? [{ condition: "state", entity_id: "sun.sun", state: "below_horizon" }] : [],
-      actions: [turn(true, f.lights), { wait_for_trigger: [{ trigger: "state", entity_id: f.sensor, to: "off", for: mins(+f.mins) }] }, turn(false, f.lights)],
-      mode: "restart",
-    }),
-  },
-  {
-    key: "leak_alert", icon: "leak_alert", title: "Water leak alert",
-    desc: "Your phone gets an alert the moment a leak sensor detects water.",
-    fields: [{ id: "sensors", label: "Leak sensors", type: "entities", filter: LEAKS, min: 1, all: true }, notifyField],
-    build: (f) => ({ triggers: [{ trigger: "state", entity_id: f.sensors, to: "on" }], conditions: [], actions: [notifyAction(f, "Water leak!", "{{ trigger.to_state.name }} has detected water.")], mode: "queued" }),
-  },
-  {
-    key: "door_open", icon: "door_open", title: "Door left open alert",
-    desc: "Your phone gets an alert if a door or window stays open too long.",
-    fields: [
-      { id: "doors", label: "Doors and windows", type: "entities", filter: DOORS, min: 1, all: true },
-      { id: "mins", label: "Alert after it's been open for", type: "number", unit: "minutes", def: 10, min: 1, max: 240 },
-      notifyField,
-    ],
-    build: (f) => ({ triggers: [{ trigger: "state", entity_id: f.doors, to: "on", for: mins(+f.mins) }], conditions: [], actions: [notifyAction(f, "Left open", `{{ trigger.to_state.name }} has been open for ${+f.mins} minutes.`)], mode: "queued" }),
-  },
-  {
-    key: "low_battery", icon: "low_battery", title: "Low battery alert",
-    desc: "Your phone gets an alert when a sensor's battery runs low, so it never goes quiet without warning.",
-    fields: [
-      { id: "sensors", label: "Batteries to watch", type: "entities", filter: BATT, min: 1, all: true },
-      { id: "level", label: "Alert below", type: "number", unit: "%", def: 15, min: 5, max: 50 },
-      notifyField,
-    ],
-    build: (f) => ({ triggers: [{ trigger: "numeric_state", entity_id: f.sensors, below: +f.level }], conditions: [], actions: [notifyAction(f, "Battery low", "{{ trigger.to_state.name }} is at {{ trigger.to_state.state }}%.")], mode: "queued" }),
-  },
-  {
-    key: "offline_alert", icon: "offline_alert", title: "Device offline alert",
-    desc: "Your phone gets an alert when a device stops answering, so you know before it matters.",
-    fields: [
-      { id: "devices", label: "Devices to watch", type: "entities", filter: DEVICES, min: 1 },
-      { id: "mins", label: "Alert after it's been offline for", type: "number", unit: "minutes", def: 60, min: 5, max: 1440 },
-      notifyField,
-    ],
-    build: (f) => ({ triggers: [{ trigger: "state", entity_id: f.devices, to: "unavailable", for: mins(+f.mins) }], conditions: [], actions: [notifyAction(f, "Device offline", `{{ trigger.to_state.name }} has been offline for ${+f.mins} minutes.`)], mode: "queued" }),
-  },
+      const say = tell(f, "Water leak", "{{ trigger.to_state.name }} is wet. Check it now.", "leak-{{ trigger.entity_id }}", true);
+      return { triggers: [{ trigger: "state", entity_id: f.sensors, to: "on" }], conditions: [],
+        actions: f.repeat ? [{ repeat: { count: 6, sequence: [...say, { delay: { minutes: 5 } }, { if: [{ condition: "template", value_template: "{{ is_state(trigger.entity_id, 'off') }}" }], then: [{ stop: "Dry again" }] }] } }] : say,
+        mode: "parallel", max: 10 };
+    } },
+  { key: "smoke", kind: "alert", icon: "smoke", title: "Smoke, CO or gas alarm", also: /smoke|fire|carbon|\bco\b|gas/i, needs: has(SMOKE),
+    desc: "An urgent alert when a smoke, carbon monoxide or gas alarm goes off, even when nobody is home to hear it.",
+    fields: [{ id: "sensors", label: "Alarms", type: "entities", filter: SMOKE, min: 1 }, phonesF],
+    build: (f) => ({ triggers: [{ trigger: "state", entity_id: f.sensors, to: "on" }], conditions: [], actions: tell(f, "Alarm going off", "{{ trigger.to_state.name }} has gone off.", "alarm-{{ trigger.entity_id }}", true), mode: "parallel", max: 10 }) },
+  { key: "door_open", kind: "alert", icon: "door", title: "Door or window left open", also: /(door|window).*open|left open/i, needs: has(DOORS),
+    desc: "An alert when a door or window stays open longer than you choose.",
+    fields: [{ id: "doors", label: "Doors and windows", type: "entities", filter: DOORS, min: 1 }, { id: "mins", label: "Alert once it's been open for", type: "number", unit: "minutes", def: 10, min: 1, max: 240 }, { id: "empty", label: "Only when nobody is home", type: "check", def: false, needs: people }, phonesF],
+    build: (f) => ({ triggers: [{ trigger: "state", entity_id: f.doors, to: "on", for: mins(+f.mins) }], conditions: f.empty ? [{ condition: "numeric_state", entity_id: "zone.home", below: 1 }] : [],
+      actions: tell(f, "Left open", `{{ trigger.to_state.name }} has been open for ${+f.mins} minutes.`, "open-{{ trigger.entity_id }}"), mode: "parallel", max: 10 }) },
+  { key: "door_away", kind: "alert", icon: "away", title: "Door opened while nobody is home", also: /while (empty|away)|nobody/i, needs: () => people() && has(DOORS)(),
+    desc: "An alert if a door or window opens while everyone is out. Uses the phones signed in to the home to know who is in.",
+    fields: [{ id: "doors", label: "Doors and windows", type: "entities", filter: DOORS, min: 1 }, phonesF],
+    build: (f) => ({ triggers: [{ trigger: "state", entity_id: f.doors, from: "off", to: "on" }], conditions: [{ condition: "numeric_state", entity_id: "zone.home", below: 1 }],
+      actions: tell(f, "Door opened", "{{ trigger.to_state.name }} opened at {{ now().strftime('%H:%M') }} and nobody is home.", "away-{{ trigger.entity_id }}", true), mode: "parallel", max: 10 }) },
+  { key: "cold", kind: "alert", icon: "cold", title: "Too cold (frost risk)", also: /cold|frost/i, needs: has(TEMP),
+    desc: "An alert when a room stays below the temperature you choose, so pipes don't freeze and you know the heating has stopped.",
+    fields: [{ id: "sensors", label: "Rooms to watch", type: "entities", filter: TEMP, min: 1 }, { id: "limit", label: "Alert below", type: "number", unit: "°C", def: 8, min: 0, max: 18 }, { id: "mins", label: "For at least", type: "number", unit: "minutes", def: 30, min: 5, max: 240 }, phonesF],
+    build: (f) => ({ triggers: [{ trigger: "numeric_state", entity_id: f.sensors, below: +f.limit, for: mins(+f.mins) }], conditions: real,
+      actions: tell(f, "Getting cold", "{{ trigger.to_state.name }} is {{ trigger.to_state.state }} °C. Check the heating.", "cold-{{ trigger.entity_id }}", true), mode: "parallel", max: 10 }) },
+  { key: "damp", kind: "alert", icon: "damp", title: "Damp (high humidity)", also: /damp|humid|mould/i, needs: has(HUM),
+    desc: "An alert when a room stays very humid for a long time, which leads to mould. A shower on its own won't set it off.",
+    fields: [{ id: "sensors", label: "Rooms to watch", type: "entities", filter: HUM, min: 1 }, { id: "limit", label: "Alert above", type: "number", unit: "%", def: 75, min: 50, max: 95 }, { id: "mins", label: "For at least", type: "number", unit: "minutes", def: 120, min: 30, max: 720 }, phonesF],
+    build: (f) => ({ triggers: [{ trigger: "numeric_state", entity_id: f.sensors, above: +f.limit, for: mins(+f.mins) }], conditions: real,
+      actions: tell(f, "Damp", "{{ trigger.to_state.name }} has been above " + +f.limit + "% for a while. Open a window or run the extractor.", "damp-{{ trigger.entity_id }}"), mode: "parallel", max: 10 }) },
+  { key: "co2", kind: "alert", icon: "air", title: "Stuffy air (CO₂)", also: /co2|co₂|air quality|stuffy/i, needs: has(CO2),
+    desc: "An alert when the air gets stuffy, so you know to open a window.",
+    fields: [{ id: "sensors", label: "Air quality monitors", type: "entities", filter: CO2, min: 1 }, { id: "limit", label: "Alert above", type: "number", unit: "ppm", def: 1400, min: 800, max: 3000 }, { id: "mins", label: "For at least", type: "number", unit: "minutes", def: 15, min: 5, max: 120 }, phonesF],
+    build: (f) => ({ triggers: [{ trigger: "numeric_state", entity_id: f.sensors, above: +f.limit, for: mins(+f.mins) }], conditions: real,
+      actions: tell(f, "Stuffy air", "CO₂ in {{ trigger.to_state.name }} is {{ trigger.to_state.state }} ppm. Open a window.", "co2-{{ trigger.entity_id }}"), mode: "parallel", max: 10 }) },
+  { key: "left_on", kind: "alert", icon: "plug", title: "Appliance left on", multi: true, also: /left on/i, needs: has(POWER),
+    desc: "An alert when something on a smart plug (an iron, a heater, hair straighteners) has been drawing power too long, and it can switch the plug off.",
+    fields: [{ id: "name", label: "What's plugged in", type: "text", def: "Iron" }, { id: "power", label: "Its plug's power reading", type: "entity", filter: POWER }, { id: "watts", label: "Counts as on above", type: "number", unit: "W", def: 5, min: 1, max: 3000 }, { id: "mins", label: "Alert after", type: "number", unit: "minutes", def: 30, min: 1, max: 720 }, { id: "cut", label: "Then switch this plug off (optional)", type: "entity", filter: PLUGS, optional: true }, phonesF],
+    title2: (f) => f.name,
+    build: (f) => ({ triggers: [{ trigger: "numeric_state", entity_id: f.power, above: +f.watts, for: mins(+f.mins) }], conditions: real,
+      actions: [...tell(f, f.name + " left on", `${f.name} has been on for ${+f.mins} minutes.` + (f.cut ? " It's been switched off." : ""), "left-on-" + f.power, true), ...(f.cut ? [turn(false, [f.cut])] : [])], mode: "single" }) },
+  { key: "done", kind: "alert", icon: "done", title: "Appliance finished", multi: true, also: /done|finished/i, needs: has(POWER),
+    desc: "A message when the washing machine, dryer or dishwasher on a smart plug finishes.",
+    fields: [{ id: "name", label: "Appliance", type: "text", def: "Washing machine" }, { id: "power", label: "Its plug's power reading", type: "entity", filter: POWER }, { id: "watts", label: "Running above", type: "number", unit: "W", def: 10, min: 2, max: 3000 }, phonesF],
+    title2: (f) => f.name,
+    build: (f) => ({ triggers: [{ trigger: "numeric_state", entity_id: f.power, above: +f.watts, for: mins(2) }], conditions: real,
+      actions: [{ wait_for_trigger: [{ trigger: "numeric_state", entity_id: f.power, below: 3, for: mins(5) }], timeout: "08:00:00", continue_on_timeout: false }, ...tell(f, f.name + " finished", `${f.name} has finished.`, "done-" + f.power)], mode: "single" }) },
+  { key: "battery", kind: "alert", icon: "battery", title: "Low battery", also: /battery/i, needs: has(BATT),
+    desc: "An alert when a sensor's battery runs low, so it never goes quiet without warning.",
+    fields: [{ id: "sensors", label: "Batteries to watch", type: "entities", filter: BATT, min: 1 }, { id: "level", label: "Alert below", type: "number", unit: "%", def: 20, min: 5, max: 50 }, phonesF],
+    build: (f) => ({ triggers: [{ trigger: "numeric_state", entity_id: f.sensors, below: +f.level }], conditions: real,
+      actions: tell(f, "Battery low", "{{ trigger.to_state.name }} is at {{ trigger.to_state.state }}%. Change it soon.", "battery-{{ trigger.entity_id }}"), mode: "parallel", max: 10 }) },
+  { key: "offline", kind: "alert", icon: "offline", title: "Device stopped responding", also: /offline|not responding|unavailable/i, needs: has(WATCH),
+    desc: "An alert when a sensor or radiator valve stops answering, so you know before it matters. Motion sensors are left out unless you tick them: they only talk when they see someone.",
+    fields: [{ id: "devices", label: "Devices to watch", type: "entities", filter: WATCH, pre: WATCH_DEF, min: 1 }, { id: "hours", label: "Alert once it's been silent for", type: "number", unit: "hours", def: 6, min: 1, max: 72 }, phonesF],
+    build: (f) => ({ triggers: [{ trigger: "state", entity_id: f.devices, to: "unavailable", for: mins(60 * f.hours) }], conditions: [],
+      actions: tell(f, "Device not responding", "{{ trigger.to_state.name }} hasn't answered for " + +f.hours + " hours. It may need a new battery.", "offline-{{ trigger.entity_id }}"), mode: "parallel", max: 10 }) },
+
+  // ---- Automations ----
+  { key: "away_off", kind: "auto", icon: "away", title: "Switch off when everyone leaves", also: /gone out|everyone leaves|nobody home/i, needs: () => people() && has(LIGHTS)(),
+    desc: "Once everyone has been out for a while, the lights and plugs you pick switch off. Uses the phones signed in to the home to know who is in.",
+    fields: [{ id: "devices", label: "Switch off", type: "entities", filter: LIGHTS_PLUGS, pre: LIGHTS, min: 1 }, { id: "mins", label: "Once everyone has been out for", type: "number", unit: "minutes", def: 10, min: 1, max: 240 }],
+    build: (f) => ({ triggers: [{ trigger: "numeric_state", entity_id: "zone.home", below: 1, for: mins(+f.mins) }], conditions: [], actions: [turn(false, f.devices)], mode: "single" }) },
+  { key: "welcome", kind: "auto", icon: "home", title: "Lights on when you get home after dark", also: /arriv|welcome|get home/i, needs: () => people() && has(LIGHTS)(),
+    desc: "When the first person gets home after dark, the lights you pick come on.",
+    fields: [{ id: "lights", label: "Lights", type: "entities", filter: LIGHTS, min: 1 }],
+    build: (f) => ({ triggers: [{ trigger: "numeric_state", entity_id: "zone.home", above: 0 }], conditions: [{ condition: "state", entity_id: "sun.sun", state: "below_horizon" }], actions: [turn(true, f.lights)], mode: "single" }) },
+  { key: "sunset", kind: "auto", icon: "sunset", title: "Lights on at sunset", also: /sunset/i, needs: has(LIGHTS),
+    desc: "The lights you pick come on around sunset all year, and can go off again at a set time.",
+    fields: [{ id: "lights", label: "Lights", type: "entities", filter: LIGHTS, min: 1 }, { id: "offset", label: "Minutes before (−) or after (+) sunset", type: "number", unit: "minutes", def: -15, min: -120, max: 120 }, { id: "off", label: "Switch off at (leave empty to keep them on)", type: "time", def: "", optional: true }],
+    build: (f) => ({ triggers: [{ trigger: "sun", event: "sunset", offset: offset(f.offset), id: "on" }, ...(f.off ? [{ trigger: "time", at: f.off + ":00", id: "off" }] : [])], conditions: [],
+      actions: [{ choose: [{ conditions: [{ condition: "trigger", id: "on" }], sequence: [turn(true, f.lights)] }], default: [turn(false, f.lights)] }], mode: "single" }) },
+  { key: "bedtime", kind: "auto", icon: "night", title: "Lights off at bedtime", also: /bedtime|all lights off/i, needs: has(LIGHTS),
+    desc: "The lights you pick switch off at the time you choose.",
+    fields: [{ id: "lights", label: "Lights", type: "entities", filter: LIGHTS, pre: isDomain("light"), min: 1 }, { id: "time", label: "Time", type: "time", def: "23:30" }, { id: "days", label: "Days", type: "select", options: Object.keys(DAYS), def: "Every day" }],
+    build: (f) => ({ triggers: [{ trigger: "time", at: f.time + ":00" }], conditions: dayCond(f.days), actions: [turn(false, f.lights)], mode: "single" }) },
+  { key: "motion", kind: "auto", icon: "motion", title: "Light on with movement", multi: true, also: /movement|motion/i, needs: () => has(MOTION)() && has(LIGHTS)(),
+    desc: "A light comes on when someone walks in, and goes off once the room has been empty for a while. Add one per room.",
+    fields: [{ id: "sensor", label: "Motion sensor", type: "entity", filter: MOTION }, { id: "lights", label: "Lights", type: "entities", filter: LIGHTS, pre: () => false, min: 1 }, { id: "mins", label: "Switch off after no movement for", type: "number", unit: "minutes", def: 2, min: 1, max: 120 }, { id: "dark", label: "Only when it's dark outside", type: "check", def: true }],
+    title2: (f) => nameOf(f.sensor).replace(/\s*(motion|presence|occupancy)( sensor)?\s*$/i, ""),
+    build: (f) => ({ triggers: [{ trigger: "state", entity_id: f.sensor, to: "on" }], conditions: f.dark ? [{ condition: "state", entity_id: "sun.sun", state: "below_horizon" }] : [],
+      actions: [turn(true, f.lights), { wait_for_trigger: [{ trigger: "state", entity_id: f.sensor, to: "off", for: mins(+f.mins) }] }, turn(false, f.lights)], mode: "restart" }) },
+  { key: "timer", kind: "auto", icon: "timer", title: "Lights and plugs on a timer", multi: true, also: /timer/i, needs: has(LIGHTS),
+    desc: "Switch lights or plugs on and off at set times, on the days you choose. Add as many timers as you like.",
+    fields: [{ id: "name", label: "Name", type: "text", def: "Evening lamps" }, { id: "devices", label: "Lights and plugs", type: "entities", filter: LIGHTS_PLUGS, pre: () => false, min: 1 }, { id: "on", label: "On at", type: "time", def: "17:00" }, { id: "off", label: "Off at", type: "time", def: "23:00" }, { id: "days", label: "Days", type: "select", options: Object.keys(DAYS), def: "Every day" }],
+    title2: (f) => f.name,
+    build: (f) => ({ triggers: [{ trigger: "time", at: f.on + ":00", id: "on" }, { trigger: "time", at: f.off + ":00", id: "off" }], conditions: dayCond(f.days),
+      actions: [{ choose: [{ conditions: [{ condition: "trigger", id: "on" }], sequence: [turn(true, f.devices)] }], default: [turn(false, f.devices)] }], mode: "single" }) },
+  { key: "window_heat", kind: "auto", icon: "window", title: "Heating pauses while a window is open", also: /window.*heat|heat.*window/i, needs: () => has(CLIM)() && has(WINDOWS)(),
+    desc: "When a window or door stays open, the radiators you pick switch off, then go back to how they were once it's closed.",
+    fields: [{ id: "windows", label: "Windows and doors", type: "entities", filter: WINDOWS, min: 1 }, { id: "heat", label: "Radiators or thermostats", type: "entities", filter: CLIM, min: 1 }, { id: "mins", label: "Once it's been open for", type: "number", unit: "minutes", def: 3, min: 1, max: 60 }],
+    build: (f) => ({ variables: { wins: f.windows }, triggers: [{ trigger: "state", entity_id: f.windows, to: "on", for: mins(+f.mins) }], conditions: [],
+      actions: [{ action: "scene.create", data: { scene_id: "bushby_window_heat", snapshot_entities: f.heat } }, { action: "climate.turn_off", target: { entity_id: f.heat }, continue_on_error: true },
+        { wait_template: "{{ wins | select('is_state', 'on') | list | count == 0 }}", timeout: "12:00:00", continue_on_timeout: true }, { delay: { minutes: 1 } },
+        { action: "scene.turn_on", target: { entity_id: "scene.bushby_window_heat" } }], mode: "single" }) },
 ];
+// Sensors a home could add to get more alerts (shown as one line under the list).
+const MISSING = [["leak sensor", LEAKS], ["smoke alarm", SMOKE], ["door sensor", DOORS], ["temperature sensor", TEMP], ["humidity sensor", HUM], ["smart plug with power reading", POWER], ["motion sensor", MOTION]];
 
 const SVGI = {
-  away_off: '<path d="M14 3h5v18h-5"/><path d="M10 12H3"/><path d="m6 9-3 3 3 3"/>',
-  night_off: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
-  sunset_on: '<path d="M3 18h18"/><path d="M7 18a5 5 0 0 1 10 0"/><path d="M12 6v3"/><path d="m5.6 10.6 1.4 1.4"/><path d="m18.4 10.6-1.4 1.4"/><path d="M9 22h6"/>',
-  motion_light: '<circle cx="13" cy="4" r="2"/><path d="m9 21 2-6 3 3v3"/><path d="m6 12 3-3 4 1 3 3"/><path d="m11 15-1-5"/>',
-  leak_alert: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>',
-  door_open: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/>',
-  low_battery: '<rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2"/><path d="M5 10v4"/>',
-  offline_alert: '<path d="M2 8.8a15 15 0 0 1 4.2-2.6"/><path d="M10.3 5.1A15 15 0 0 1 22 8.8"/><path d="M5 12.5a10 10 0 0 1 3.5-2"/><path d="M15.5 10.6a10 10 0 0 1 3.5 1.9"/><path d="M8.5 16a5 5 0 0 1 7 0"/><path d="M12 20h.01"/><path d="m3 3 18 18"/>',
+  leak: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>',
+  smoke: '<path d="M12 22c4 0 7-2.7 7-6.5 0-3-2-5.5-3.5-7-.5 2-1.5 3-3 3.5.5-3-1-6.5-4-9 0 4-4.5 6.5-4.5 12C4 19.3 7.6 22 12 22z"/>',
+  door: '<path d="M4 21h16"/><path d="M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17"/><path d="M14 12h.01"/>',
+  away: '<path d="M14 3h5v18h-5"/><path d="M10 12H3"/><path d="m6 9-3 3 3 3"/>',
+  cold: '<path d="M12 2v20"/><path d="m17 5-5 3-5-3"/><path d="m17 19-5-3-5 3"/><path d="M2 12h20"/><path d="m5 7 3 5-3 5"/><path d="m19 7-3 5 3 5"/>',
+  damp: '<path d="M7 16a4 4 0 1 1 1-7.9A5 5 0 0 1 17.6 9 3.5 3.5 0 0 1 17 16z"/><path d="M8 19v1"/><path d="M12 19v2"/><path d="M16 19v1"/>',
+  air: '<path d="M3 8h11a3 3 0 1 0-3-3"/><path d="M3 12h16a3 3 0 1 1-3 3"/><path d="M3 16h7"/>',
+  plug: '<path d="M9 2v6"/><path d="M15 2v6"/><path d="M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v4"/>',
+  done: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+  battery: '<rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2"/><path d="M5 10v4"/>',
+  offline: '<path d="M2 8.8a15 15 0 0 1 4.2-2.6"/><path d="M10.3 5.1A15 15 0 0 1 22 8.8"/><path d="M5 12.5a10 10 0 0 1 3.5-2"/><path d="M15.5 10.6a10 10 0 0 1 3.5 1.9"/><path d="M8.5 16a5 5 0 0 1 7 0"/><path d="M12 20h.01"/><path d="m3 3 18 18"/>',
+  home: '<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/>',
+  sunset: '<path d="M3 18h18"/><path d="M7 18a5 5 0 0 1 10 0"/><path d="M12 6v3"/><path d="m5.6 10.6 1.4 1.4"/><path d="m18.4 10.6-1.4 1.4"/><path d="M9 22h6"/>',
+  night: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+  motion: '<circle cx="13" cy="4" r="2"/><path d="m9 21 2-6 3 3v3"/><path d="m6 12 3-3 4 1 3 3"/><path d="m11 15-1-5"/>',
+  timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M9 2h6"/>',
+  window: '<rect x="4" y="3" width="16" height="18" rx="1"/><path d="M12 3v18"/><path d="M4 12h16"/>',
+  heat: '<path d="M8 3c-1.5 2 1.5 3 0 5"/><path d="M12 3c-1.5 2 1.5 3 0 5"/><path d="M16 3c-1.5 2 1.5 3 0 5"/><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11v10"/><path d="M12 11v10"/><path d="M17 11v10"/>',
 };
-const icon = (k) => `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SVGI[k] || SVGI.offline_alert}</svg>`;
+const icon = (k) => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SVGI[k] || SVGI.offline}</svg>`;
 const why = (err) => { const m = String((err && (err.message || err.code)) || err || ""); return /time|connect|socket|lost|network/i.test(m) ? "The connection to the home dropped. Try again in a moment." : "Home Assistant didn't accept that. Try again, or ask Bushby Smart Homes."; };
+const adminMsg = (err, what) => /401|403|unauthor|admin/i.test(String(err && (err.message || err.body || err.status_code || err)))
+  ? `Only a Home Assistant admin can ${what} automations. Ask Bushby Smart Homes, or sign in as an admin.`
+  : `Couldn't ${what} it. ${why(err)}`;
+const CSS_ESC = (s) => (window.CSS && CSS.escape ? CSS.escape(s) : s.replace(/"/g, '\\"'));
 
 // ---------- page ----------
 const STYLE = `
@@ -147,52 +234,63 @@ const STYLE = `
 .ba-back{border:1.5px solid #B9D3CE;background:#fff;color:#0B1F33;border-radius:10px;height:42px;padding:0 14px;font:700 15px system-ui,sans-serif;cursor:pointer;white-space:nowrap}
 .ba-x{border:1.5px solid #CFE3DF;background:#FFFFFF;color:#0B1F33;border-radius:12px;width:44px;height:44px;font-size:20px;cursor:pointer}
 .ba-tabs{display:flex;gap:4px;margin-bottom:12px;background:#E6F0EE;border-radius:12px;padding:4px}
-.ba-tab{flex:1;min-height:44px;padding:10px;border-radius:9px;border:0;background:transparent;color:#4A5B68;font:600 15px system-ui,sans-serif;cursor:pointer}
+.ba-tab{flex:1;min-height:44px;padding:10px 6px;border-radius:9px;border:0;background:transparent;color:#4A5B68;font:600 15px system-ui,sans-serif;cursor:pointer}
 .ba-tab[aria-selected=true]{background:#FFFFFF;color:#0B1F33;font-weight:700;box-shadow:0 1px 3px rgba(11,31,51,.15)}
-.ba-tab:focus-visible,.ba-sw:focus-visible,.ba-btn:focus-visible,.ba-tpl:focus-visible,.ba-x:focus-visible,.ba-back:focus-visible,.ba-search:focus-visible{outline:3px solid #4FD1C0;outline-offset:2px}
-.ba-tpl:hover{border-color:#08807C}
+.ba-tab:focus-visible,.ba-sw:focus-visible,.ba-btn:focus-visible,.ba-x:focus-visible,.ba-back:focus-visible,.ba-search:focus-visible,.ba-name:focus-visible{outline:3px solid #4FD1C0;outline-offset:2px}
 .ba-search{width:100%;box-sizing:border-box;padding:11px 12px;border-radius:12px;border:1px solid #CFE3DF;background:#FFFFFF;color:#0B1F33;font:inherit;margin-bottom:10px;outline:none}
 .ba-list{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;display:grid;gap:8px;align-content:start;padding-bottom:8px}
+.ba-intro{color:#4A5B68;font-size:14px;margin:0 2px 4px}
 .ba-item{background:#FFFFFF;border:1px solid #CFE3DF;border-radius:14px;padding:12px}
+.ba-item.on{border-color:#8FCFC6}
 .ba-row{display:flex;align-items:center;gap:10px}
-.ba-name{flex:1;min-width:0}
-.ba-name b{display:block;font-weight:650;overflow:hidden;text-overflow:ellipsis}
+.ba-name{flex:1;min-width:0;background:none;border:0;padding:0;text-align:left;color:inherit;font:inherit;cursor:pointer}
+.ba-name b{display:block;font-weight:650}
 .ba-name small{color:#4A5B68}
+.ba-ico{flex:none;width:40px;height:40px;border-radius:11px;background:#E6F4F2;color:#08807C;display:grid;place-items:center}
 .ba-sw{position:relative;width:50px;height:30px;flex:none;border-radius:15px;border:0;background:#B7C5CC;cursor:pointer;transition:background .2s}
 .ba-sw::before{content:"";position:absolute;inset:-7px -2px}
 .ba-sw::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:left .2s}
 .ba-sw[aria-checked=true]{background:#08807C}.ba-sw[aria-checked=true]::after{left:23px}
-.ba-btn{border:1px solid #CFE3DF;background:transparent;color:#0B1F33;border-radius:10px;padding:7px 11px;font:600 13px system-ui,sans-serif;cursor:pointer}
-.ba-btn.go{background:#08807C;color:#fff;border-color:#08807C;padding:12px;font-size:15px;width:100%}
+.ba-sw:disabled{opacity:.5}
+.ba-btn{border:1px solid #CFE3DF;background:#fff;color:#0B1F33;border-radius:10px;padding:9px 12px;font:600 14px system-ui,sans-serif;cursor:pointer;min-height:40px}
+.ba-btn.go{background:#08807C;color:#fff;border-color:#08807C}
 .ba-btn.del{color:#A3261C;border-color:rgba(163,38,28,.4)}
-.ba-more{margin-top:10px;color:#4A5B68;font-size:14px;display:grid;gap:8px}
-.ba-tpl{display:flex;gap:12px;align-items:flex-start;cursor:pointer;text-align:left;width:100%;background:#FFFFFF;border:1px solid #CFE3DF;border-radius:14px;padding:12px;color:inherit;font:inherit}
-.ba-ico{flex:none;width:44px;height:44px;border-radius:12px;background:#E6F4F2;color:#08807C;display:grid;place-items:center}
-.ba-tpl p{margin:2px 0 0;color:#4A5B68;font-size:13.5px}
-.ba-form{display:grid;gap:14px}
+.ba-btn.add{border-style:dashed;color:#08807C;width:100%}
+.ba-more{margin-top:12px;display:grid;gap:12px}
+.ba-more p{margin:0;color:#4A5B68;font-size:14px}
+.ba-subs{margin-top:10px;display:grid;gap:6px}
+.ba-sub{display:flex;align-items:center;gap:10px;border-top:1px solid #E6F0EE;padding-top:8px}
+.ba-form{display:grid;gap:12px}
 .ba-form label{display:grid;gap:6px;font-weight:600;font-size:14px}
-.ba-form input[type=number],.ba-form input[type=time],.ba-form input[type=text],.ba-form select{padding:11px 12px;border-radius:12px;border:1px solid #CFE3DF;background:#FFFFFF;color:#0B1F33;font:inherit}
-.ba-picks{display:grid;gap:4px;max-height:220px;overflow:auto;background:#FFFFFF;border:1px solid #CFE3DF;border-radius:12px;padding:6px}
-.ba-picks label{display:flex;gap:10px;align-items:center;font-weight:500;padding:6px}
-.ba-picks input{width:20px;height:20px;accent-color:#08807C}
+.ba-form input[type=number],.ba-form input[type=time],.ba-form input[type=text],.ba-form select{padding:10px 12px;border-radius:12px;border:1px solid #CFE3DF;background:#FFFFFF;color:#0B1F33;font:inherit}
+.ba-picks{display:grid;gap:2px;max-height:220px;overflow:auto;background:#FFFFFF;border:1px solid #CFE3DF;border-radius:12px;padding:4px}
+.ba-picks label{display:flex;gap:10px;align-items:center;font-weight:500;padding:7px 6px}
+.ba-picks input,.ba-form input[type=checkbox]{width:20px;height:20px;accent-color:#08807C;flex:none}
+.ba-form label.ba-check{display:flex;align-items:center;gap:10px;font-weight:500}
+.ba-flabel{font-weight:600;font-size:14px;margin-bottom:6px}
 .ba-note{color:#4A5B68;font-size:13px}
-.ba-form label.ba-row{display:flex}
+.ba-also{background:#FFF7E6;border:1px solid #F0D9A8;border-radius:10px;padding:8px 10px;font-size:13px;color:#5A4410}
+.ba-btns{display:flex;gap:8px;flex-wrap:wrap}
+.ba-msg:empty{display:none}
 .ba-err{color:#A3261C;font-size:14px}
 .ba-ok{color:#08807C;font-size:14px}
-.ba-empty{color:#4A5B68;text-align:center;padding:30px 10px}`;
+.ba-empty{color:#4A5B68;text-align:center;padding:30px 10px}
+.ba-more-sensors{color:#4A5B68;font-size:13px;padding:6px 4px}`;
 
-let sheet = null, tab = "mine", query = "", openId = null, unsub = null;
+let sheet = null, tab = "alert", query = "", openId = null, unsub = null;
+const cfgCache = {};
 
 function open(t) {
+  if (t === "mine") t = "all";
   tab = t || tab;
   if (!sheet) {
     sheet = document.createElement("div");
     sheet.className = "ba-sheet";
     sheet.setAttribute("role", "dialog");
-    sheet.setAttribute("aria-label", "Automations");
+    sheet.setAttribute("aria-label", "Alerts and automations");
     document.body.appendChild(sheet);
     document.addEventListener("keydown", onKey);
-    unsub = B.onHass(() => { if (tab === "mine" && !sheet.querySelector(":focus")) renderMine(true); });
+    unsub = B.onHass(() => { if (sheet && !sheet.querySelector(":focus") && !openId) render(true); });
   }
   render();
 }
@@ -200,143 +298,255 @@ function onKey(e) { if (e.key === "Escape" && sheet) close(); }
 function close() { document.removeEventListener("keydown", onKey); if (unsub) unsub(); unsub = null; if (sheet) sheet.remove(); sheet = null; openId = null; window.__bushbyBack = null; }
 
 function frame(body) {
+  const keep = sheet.querySelector(".ba-list"), top = keep ? keep.scrollTop : 0;
   sheet.innerHTML = `<div class="ba-card">
-    <div class="ba-head">${window.__bushbyBack ? `<button class="ba-back" type="button">‹ Menu</button>` : ""}<h2>Automations</h2><button class="ba-x" type="button" aria-label="Close">✕</button></div>
+    <div class="ba-head">${window.__bushbyBack ? `<button class="ba-back" type="button">‹ Menu</button>` : ""}<h2>Alerts &amp; automations</h2><button class="ba-x" type="button" aria-label="Close">✕</button></div>
     <div class="ba-tabs" role="tablist">
-      <button class="ba-tab" role="tab" data-t="mine" aria-selected="${tab === "mine"}">My automations</button>
-      <button class="ba-tab" role="tab" data-t="add" aria-selected="${tab === "add"}">Add new</button>
+      <button class="ba-tab" role="tab" data-t="alert" aria-selected="${tab === "alert"}">Alerts</button>
+      <button class="ba-tab" role="tab" data-t="auto" aria-selected="${tab === "auto"}">Automations</button>
+      <button class="ba-tab" role="tab" data-t="all" aria-selected="${tab === "all"}">All</button>
     </div>${body}</div>`;
+  const l = sheet.querySelector(".ba-list"); if (l && keep) l.scrollTop = top;
   sheet.querySelector(".ba-x").onclick = close;
   const bk = sheet.querySelector(".ba-back");
   if (bk) bk.onclick = () => { const back = window.__bushbyBack; close(); if (back) back(); };
-  sheet.querySelectorAll(".ba-tab").forEach((b) => (b.onclick = () => { tab = b.dataset.t; openId = null; render(); }));
+  sheet.querySelectorAll(".ba-tab").forEach((b) => (b.onclick = () => { tab = b.dataset.t; openId = null; query = ""; sheet.querySelector(".ba-list") && (sheet.querySelector(".ba-list").scrollTop = 0); render(); }));
 }
-function render() { tab === "mine" ? renderMine() : renderAdd(); }
+function render(quiet) { if (!sheet) return; if (quiet && sheet.querySelector(".ba-form")) return; tab === "all" ? renderAll(quiet) : renderStd(); }
 
-// ---- My automations ----
-function renderMine(refreshOnly) {
-  const list = ents((id) => id.startsWith("automation.")).filter((id) => !query || nameOf(id).toLowerCase().includes(query.toLowerCase()));
+// ---- the standard list ----
+const autos = () => ents((id) => id.startsWith("automation."));
+const cfgId = (id) => String((hass().states[id] || {}).attributes?.id || "");
+function instances(key) {
+  return autos().filter((id) => { const c = cfgId(id); return c === "bushby_std_" + key || c.startsWith("bushby_std_" + key + "__"); });
+}
+function others(t) { return autos().filter((id) => !cfgId(id).startsWith("bushby_std_") && t.also && t.also.test(nameOf(id))).map(nameOf); }
+
+function renderStd() {
+  const list = STD.filter((t) => t.kind === tab && t.needs());
+  const intro = tab === "alert"
+    ? `<p class="ba-intro">Choose what your phone is told about. Only alerts that work with the sensors in this home are shown.</p>`
+    : `<p class="ba-intro">Choose what the home does by itself. Only choices that work with the devices in this home are shown.</p>`;
+  const heat = tab === "auto" && ents(CLIM).length ? `<div class="ba-item"><div class="ba-row"><span class="ba-ico">${icon("heat")}</span><div class="ba-name" style="cursor:default"><b>Heating schedule</b><small>Set the times and temperatures for each room on the heating page.</small></div><button class="ba-btn go" type="button" data-climate>Open</button></div></div>` : "";
+  const missing = tab === "alert" ? MISSING.filter(([, p]) => !ents(p).length).map(([n]) => n) : [];
+  const more = missing.length ? `<div class="ba-more-sensors">More alerts appear here when the home has a ${esc(missing.join(", ").replace(/, ([^,]*)$/, " or $1"))}.</div>` : "";
+  frame(`<div class="ba-list">${intro}${heat}${list.map(card).join("") || `<div class="ba-empty">Nothing here yet for this home's devices.</div>`}${more}</div>`);
+  const cl = sheet.querySelector("[data-climate]");
+  if (cl) cl.onclick = openClimate;
+  list.forEach(wireCard);
+}
+function card(t) {
+  const ins = instances(t.key);
+  const on = ins.some((id) => hass().states[id].state === "on");
+  const status = !ins.length ? "Off" : t.multi ? `${ins.filter((id) => hass().states[id].state === "on").length} of ${ins.length} on` : on ? "On" : "Off";
+  const sw = t.multi ? "" : `<button class="ba-sw" type="button" role="switch" aria-checked="${on}" aria-label="${esc(t.title)}"></button>`;
+  const isOpen = openId === t.key || (openId || "").startsWith("new:" + t.key) || ins.some((id) => openId === cfgId(id));
+  const subs = t.multi ? `<div class="ba-subs">${ins.map((id) => `<div class="ba-sub" data-sub="${esc(cfgId(id))}"><button class="ba-name" type="button" data-edit="${esc(cfgId(id))}"><b>${esc(nameOf(id).replace(t.title + ": ", ""))}</b><small>${esc(ago(hass().states[id].attributes.last_triggered))} · tap to change</small></button><button class="ba-sw" type="button" role="switch" aria-checked="${hass().states[id].state === "on"}" aria-label="${esc(nameOf(id))}" data-ent="${esc(id)}"></button></div>`).join("")}<button class="ba-btn add" type="button" data-new>+ ${ins.length ? "Add another" : "Set one up"}</button></div>` : "";
+  return `<div class="ba-item${on ? " on" : ""}" data-k="${t.key}">
+    <div class="ba-row"><span class="ba-ico">${icon(t.icon)}</span><button class="ba-name" type="button" data-toggle aria-expanded="${isOpen && !t.multi}"><b>${esc(t.title)}</b><small>${status}${t.multi ? "" : " · settings"}</small></button>${sw}</div>
+    ${subs}<div class="ba-slot"></div></div>`;
+}
+function wireCard(t) {
+  const el = sheet.querySelector(`.ba-item[data-k="${t.key}"]`); if (!el) return;
+  const ins = instances(t.key);
+  el.querySelector("[data-toggle]").onclick = () => {
+    if (t.multi) { openId = openId && openId.startsWith("new:" + t.key) ? null : "new:" + t.key; }
+    else openId = openId === t.key ? null : t.key;
+    render();
+  };
+  const sw = el.querySelector(".ba-row .ba-sw");
+  if (sw) sw.onclick = async () => {
+    const id = ins[0], on = sw.getAttribute("aria-checked") === "true";
+    if (id) {
+      sw.setAttribute("aria-checked", String(!on));
+      try { await hass().callService("automation", on ? "turn_off" : "turn_on", { entity_id: id }); }
+      catch (err) { sw.setAttribute("aria-checked", String(on)); say(el, "Couldn't switch it. " + why(err)); }
+      return;
+    }
+    // Not set up yet: switch on straight away with the standard settings when they're complete, else open settings.
+    const vals = others(t).length ? null : await defaults(t); // the home already does something similar: show the warning first
+    if (!vals) { openId = t.key; render(); return; }
+    sw.disabled = true;
+    try { await save(t, "bushby_std_" + t.key, vals); say(el, "Switched on with the standard settings. Tap the name to change them.", true); }
+    catch (err) { sw.disabled = false; say(el, adminMsg(err, "add")); }
+  };
+  el.querySelectorAll(".ba-sub .ba-sw").forEach((b) => (b.onclick = async () => {
+    const on = b.getAttribute("aria-checked") === "true"; b.setAttribute("aria-checked", String(!on));
+    try { await hass().callService("automation", on ? "turn_off" : "turn_on", { entity_id: b.dataset.ent }); }
+    catch (err) { b.setAttribute("aria-checked", String(on)); say(el, "Couldn't switch it. " + why(err)); }
+  }));
+  el.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => { openId = openId === b.dataset.edit ? null : b.dataset.edit; render(); }));
+  const nb = el.querySelector("[data-new]"); if (nb) nb.onclick = () => { openId = "new:" + t.key; render(); };
+  // settings form
+  if (!t.multi && openId === t.key) form(t, el, ins[0] ? cfgId(ins[0]) : null);
+  if (t.multi && openId === "new:" + t.key) form(t, el, null);
+  if (t.multi && ins.some((id) => cfgId(id) === openId)) form(t, el, openId);
+}
+function say(el, msg, ok) {
+  let m = el.querySelector(":scope > .ba-msg");
+  if (!m) { m = document.createElement("div"); el.appendChild(m); }
+  m.className = "ba-msg " + (ok ? "ba-ok" : "ba-err"); m.textContent = msg;
+}
+
+async function defaults(t) {
+  const v = {};
+  for (const f of t.fields) {
+    if (f.needs && !f.needs()) continue;
+    if (f.type === "phones") { v.phones = defaultPhones(await phones()); if (!v.phones.length) return null; }
+    else if (f.type === "entities") { v[f.id] = ents(f.filter).filter(f.pre || (() => true)); if (v[f.id].length < (f.min || 0)) return null; }
+    else if (f.type === "entity") { if (!f.optional) return null; v[f.id] = ""; }
+    else if (f.def === "" && !f.optional) return null;
+    else v[f.id] = f.def;
+  }
+  return v;
+}
+async function current(cid) {
+  if (!cid) return null;
+  if (cfgCache[cid]) return cfgCache[cid];
+  const id = autos().find((x) => cfgId(x) === cid);
+  try { const r = await hass().callWS({ type: "automation/config", entity_id: id }); cfgCache[cid] = (r && r.config && r.config.variables && r.config.variables.bushby && r.config.variables.bushby.vals) || {}; }
+  catch (e) { cfgCache[cid] = {}; }
+  return cfgCache[cid];
+}
+async function save(t, cid, vals) {
+  const built = t.build(vals);
+  const alias = t.title + (t.title2 ? ": " + t.title2(vals) : "");
+  const cfg = { id: cid, alias, description: "Bushby standard " + (t.kind === "alert" ? "alert" : "automation") + ". " + t.desc + " Change it on the Alerts & automations page in the Bushby app.",
+    ...built, variables: Object.assign({}, built.variables || {}, { bushby: { key: t.key, v: 1, vals } }) };
+  await hass().callApi("POST", "config/automation/config/" + cid, cfg);
+  cfgCache[cid] = vals;
+}
+
+async function form(t, el, cid) {
+  const slot = el.querySelector(".ba-slot");
+  slot.innerHTML = `<div class="ba-more"><p>Loading…</p></div>`;
+  const list = await phones();
+  const cur = (await current(cid)) || {};
+  const val = (f) => (cur[f.id] !== undefined ? cur[f.id] : f.def);
+  const also = others(t);
+  const field = (f) => {
+    if (f.needs && !f.needs()) return "";
+    if (f.type === "number") return `<label>${esc(f.label)}<span class="ba-row"><input type="number" name="${f.id}" value="${esc(val(f))}" min="${f.min}" max="${f.max}" step="1" style="flex:1"><span class="ba-note">${esc(f.unit || "")}</span></span></label>`;
+    if (f.type === "time") return `<label>${esc(f.label)}<input type="time" name="${f.id}" value="${esc(val(f) || "")}"></label>`;
+    if (f.type === "text") return `<label>${esc(f.label)}<input type="text" name="${f.id}" value="${esc(val(f) || "")}" maxlength="40"></label>`;
+    if (f.type === "check") return `<label class="ba-check"><input type="checkbox" name="${f.id}" ${val(f) ? "checked" : ""}> ${esc(f.label)}</label>`;
+    if (f.type === "select") return `<label>${esc(f.label)}<select name="${f.id}">${f.options.map((o) => `<option ${o === val(f) ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></label>`;
+    if (f.type === "phones") {
+      if (!list.length) return `<div class="ba-err">No phone is set up for alerts yet. Sign in to the Bushby app on a phone, then try again.</div>`;
+      const pick = cur.phones || defaultPhones(list);
+      return `<div><div class="ba-flabel">${esc(f.label)}</div><div class="ba-picks" data-f="phones">${list.map((p) => `<label><input type="checkbox" value="${esc(p.id)}" ${pick.includes(p.id) ? "checked" : ""}> ${esc(p.label)}</label>`).join("")}</div></div>`;
+    }
+    const opts = ents(f.filter);
+    if (!opts.length) return f.optional ? "" : `<div class="ba-err">${esc(f.label)}: none found in this home.</div>`;
+    if (f.type === "entity") return `<label>${esc(f.label)}<select name="${f.id}">${f.optional ? `<option value="">None</option>` : ""}${opts.map((id) => `<option value="${esc(id)}" ${id === val(f) ? "selected" : ""}>${esc(nameOf(id))}</option>`).join("")}</select></label>`;
+    const chosen = cur[f.id] || opts.filter(f.pre || (() => true));
+    return `<div><div class="ba-flabel">${esc(f.label)}</div><div class="ba-picks" data-f="${f.id}">${opts.map((id) => `<label><input type="checkbox" value="${esc(id)}" ${chosen.includes(id) ? "checked" : ""}> ${esc(nameOf(id))}</label>`).join("")}</div></div>`;
+  };
+  const exists = !!cid;
+  slot.innerHTML = `<div class="ba-more"><p>${esc(t.desc)}</p>
+    ${also.length ? `<div class="ba-also">This home also has its own: ${esc(also.join(", "))}. Switch one off on the All tab if you'd get the same alert twice.</div>` : ""}
+    <div class="ba-form">${t.fields.map(field).join("")}</div>
+    <div class="ba-msg"></div>
+    <div class="ba-btns"><button class="ba-btn go" type="button" data-save>${exists ? "Save changes" : "Switch it on"}</button>${exists ? `<button class="ba-btn" type="button" data-run>${t.kind === "alert" ? "Send a test" : "Run now"}</button><button class="ba-btn del" type="button" data-del>${t.multi ? "Delete" : "Remove"}</button>` : ""}<button class="ba-btn" type="button" data-cancel>Close</button></div></div>`;
+  const msg = slot.querySelector(".ba-msg");
+  const bad = (m) => { msg.className = "ba-msg ba-err"; msg.textContent = m; };
+  slot.querySelector("[data-cancel]").onclick = () => { openId = null; render(); };
+  slot.querySelector("[data-save]").onclick = async () => {
+    const v = {};
+    for (const f of t.fields) {
+      if (f.needs && !f.needs()) continue;
+      if (f.type === "entities" || f.type === "phones") {
+        v[f.id] = [...slot.querySelectorAll(`.ba-picks[data-f="${f.id}"] input:checked`)].map((x) => x.value);
+        if (v[f.id].length < (f.type === "phones" ? 1 : f.min || 0)) return bad(`Pick at least one: ${f.label}.`);
+      } else if (f.type === "check") v[f.id] = slot.querySelector(`[name="${f.id}"]`).checked;
+      else {
+        const e = slot.querySelector(`[name="${f.id}"]`);
+        v[f.id] = e ? e.value.trim() : "";
+        if (v[f.id] === "" && !f.optional) return bad(`Fill in: ${f.label}.`);
+        if (f.type === "number" && (+v[f.id] < f.min || +v[f.id] > f.max)) return bad(`${f.label}: choose between ${f.min} and ${f.max}.`);
+      }
+    }
+    if (t.key === "timer" && v.on === v.off) return bad("On and off times can't be the same.");
+    const btn = slot.querySelector("[data-save]"); btn.disabled = true; btn.textContent = "Saving…";
+    const id = cid || (t.multi ? "bushby_std_" + t.key + "__" + Date.now().toString(36) : "bushby_std_" + t.key);
+    try {
+      await save(t, id, v);
+      msg.className = "ba-msg ba-ok"; msg.textContent = exists ? "Saved." : "Done. It's switched on.";
+      setTimeout(() => { openId = null; render(); }, 1100);
+    } catch (err) { btn.disabled = false; btn.textContent = exists ? "Save changes" : "Switch it on"; bad(adminMsg(err, exists ? "change" : "add")); }
+  };
+  const ent = () => autos().find((x) => cfgId(x) === cid);
+  const run = slot.querySelector("[data-run]");
+  if (run) run.onclick = async () => {
+    try {
+      if (t.kind === "alert") {
+        const p = cur.phones || defaultPhones(list);
+        await Promise.all(p.map((s) => hass().callService("notify", s, { title: homeName() + ": test", message: `This is how "${t.title}" alerts will arrive.` })));
+        msg.className = "ba-msg ba-ok"; msg.textContent = "Test sent. Check your phone.";
+      } else { await hass().callService("automation", "trigger", { entity_id: ent() }); msg.className = "ba-msg ba-ok"; msg.textContent = "Done: it ran just now."; }
+    } catch (err) { bad("Couldn't run it. " + why(err)); }
+  };
+  const del = slot.querySelector("[data-del]");
+  if (del) del.onclick = async () => {
+    if (!confirm(t.multi ? "Delete this one? This can't be undone." : `Remove "${t.title}" and its settings? You can switch it on again any time.`)) return;
+    try { await hass().callApi("DELETE", "config/automation/config/" + cid); delete cfgCache[cid]; openId = null; setTimeout(() => render(), 800); }
+    catch (err) { bad(adminMsg(err, "delete")); }
+  };
+}
+
+function openClimate() {
+  close();
+  const btns = [...document.querySelectorAll("button")];
+  const b = btns.find((x) => /^\s*Heating\s*$/.test(x.textContent)) || btns.find((x) => /^\s*Climate\s*$/.test(x.textContent));
+  if (b) b.click();
+}
+
+// ---- All automations ----
+function renderAll(refreshOnly) {
+  const list = autos().filter((id) => !query || nameOf(id).toLowerCase().includes(query.toLowerCase()));
   const items = list.map((id) => {
-    const s = hass().states[id], on = s.state === "on", mine = String(s.attributes.id || "").startsWith("bushby_");
+    const s = hass().states[id], on = s.state === "on", std = cfgId(id).startsWith("bushby_std_");
     return `<div class="ba-item" data-id="${esc(id)}">
       <div class="ba-row">
-        <div class="ba-name" data-more><b>${esc(nameOf(id))}</b><small>${s.state === "unavailable" ? "Unavailable" : esc(ago(s.attributes.last_triggered))}${mine ? " · made in Bushby" : ""}</small></div>
-        <button class="ba-sw" type="button" role="switch" aria-checked="${on}" aria-label="${on ? "Switch off" : "Switch on"} ${esc(nameOf(id))}"></button>
+        <button class="ba-name" type="button" data-more><b>${esc(nameOf(id))}</b><small>${s.state === "unavailable" ? "Unavailable" : esc(ago(s.attributes.last_triggered))}${std ? " · standard" : ""}</small></button>
+        <button class="ba-sw" type="button" role="switch" aria-checked="${on}" aria-label="${esc(nameOf(id))}"></button>
       </div>
-      ${openId === id ? `<div class="ba-more"><div class="ba-desc">Loading…</div><div class="ba-row" style="gap:8px"><button class="ba-btn" data-run type="button">▶ Run now</button>${mine ? `<button class="ba-btn del" data-del type="button">Delete</button>` : ""}</div></div>` : ""}
+      ${openId === id ? `<div class="ba-more"><p class="ba-desc">Loading…</p><div class="ba-btns"><button class="ba-btn" data-run type="button">▶ Run now</button><button class="ba-btn del" data-del type="button">Delete</button></div></div>` : ""}
     </div>`;
-  }).join("");
-  if (refreshOnly && sheet.querySelector(".ba-list")) {
-    sheet.querySelector(".ba-list").innerHTML = items || `<div class="ba-empty">No automations yet. Tap <b>Add new</b> to set one up.</div>`;
-  } else {
-    frame(`<input class="ba-search" type="search" placeholder="Search automations" value="${esc(query)}"><div class="ba-list">${items || `<div class="ba-empty">No automations yet. Tap <b>Add new</b> to set one up.</div>`}</div>`);
+  }).join("") || `<div class="ba-empty">No automations yet.</div>`;
+  if (refreshOnly && sheet.querySelector(".ba-search")) sheet.querySelector(".ba-list").innerHTML = items;
+  else {
+    frame(`<input class="ba-search" type="search" placeholder="Search" value="${esc(query)}"><div class="ba-list">${items}</div>`);
     const q = sheet.querySelector(".ba-search");
-    q.oninput = () => { query = q.value; renderMine(true); wire(); };
+    q.oninput = () => { query = q.value; renderAll(true); };
   }
-  wire();
-  if (openId) loadDesc(openId);
-}
-function wire() {
   sheet.querySelectorAll(".ba-item").forEach((it) => {
     const id = it.dataset.id;
     it.querySelector(".ba-sw").onclick = async (e) => {
       const b = e.currentTarget, on = b.getAttribute("aria-checked") === "true";
       b.setAttribute("aria-checked", String(!on));
       try { await hass().callService("automation", on ? "turn_off" : "turn_on", { entity_id: id }); }
-      catch (err) { b.setAttribute("aria-checked", String(on)); alertIn(it, "Couldn't switch it. " + why(err)); }
+      catch (err) { b.setAttribute("aria-checked", String(on)); say(it, "Couldn't switch it. " + why(err)); }
     };
-    it.querySelector("[data-more]").onclick = () => { openId = openId === id ? null : id; renderMine(true); };
+    it.querySelector("[data-more]").onclick = () => { openId = openId === id ? null : id; renderAll(true); };
     const run = it.querySelector("[data-run]");
-    if (run) run.onclick = async () => {
-      try { await hass().callService("automation", "trigger", { entity_id: id }); alertIn(it, "Done: it ran just now.", true); }
-      catch (err) { alertIn(it, "Couldn't run it. " + why(err)); }
-    };
+    if (run) run.onclick = async () => { try { await hass().callService("automation", "trigger", { entity_id: id }); say(it, "Done: it ran just now.", true); } catch (err) { say(it, "Couldn't run it. " + why(err)); } };
     const del = it.querySelector("[data-del]");
     if (del) del.onclick = async () => {
       if (!confirm(`Delete "${nameOf(id)}"? This can't be undone.`)) return;
-      try { await hass().callApi("DELETE", "config/automation/config/" + hass().states[id].attributes.id); openId = null; setTimeout(() => renderMine(true), 800); }
-      catch (err) { alertIn(it, adminMsg(err, "delete")); }
+      try { await hass().callApi("DELETE", "config/automation/config/" + hass().states[id].attributes.id); openId = null; setTimeout(() => renderAll(true), 800); }
+      catch (err) { say(it, adminMsg(err, "delete")); }
     };
   });
-}
-function alertIn(it, msg, ok) {
-  let el = it.querySelector(".ba-msg");
-  if (!el) { el = document.createElement("div"); el.className = "ba-msg"; it.appendChild(el); }
-  el.className = "ba-msg " + (ok ? "ba-ok" : "ba-err"); el.textContent = msg;
+  if (openId) loadDesc(openId);
 }
 const descCache = {};
 async function loadDesc(id) {
   const show = (t) => { const el = sheet && sheet.querySelector(`.ba-item[data-id="${CSS_ESC(id)}"] .ba-desc`); if (el) el.textContent = t; };
   if (descCache[id] != null) return show(descCache[id]);
-  try {
-    const r = await hass().callWS({ type: "automation/config", entity_id: id });
-    descCache[id] = (r && r.config && r.config.description) || "No description.";
-  } catch (e) { descCache[id] = "Details are only visible to admin users."; }
+  try { const r = await hass().callWS({ type: "automation/config", entity_id: id }); descCache[id] = (r && r.config && r.config.description) || "No description."; }
+  catch (e) { descCache[id] = "Details are only visible to admin users."; }
   show(descCache[id]);
-}
-const CSS_ESC = (s) => (window.CSS && CSS.escape ? CSS.escape(s) : s.replace(/"/g, '\\"'));
-const adminMsg = (err, what) => /401|403|unauthor|admin/i.test(String(err && (err.message || err.body || err.status_code || err)))
-  ? `Only a Home Assistant admin can ${what} automations. Ask Bushby Smart Homes, or sign in as an admin.`
-  : `Couldn't ${what} it. ${why(err)}`;
-
-// ---- Add new ----
-function renderAdd() {
-  const made = new Set(ents((id) => id.startsWith("automation.")).map((id) => String(hass().states[id].attributes.id || "")).filter((x) => x.startsWith("bushby_")).map((x) => x.split("_").slice(1, -1).join("_")));
-  frame(`<div class="ba-list">${TEMPLATES.map((t, i) => `<button class="ba-tpl" type="button" data-i="${i}"><span class="ba-ico">${icon(t.icon)}</span><span><b>${esc(t.title)}</b>${made.has(t.key) ? ` <small class="ba-ok">· set up</small>` : ""}<p>${esc(t.desc)}</p></span></button>`).join("")}</div>`);
-  sheet.querySelectorAll(".ba-tpl").forEach((b) => (b.onclick = () => renderForm(TEMPLATES[+b.dataset.i])));
-}
-async function renderForm(t) {
-  const targets = t.fields.some((f) => f.type === "notify") ? await notifyTargets() : [];
-  const field = (f) => {
-    if (f.type === "number") return `<label>${esc(f.label)}<span class="ba-row"><input type="number" name="${f.id}" value="${f.def}" min="${f.min}" max="${f.max}" step="1" style="flex:1"> <span class="ba-note">${esc(f.unit || "")}</span></span></label>`;
-    if (f.type === "time") return `<label>${esc(f.label)}<input type="time" name="${f.id}" value="${f.def}"></label>`;
-    if (f.type === "check") return `<label class="ba-row" style="font-weight:500"><input type="checkbox" name="${f.id}" ${f.def ? "checked" : ""} style="width:20px;height:20px;accent-color:#08807C"> ${esc(f.label)}</label>`;
-    if (f.type === "notify") return targets.length
-      ? `<label>${esc(f.label)}<select name="${f.id}">${targets.map((x) => `<option value="${esc(x.id)}">${esc(x.label)}</option>`).join("")}</select></label>`
-      : `<div class="ba-err">No phone is set up for alerts yet. Install the Home Assistant app on a phone and sign in, then try again.</div>`;
-    const list = ents(f.filter);
-    if (!list.length) return `<div class="ba-err">${esc(f.label)}: none found in this home yet.</div>`;
-    if (f.type === "entity") return `<label>${esc(f.label)}<select name="${f.id}">${list.map((id) => `<option value="${esc(id)}">${esc(nameOf(id))}</option>`).join("")}</select></label>`;
-    return `<div><div style="font-weight:600;font-size:14px;margin-bottom:6px">${esc(f.label)}</div><div class="ba-picks" data-f="${f.id}">${list.map((id) => `<label><input type="checkbox" value="${esc(id)}" ${f.all ? "checked" : ""}> ${esc(nameOf(id))}</label>`).join("")}</div></div>`;
-  };
-  const ready = !(t.needs && !t.needs());
-  frame(`<div class="ba-list"><div class="ba-form">
-    <button class="ba-btn" type="button" data-back style="justify-self:start">‹ Back</button>
-    <div class="ba-row" style="align-items:flex-start"><span class="ba-ico">${icon(t.icon)}</span><div><b style="font-size:17px">${esc(t.title)}</b><p class="ba-note" style="margin:4px 0 0">${esc(t.desc)}</p></div></div>
-    ${ready ? t.fields.map(field).join("") : `<div class="ba-err">This home doesn't know who is in yet. Sign in to the Home Assistant app on each phone first.</div>`}
-    <label>Name<input type="text" name="__name" value="${esc(t.title)}" maxlength="80"></label>
-    <div class="ba-msg"></div>
-    <button class="ba-btn go" type="button" data-save ${ready ? "" : "disabled"}>Switch it on</button>
-  </div></div>`);
-  sheet.querySelector("[data-back]").onclick = () => renderAdd();
-  sheet.querySelector("[data-save]").onclick = async () => {
-    const msg = sheet.querySelector(".ba-msg"), vals = {};
-    for (const f of t.fields) {
-      if (f.type === "entities") {
-        vals[f.id] = [...sheet.querySelectorAll(`.ba-picks[data-f="${f.id}"] input:checked`)].map((x) => x.value);
-        if (vals[f.id].length < (f.min || 0)) { msg.className = "ba-msg ba-err"; msg.textContent = `Pick at least one: ${f.label}.`; return; }
-      } else if (f.type === "check") vals[f.id] = sheet.querySelector(`[name="${f.id}"]`).checked;
-      else {
-        const el = sheet.querySelector(`[name="${f.id}"]`);
-        if (!el || el.value === "") { msg.className = "ba-msg ba-err"; msg.textContent = `Fill in: ${f.label}.`; return; }
-        vals[f.id] = el.value;
-        if (f.type === "number" && (+el.value < f.min || +el.value > f.max)) { msg.className = "ba-msg ba-err"; msg.textContent = `${f.label}: choose between ${f.min} and ${f.max}.`; return; }
-      }
-    }
-    const name = sheet.querySelector('[name="__name"]').value.trim() || t.title;
-    const id = "bushby_" + t.key + "_" + Date.now().toString(36);
-    const cfg = { id, alias: name, description: "Made in the Bushby app: " + t.desc, ...t.build(vals) };
-    const btn = sheet.querySelector("[data-save]");
-    btn.disabled = true; btn.textContent = "Setting up…";
-    try {
-      await hass().callApi("POST", "config/automation/config/" + id, cfg);
-      msg.className = "ba-msg ba-ok"; msg.textContent = "Done. It's switched on and listed under My automations.";
-      setTimeout(() => { tab = "mine"; query = ""; render(); }, 1400);
-    } catch (err) {
-      btn.disabled = false; btn.textContent = "Switch it on";
-      msg.className = "ba-msg ba-err"; msg.textContent = adminMsg(err, "add");
-    }
-  };
 }
 
 // ---------- the button on the 3D home ----------
@@ -344,17 +554,18 @@ export function install() {
   const st = document.createElement("style"); st.textContent = STYLE; document.head.appendChild(st);
   const bar = document.querySelector("header.bar") || document.querySelector(".bar");
   const btn = document.createElement("button");
-  btn.type = "button"; btn.className = "btn ba-open"; btn.textContent = "Automations";
-  btn.setAttribute("aria-label", "Automations");
-  btn.onclick = () => open("mine");
+  btn.type = "button"; btn.className = "btn ba-open"; btn.textContent = "Alerts & automations";
+  btn.setAttribute("aria-label", "Alerts and automations");
+  btn.onclick = () => open("alert");
   const anchor = [...document.querySelectorAll("button")].find((b) => /^\s*Climate\s*$/.test(b.textContent));
   if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(btn, anchor);
   else if (bar) bar.appendChild(btn);
   else { btn.style.cssText = "position:fixed;z-index:20;right:16px;bottom:120px"; document.body.appendChild(btn); }
-  window.__bushbyAutomations = { open, close, TEMPLATES };
-  // Quick access page (lights, plugs, hoover) lives in its own file beside this one,
+  window.__bushbyAutomations = { open, close, STD };
+  // Quick access page (lights, plugs, hoover) and the Hot tub page live in their own files beside this one,
   // then the phone menu, which tidies the top buttons (it needs the Quick and Automations buttons to exist first)
   import(new URL("./bushby-quick.js?t=" + Date.now(), import.meta.url).href).then((m) => m.install()).catch(() => {})
+    .then(() => import(new URL("./bushby-hottub.js?t=" + Date.now(), import.meta.url).href)).then((m) => m.install()).catch(() => {}) // only shows if the home has a hot tub gateway
     .then(() => import(new URL("./bushby-menu.js?t=" + Date.now(), import.meta.url).href)).then((m) => m.install()).catch(() => {});
 }
-export { TEMPLATES };
+export { STD, STD as TEMPLATES };
