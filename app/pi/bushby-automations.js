@@ -15,7 +15,7 @@ const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":
 const nameOf = (id) => { const s = hass().states[id]; return (s && s.attributes.friendly_name) || id; };
 const dc = (id) => String((hass().states[id] || {}).attributes?.device_class || "");
 const ents = (pred) => Object.keys(hass().states).filter(pred).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
-const homeName = () => (hass().config && hass().config.location_name) || "Home";
+const homeName = () => (hass().config && hass().config.location_name) || window.__bushbyTitle || "Home";
 const ago = (iso) => {
   if (!iso) return "Never run";
   const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
@@ -49,6 +49,7 @@ const visible = (id) => { const r = reg(id); return !(r.hidden || r.hidden_by ||
 const isGroup = (id) => Array.isArray((hass().states[id] || {}).attributes?.entity_id);
 const NOT_ROOM = /processor|cpu|\bpi\b|printer|nozzle|\bbed\b|spa|hot tub|outdoor|outside|fridge|freezer|chip|device temp|gateway|router|weather/i;
 const room = (id) => visible(id) && !NOT_ROOM.test(nameOf(id) + " " + id);
+const notHidden = (id) => { const r = reg(id); return !(r.hidden || r.hidden_by); };
 const bs = (...cls) => (id) => isDomain("binary_sensor")(id) && cls.includes(dc(id)) && room(id);
 const sn = (...cls) => (id) => isDomain("sensor")(id) && cls.includes(dc(id)) && room(id);
 // Same rules as Quick access: no setting switches (dishwasher options, LEDs), nothing that must stay on (Pi, router).
@@ -68,7 +69,8 @@ const TEMP = sn("temperature");
 const HUM = sn("humidity");
 const CO2 = sn("carbon_dioxide");
 const POWER = sn("power");
-const BATT = (id) => sn("battery")(id) && !/_battery_level$/.test(id) && !/phone|tablet|\btb\d|\bsm-|pixel|iphone|ipad|bushby/i.test(nameOf(id) + " " + id);
+// battery sensors are usually in the diagnostic category, so they are not filtered on category
+const BATT = (id) => isDomain("sensor")(id) && dc(id) === "battery" && notHidden(id) && !NOT_ROOM.test(nameOf(id) + " " + id) && !/_battery_level$/.test(id) && !/phone|tablet|\btb\d|\bsm-|pixel|iphone|ipad|bushby/i.test(nameOf(id) + " " + id);
 const WATCH = (id) => bs("door", "window", "opening", "moisture", "smoke", "carbon_monoxide", "gas", "motion", "occupancy", "presence")(id)
   || sn("temperature", "humidity", "carbon_dioxide")(id) || (isDomain("climate")(id) && visible(id));
 const WATCH_DEF = (id) => !["motion", "occupancy", "presence"].includes(dc(id)); // motion sensors only talk when they see someone
@@ -180,12 +182,19 @@ const STD = [
     title2: (f) => nameOf(f.sensor).replace(/\s*(motion|presence|occupancy)( sensor)?\s*$/i, ""),
     build: (f) => ({ triggers: [{ trigger: "state", entity_id: f.sensor, to: "on" }], conditions: f.dark ? [{ condition: "state", entity_id: "sun.sun", state: "below_horizon" }] : [],
       actions: [turn(true, f.lights), { wait_for_trigger: [{ trigger: "state", entity_id: f.sensor, to: "off", for: mins(+f.mins) }] }, turn(false, f.lights)], mode: "restart" }) },
-  { key: "timer", kind: "auto", icon: "timer", title: "Lights and plugs on a timer", multi: true, also: /timer/i, needs: has(LIGHTS),
+  { key: "timer", kind: "auto", icon: "timer", title: "Lights and plugs on a timer", multi: true, also: /timer/i, needs: has(LIGHTS_PLUGS),
     desc: "Switch lights or plugs on and off at set times, on the days you choose. Add as many timers as you like.",
     fields: [{ id: "name", label: "Name", type: "text", def: "Evening lamps" }, { id: "devices", label: "Lights and plugs", type: "entities", filter: LIGHTS_PLUGS, pre: () => false, min: 1 }, { id: "on", label: "On at", type: "time", def: "17:00" }, { id: "off", label: "Off at", type: "time", def: "23:00" }, { id: "days", label: "Days", type: "select", options: Object.keys(DAYS), def: "Every day" }],
     title2: (f) => f.name,
     build: (f) => ({ triggers: [{ trigger: "time", at: f.on + ":00", id: "on" }, { trigger: "time", at: f.off + ":00", id: "off" }], conditions: dayCond(f.days),
       actions: [{ choose: [{ conditions: [{ condition: "trigger", id: "on" }], sequence: [turn(true, f.devices)] }], default: [turn(false, f.devices)] }], mode: "single" }) },
+  { key: "heat_schedule", kind: "auto", icon: "heat", title: "Heating schedule", multi: true, also: /heating schedule|comfort from|warm from/i, needs: has(CLIM),
+    desc: "Rooms warm up and drop back at the times you choose, on the days you choose. Add one for mornings and one for evenings, or one per room.",
+    fields: [{ id: "name", label: "Name", type: "text", def: "Evenings" }, { id: "heat", label: "Radiators or thermostats", type: "entities", filter: CLIM, min: 1 }, { id: "on", label: "Warm from", type: "time", def: "17:00" }, { id: "warm", label: "Warm temperature", type: "number", unit: "°C", def: 21, min: 10, max: 25 }, { id: "off", label: "Back down at", type: "time", def: "22:30" }, { id: "eco", label: "Lower temperature", type: "number", unit: "°C", def: 17, min: 7, max: 21 }, { id: "days", label: "Days", type: "select", options: Object.keys(DAYS), def: "Every day" }],
+    title2: (f) => f.name,
+    build: (f) => ({ triggers: [{ trigger: "time", at: f.on + ":00", id: "on" }, { trigger: "time", at: f.off + ":00", id: "off" }], conditions: dayCond(f.days),
+      actions: [{ choose: [{ conditions: [{ condition: "trigger", id: "on" }], sequence: [{ action: "climate.set_temperature", target: { entity_id: f.heat }, data: { temperature: +f.warm } }] }],
+        default: [{ action: "climate.set_temperature", target: { entity_id: f.heat }, data: { temperature: Math.max(7, +f.eco) } }] }], mode: "single" }) },
   { key: "window_heat", kind: "auto", icon: "window", title: "Heating pauses while a window is open", also: /window.*heat|heat.*window/i, needs: () => has(CLIM)() && has(WINDOWS)(),
     desc: "When a window or door stays open, the radiators you pick switch off, then go back to how they were once it's closed.",
     fields: [{ id: "windows", label: "Windows and doors", type: "entities", filter: WINDOWS, min: 1 }, { id: "heat", label: "Radiators or thermostats", type: "entities", filter: CLIM, min: 1 }, { id: "mins", label: "Once it's been open for", type: "number", unit: "minutes", def: 3, min: 1, max: 60 }],
@@ -327,10 +336,11 @@ function renderStd() {
   const intro = tab === "alert"
     ? `<p class="ba-intro">Choose what your phone is told about. Only alerts that work with the sensors in this home are shown.</p>`
     : `<p class="ba-intro">Choose what the home does by itself. Only choices that work with the devices in this home are shown.</p>`;
-  const heat = tab === "auto" && ents(CLIM).length ? `<div class="ba-item"><div class="ba-row"><span class="ba-ico">${icon("heat")}</span><div class="ba-name" style="cursor:default"><b>Heating schedule</b><small>Set the times and temperatures for each room on the heating page.</small></div><button class="ba-btn go" type="button" data-climate>Open</button></div></div>` : "";
+  const demo = B.demo ? `<p class="ba-intro"><b>Preview:</b> try the switches and settings. Nothing is saved or sent until your hub is installed.</p>` : "";
+  const heat = tab === "auto" && ents(CLIM).length ? `<div class="ba-item"><div class="ba-row"><span class="ba-ico">${icon("heat")}</span><div class="ba-name" style="cursor:default"><b>Heating now</b><small>Turn a room up or down, or set the whole home to Comfort, Eco or Away.</small></div><button class="ba-btn go" type="button" data-climate>Open</button></div></div>` : "";
   const missing = tab === "alert" ? MISSING.filter(([, p]) => !ents(p).length).map(([n]) => n) : [];
   const more = missing.length ? `<div class="ba-more-sensors">More alerts appear here when the home has a ${esc(missing.join(", ").replace(/, ([^,]*)$/, " or $1"))}.</div>` : "";
-  frame(`<div class="ba-list">${intro}${heat}${list.map(card).join("") || `<div class="ba-empty">Nothing here yet for this home's devices.</div>`}${more}</div>`);
+  frame(`<div class="ba-list">${intro}${demo}${heat}${list.map(card).join("") || `<div class="ba-empty">Nothing here yet for this home's devices.</div>`}${more}</div>`);
   const cl = sheet.querySelector("[data-climate]");
   if (cl) cl.onclick = openClimate;
   list.forEach(wireCard);
@@ -367,7 +377,10 @@ function wireCard(t) {
     const vals = others(t).length ? null : await defaults(t); // the home already does something similar: show the warning first
     if (!vals) { openId = t.key; render(); return; }
     sw.disabled = true;
-    try { await save(t, "bushby_std_" + t.key, vals); say(el, "Switched on with the standard settings. Tap the name to change them.", true); }
+    try {
+      await save(t, "bushby_std_" + t.key, vals);
+      setTimeout(() => { render(); const e2 = sheet && sheet.querySelector(`.ba-item[data-k="${t.key}"]`); if (e2) say(e2, "Switched on with the standard settings. Tap the name to change them.", true); }, 400);
+    }
     catch (err) { sw.disabled = false; say(el, adminMsg(err, "add")); }
   };
   el.querySelectorAll(".ba-sub .ba-sw").forEach((b) => (b.onclick = async () => {
@@ -466,7 +479,7 @@ async function form(t, el, cid) {
         if (f.type === "number" && (+v[f.id] < f.min || +v[f.id] > f.max)) return bad(`${f.label}: choose between ${f.min} and ${f.max}.`);
       }
     }
-    if (t.key === "timer" && v.on === v.off) return bad("On and off times can't be the same.");
+    if ((t.key === "timer" || t.key === "heat_schedule") && v.on === v.off) return bad("On and off times can't be the same.");
     const btn = slot.querySelector("[data-save]"); btn.disabled = true; btn.textContent = "Saving…";
     const id = cid || (t.multi ? "bushby_std_" + t.key + "__" + Date.now().toString(36) : "bushby_std_" + t.key);
     try {
@@ -479,6 +492,7 @@ async function form(t, el, cid) {
   const run = slot.querySelector("[data-run]");
   if (run) run.onclick = async () => {
     try {
+      if (B.demo) { msg.className = "ba-msg ba-ok"; msg.textContent = t.kind === "alert" ? "In your home this sends a test alert to your phone." : "In your home this runs it straight away."; return; }
       if (t.kind === "alert") {
         const p = cur.phones || defaultPhones(list);
         await Promise.all(p.map((s) => hass().callService("notify", s, { title: homeName() + ": test", message: `This is how "${t.title}" alerts will arrive.` })));
@@ -564,6 +578,7 @@ export function install() {
   window.__bushbyAutomations = { open, close, STD };
   // Quick access page (lights, plugs, hoover) and the Hot tub page live in their own files beside this one,
   // then the phone menu, which tidies the top buttons (it needs the Quick and Automations buttons to exist first)
+  if (B.demo) return; // customer preview page: no other modules beside it
   import(new URL("./bushby-quick.js?t=" + Date.now(), import.meta.url).href).then((m) => m.install()).catch(() => {})
     .then(() => import(new URL("./bushby-hottub.js?t=" + Date.now(), import.meta.url).href)).then((m) => m.install()).catch(() => {}) // only shows if the home has a hot tub gateway
     .then(() => import(new URL("./bushby-menu.js?t=" + Date.now(), import.meta.url).href)).then((m) => m.install()).catch(() => {});
