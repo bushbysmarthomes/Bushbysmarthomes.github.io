@@ -45,22 +45,33 @@
   function normalise(u) {
     u = String(u || "").trim();
     if (!u) return "";
+    // A Bushby home code (e.g. bsh-k7q2) is the home's own address on the Bushby domain
+    if (/^bsh-[a-z0-9]{4,}$/i.test(u)) return "https://" + u.toLowerCase() + ".bushbysmarthomes.co.uk";
     if (!/^https?:\/\//i.test(u)) u = "https://" + u;
     try { const x = new URL(u); return x.protocol + "//" + x.host; } catch (e) { return ""; }
+  }
+
+  // Show a saved Bushby address back as its home code
+  function codeOf(u) {
+    const m = /^https:\/\/(bsh-[a-z0-9]+)\.bushbysmarthomes\.co\.uk$/.exec(String(u || ""));
+    return m ? m[1] : (u || "");
   }
 
   function showSetup(problem) {
     const el = screen(`
       <p>Sign in to your home to see it in 3D.</p>
-      <label>Your home's address
-        <input id="bh-url" type="url" inputmode="url" autocomplete="url" placeholder="https://xxxx.ui.nabu.casa" value="${esc(store.get("url") || "")}">
+      ${HOME.generic ? `<label>Your home code
+        <input id="bh-url" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="bsh-xxxx" value="${esc(codeOf(store.get("url")))}">
       </label>
+      <small>It's on the card in your kit, and in your welcome email.</small>` : `<label>Your home's address
+        <input id="bh-url" type="url" inputmode="url" autocomplete="url" placeholder="https://xxxx.ui.nabu.casa" value="${esc(store.get("url") || "")}">
+      </label>`}
       ${problem ? `<div class="err">${esc(problem)}</div>` : ""}
       <button id="bh-go" type="button">Sign in</button>
       <small>You'll sign in with your own Home Assistant account. Your sign-in stays on this device.</small>`);
     const go = async () => {
       const url = normalise(el.querySelector("#bh-url").value);
-      if (!url) return showSetup("That doesn't look like a web address.");
+      if (!url) return showSetup(HOME.generic ? "Check your home code. It looks like bsh-xxxx." : "That doesn't look like a web address.");
       if (url.startsWith("http://") && location.protocol === "https:")
         return showSetup("Use the secure address that starts with https:// (your Nabu Casa link).");
       store.set("url", url);
@@ -208,6 +219,10 @@
 
     const hass = await makeHass(conn, auth, base);
     window.__bushbyTitle = HOME.name;
+    // The shared app (one app for every home) takes its title from the home's own name in Home Assistant
+    if (HOME.generic) {
+      try { const cfg = await HAWS.getConfig(conn); if (cfg && cfg.location_name) { window.__bushbyTitle = cfg.location_name; document.title = cfg.location_name; } } catch (e) {}
+    }
     try { const u = new URL(moduleUrl); u.searchParams.set("t", Date.now()); await import(u.href); }
     catch (e) { return showProblem("Couldn't load your 3D home", "Something went wrong loading the model. Try again in a minute."); }
 
