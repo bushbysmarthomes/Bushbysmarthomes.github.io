@@ -361,6 +361,18 @@
       if (u === null) { silent++; return; }
       if (u.n) { withUpd.push({ h: h, u: u }); total += u.n; }
     });
+    // Healthy and idle rows carry their own short updates note, so a fine home doesn't look update-free.
+    homes.forEach(function (h) {
+      var row = document.getElementById(homeId(h));
+      var note = row && row.querySelector(".updnote");
+      if (!note) return;
+      var u = h.readOnly ? undefined : updatesOf(h);
+      note.textContent = "";
+      note.hidden = !(u && u.n);
+      if (u && u.n) note.appendChild(el("button", {
+        class: "linkish", type: "button", text: plural(u.n, "update", "updates") + " waiting", onclick: openUpdates
+      }));
+    });
     var group = $("updates-group");
     group.hidden = !state.loadedAt || (!withUpd.length && !silent && !readOnly);
     if (group.hidden) { $("updates-jump").hidden = true; return; }
@@ -405,7 +417,7 @@
       ul.appendChild(el("li", { id: homeId(h), tabindex: "-1" }, [
         el("span", { class: "name", text: c.name || "(unnamed)" }),
         el("span", { class: "ago", text: c.last_ping ? ago(c.last_ping, now) : (c.status === "paused" ? "paused" : "no check-ins") }),
-        el("span", { class: "sub" }, metaBits(h, false))
+        el("span", { class: "sub" }, metaBits(h, false).concat([el("span", { class: "updnote", hidden: "" })]))
       ]));
     });
   }
