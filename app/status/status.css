@@ -106,6 +106,10 @@ main { max-width: 760px; margin: 0 auto; padding: 20px 16px 40px; }
 .jump::before { content: ""; width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--accent); }
 .jump:hover { background: var(--sunk); }
 .jump[hidden] { display: none; }
+.linkish {
+  padding: 2px 0; min-height: 24px; border: 0; background: none; cursor: pointer; font: inherit; font-weight: 700; color: var(--brand-ink);
+  text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; text-align: left;
+}
 .group { scroll-margin-top: 72px; }
 
 /* Project filter */

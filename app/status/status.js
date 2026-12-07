@@ -8,6 +8,7 @@
   var STORE_KEYS = "bushby-status:keys";
   var REFRESH_MS = 60 * 1000;
   var DEMO = /[?&]demo\b/.test(location.search);
+  var PAGE_LOADED = Date.now();
 
   var ORDER = { offline: 0, attention: 1, late: 2, idle: 3, ok: 4 };
   var STATE_LABEL = { offline: "Hub offline", attention: "Needs attention", late: "Late", ok: "All good", idle: "Not reporting" };
@@ -336,6 +337,13 @@
   }
 
   /* ---------- updates waiting (information only: never a problem) ---------- */
+  function openUpdates() {
+    var g = $("updates-group");
+    if (g.hidden) return;
+    g.open = true;
+    g.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+    g.querySelector("summary").focus({ preventScroll: true });
+  }
   function updatesOf(h) {
     var b = cachedBody(h);
     return b === null ? undefined : parseBody(b).updates; // undefined: not loaded; null: hub doesn't report updates
@@ -466,7 +474,10 @@
       row("Low batteries", bat ? list(p.batteries.list) : document.createTextNode("None"), bat ? "badtext" : "good");
       row("Backup", document.createTextNode(p.backup || "Not reported"), p.backupOk ? "good" : "badtext");
       if (p.heating) { var heat = p.heating.list.length; row("Heating", heat ? list(p.heating.list) : document.createTextNode("OK"), heat ? "badtext" : "good"); }
-      if (p.updates) row("Updates waiting", p.updates.list.length ? list(p.updates.list) : document.createTextNode("None"));
+      if (p.updates) row("Updates", p.updates.n ? el("button", {
+        class: "linkish", type: "button", text: plural(p.updates.n, "waiting", "waiting") + " · see list",
+        onclick: openUpdates
+      }) : document.createTextNode("None waiting"), p.updates.n ? null : "good");
       if (p.version) row("Home Assistant", document.createTextNode(p.version));
       if (p.unknown.length) rows.push(el("pre", { class: "raw", text: p.unknown.join("\n") }));
     } else if (String(body).trim()) {
@@ -724,12 +735,7 @@
     state.keys = (load(STORE_KEYS, []) || []).filter(function (k) { return k && typeof k.key === "string"; });
     forget("bushby-status:filter"); // older versions remembered a filter; it could hide homes
     $("refresh").addEventListener("click", refresh);
-    $("updates-jump").addEventListener("click", function () {
-      var g = $("updates-group");
-      g.open = true;
-      g.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
-      g.querySelector("summary").focus({ preventScroll: true });
-    });
+    $("updates-jump").addEventListener("click", openUpdates);
     $("open-settings").addEventListener("click", openSettings);
     $("empty-add").addEventListener("click", openSettings);
     $("close-settings").addEventListener("click", function () { $("settings").close(); });
@@ -753,6 +759,7 @@
     });
     document.addEventListener("visibilitychange", function () {
       if (document.visibilityState !== "visible") return;
+      if (Date.now() - PAGE_LOADED > 30 * 60 * 1000) { location.reload(); return; }
       if (state.mapView) { state.mapView = null; renderMap(mapHomes); }
       if (!state.loadedAt || Date.now() - state.loadedAt > 30000) refresh();
     });
