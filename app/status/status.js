@@ -92,7 +92,7 @@
 
   /* ---------- the hub's message: "Devices offline (2): a, b" etc. ---------- */
   function parseBody(text) {
-    var out = { version: "", offline: null, batteries: null, backup: "", heating: null, unknown: [] };
+    var out = { version: "", offline: null, batteries: null, backup: "", heating: null, updates: null, unknown: [] };
     String(text || "").split(/\r?\n/).forEach(function (line) {
       var t = line.trim(), m;
       if (!t) return;
@@ -101,6 +101,7 @@
       if ((m = /^Batteries under [^(]*\((\d+)\):\s*(.*)$/i.exec(t))) { out.batteries = { n: +m[1], list: listOf(m[2]) }; return; }
       if ((m = /^Backup:\s*(.*)$/i.exec(t))) { out.backup = m[1]; return; }
       if ((m = /^Heating \((\d+)\):\s*(.*)$/i.exec(t))) { out.heating = { n: +m[1], list: m[1] === "0" ? [] : listOf(m[2]) }; return; }
+      if ((m = /^Updates waiting \((\d+)\):\s*(.*)$/i.exec(t))) { out.updates = { n: +m[1], list: listOf(m[2]) }; return; }
       out.unknown.push(t);
     });
     out.known = out.offline !== null || out.batteries !== null || out.backup !== "";
@@ -227,8 +228,12 @@
         state.failedAt = now;
       }
       render();
-      var todo = state.homes.filter(function (h) { return !h.readOnly && h.kind !== "ok" && h.kind !== "idle"; });
-      return runLimited(todo, 4, function (h) { return loadBody(h).then(function () { renderHome(h); }); });
+      // Problem homes first (their cards wait on the report), then the rest for the updates list.
+      var todo = state.homes.filter(function (h) { return !h.readOnly && h.kind !== "idle" && h.check.n_pings; })
+        .sort(function (a, b) { return (a.kind === "ok") - (b.kind === "ok"); });
+      return runLimited(todo, 4, function (h) {
+        return loadBody(h).then(function () { if (h.kind !== "ok") renderHome(h); });
+      }).then(renderUpdates);
     }).catch(function () {
       state.failedAt = Date.now();
       state.errors = ["Something went wrong loading the board."];
@@ -327,6 +332,57 @@
     // Folded groups
     fillGroup("fine", homes.filter(function (h) { return h.kind === "ok"; }), n.ok === 1 ? "1 home is fine" : n.ok + " homes are fine");
     fillGroup("idle", homes.filter(function (h) { return h.kind === "idle"; }), plural(n.idle, "home", "homes") + " not reporting yet");
+    renderUpdates();
+  }
+
+  /* ---------- updates waiting (information only: never a problem) ---------- */
+  function updatesOf(h) {
+    var b = cachedBody(h);
+    return b === null ? undefined : parseBody(b).updates; // undefined: not loaded; null: hub doesn't report updates
+  }
+  function isCore(u) { return /^home assistant (core|operating system|supervisor)\b/i.test(u); }
+  function renderUpdates() {
+    var homes = state.homes.filter(function (h) {
+      return (state.project === "all" || h.project === state.project) && h.kind !== "idle";
+    });
+    var withUpd = [], silent = 0, readOnly = 0, total = 0;
+    homes.forEach(function (h) {
+      if (h.readOnly) { readOnly++; return; }
+      var u = updatesOf(h);
+      if (u === undefined) return;
+      if (u === null) { silent++; return; }
+      if (u.n) { withUpd.push({ h: h, u: u }); total += u.n; }
+    });
+    var group = $("updates-group");
+    group.hidden = !state.loadedAt || (!withUpd.length && !silent && !readOnly);
+    if (group.hidden) { $("updates-jump").hidden = true; return; }
+    var jump = $("updates-jump");
+    jump.hidden = !withUpd.length;
+    jump.textContent = withUpd.length ? plural(total, "update", "updates") + " waiting" : "";
+    $("updates-title").textContent = withUpd.length
+      ? plural(total, "update", "updates") + " waiting at " + plural(withUpd.length, "home", "homes")
+      : "No updates waiting";
+    var notes = [];
+    if (silent) notes.push(plural(silent, "home doesn't", "homes don't") + " report updates yet: they need the latest bushby_status.yaml.");
+    if (readOnly) notes.push(plural(readOnly, "home uses", "homes use") + " a read-only key, so its updates can't be seen.");
+    $("updates-hint").hidden = !notes.length;
+    $("updates-hint").textContent = notes.join(" ");
+    var ul = $("updates-list");
+    ul.textContent = "";
+    withUpd.sort(function (a, b) {
+      return (b.u.list.some(isCore) - a.u.list.some(isCore)) || (b.u.n - a.u.n) ||
+        String(a.h.check.name).localeCompare(String(b.h.check.name), "en", { numeric: true });
+    }).forEach(function (x) {
+      var items = x.u.list.slice().sort(function (a, b) { return isCore(b) - isCore(a); });
+      var more = x.u.n - items.length;
+      ul.appendChild(el("li", null, [
+        el("span", { class: "name", text: x.h.check.name || "(unnamed)" }),
+        el("span", { class: "ago", text: plural(x.u.n, "update", "updates") }),
+        el("ul", { class: "upd" }, items.map(function (t) {
+          return el("li", { class: isCore(t) ? "core" : null, text: t });
+        }).concat(more > 0 ? [el("li", { class: "more", text: "and " + more + " more" })] : []))
+      ]));
+    });
   }
 
   function fillGroup(name, list, title) {
@@ -410,6 +466,7 @@
       row("Low batteries", bat ? list(p.batteries.list) : document.createTextNode("None"), bat ? "badtext" : "good");
       row("Backup", document.createTextNode(p.backup || "Not reported"), p.backupOk ? "good" : "badtext");
       if (p.heating) { var heat = p.heating.list.length; row("Heating", heat ? list(p.heating.list) : document.createTextNode("OK"), heat ? "badtext" : "good"); }
+      if (p.updates) row("Updates waiting", p.updates.list.length ? list(p.updates.list) : document.createTextNode("None"));
       if (p.version) row("Home Assistant", document.createTextNode(p.version));
       if (p.unknown.length) rows.push(el("pre", { class: "raw", text: p.unknown.join("\n") }));
     } else if (String(body).trim()) {
@@ -632,9 +689,12 @@
 
   /* ---------- demo data (only with ?demo) ---------- */
   var DEMO_BODIES = {
-    "bsh-demo1": "Home Assistant 2026.11.1\nDevices offline (2): Outdoor temp, Bedroom 3 Temp\nBatteries under 20% (0): none\nBackup: OK",
+    "bsh-demo1": "Home Assistant 2026.11.1\nDevices offline (2): Outdoor temp, Bedroom 3 Temp\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (2): Home Assistant Core 2026.12.0, Tailscale 0.31.1",
     "bsh-demo2": "Home Assistant 2026.11.1\nDevices offline (0): none\nBatteries under 20% (1): Kitchen leak sensor battery (12%)\nBackup: Last backup 61 hours ago",
-    "bsh-demo3": "Home Assistant 2026.11.0\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK"
+    "bsh-demo3": "Home Assistant 2026.11.0\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK",
+    "bsh-demo4": "Home Assistant 2026.12.0\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (0): none",
+    "bsh-demo6": "Home Assistant 2026.11.3\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (3): ESPHome Device Builder 2026.11.2, Kitchen temperature sensor Firmware 0x00001007, Home Assistant Core 2026.12.0",
+    "Copenhagen": "Home Assistant 2026.11.3\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (8): Alexa Media Player v5.24.1, Bambu Lab v2.4.1, ESPHome Device Builder 2026.11.2, File editor 6.3.1, HA-MCP v9.4.0, Home Assistant Core 2026.12.0, OpenThread Border Router 3.5.0, Tailscale 0.31.1"
   };
   var DEMO_LOC = {
     "bsh-demo1": "loc 53.5,-2.2", "bsh-demo2": "loc 51.5,-2.6", "bsh-demo3": "loc 45.8,4.8",
@@ -664,6 +724,12 @@
     state.keys = (load(STORE_KEYS, []) || []).filter(function (k) { return k && typeof k.key === "string"; });
     forget("bushby-status:filter"); // older versions remembered a filter; it could hide homes
     $("refresh").addEventListener("click", refresh);
+    $("updates-jump").addEventListener("click", function () {
+      var g = $("updates-group");
+      g.open = true;
+      g.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+      g.querySelector("summary").focus({ preventScroll: true });
+    });
     $("open-settings").addEventListener("click", openSettings);
     $("empty-add").addEventListener("click", openSettings);
     $("close-settings").addEventListener("click", function () { $("settings").close(); });

@@ -17,9 +17,9 @@
 <link rel="apple-touch-icon" href="../icons/status-apple-touch-icon-v2.png">
 <link rel="icon" type="image/png" href="../icons/status-icon-192-v2.png">
 <link rel="preload" href="../fonts/nunito-sans-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="status.css?v=20261119d">
+<link rel="stylesheet" href="status.css?v=20261207b">
 <script src="europe.js?v=20261119d" defer></script>
-<script src="status.js?v=20261207a" defer></script>
+<script src="status.js?v=20261207b" defer></script>
 </head>
 <body>
 <header class="top">
@@ -41,6 +41,7 @@
   <section class="summary" id="summary">
     <h2 id="headline" aria-live="polite">Loading…</h2>
     <p class="subline" id="subline"></p>
+    <button class="jump" id="updates-jump" type="button" hidden></button>
   </section>
 
   <nav class="filters" id="filters" aria-label="Show projects" hidden></nav>
@@ -66,6 +67,12 @@
 
     <div class="list">
       <section class="problems" id="problems" aria-label="Homes that need you"></section>
+
+    <details class="group" id="updates-group" hidden>
+      <summary><span class="group-dot upd" aria-hidden="true"></span><span id="updates-title"></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+      <p class="group-hint" id="updates-hint" hidden></p>
+      <ul class="rows" id="updates-list"></ul>
+    </details>
 
     <details class="group" id="fine-group" hidden>
       <summary><span class="group-dot ok" aria-hidden="true"></span><span id="fine-title"></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
@@ -96,7 +103,7 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
     </div>
-    <p class="hint">In Healthchecks.io, open the project, then <b>Settings</b>, then <b>API Access</b>. A <b>full</b> key shows what is wrong at each home (devices offline, low batteries, backup). A <b>read-only</b> key shows status only. Keys are kept on this device and only ever sent to Healthchecks.io.</p>
+    <p class="hint">In Healthchecks.io, open the project, then <b>Settings</b>, then <b>API Access</b>. A <b>full</b> key shows what is wrong at each home (devices offline, low batteries, backup, updates waiting). A <b>read-only</b> key shows status only. Keys are kept on this device and only ever sent to Healthchecks.io.</p>
     <ul class="keys" id="keys"></ul>
     <label class="field">
       <span>Project name</span>

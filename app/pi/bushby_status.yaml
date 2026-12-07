@@ -7,6 +7,8 @@
 #   - no successful automatic backup in the last 48 hours
 #   - heating not working (7 Dec 2026, Worthing): the boiler-not-firing alert has flagged a fault, or a boiler
 #     thermostat from another system (Hive, Nest, Tado...) has been unavailable for 30 minutes
+#   - updates waiting (7 Dec 2026): every update Home Assistant offers (Core, OS, Apps, device firmware...).
+#     For information only: it goes in both pings and never turns the home amber or sends a DOWN email.
 # All fine  -> "ok" ping.  Anything wrong -> "fail" ping with the list.  No ping at all for 45 min -> board shows the hub as down.
 #
 # Install:
@@ -37,7 +39,7 @@ rest_command:
 automation:
   - id: bushby_status_ping
     alias: "Bushby: status ping to the status board"
-    description: "Every 15 minutes: tells the Bushby status board the hub is alive and lists offline devices (motion sensors only after 14 days of silence), batteries under 20% and a missing backup."
+    description: "Every 15 minutes: tells the Bushby status board the hub is alive and lists offline devices (motion sensors only after 14 days of silence), batteries under 20%, a missing backup, heating faults and (for information) updates waiting."
     mode: single
     trigger:
       - platform: time_pattern
@@ -96,6 +98,13 @@ automation:
           {% set ns.l = ns.l + ['Boiler not firing'] %}
         {% endif %}
         {{ ns.l }}
+      updates: >-
+        {% set ns = namespace(l=[]) %}
+        {% for s in states.update | sort(attribute='name') if s.state == 'on' %}
+          {% set n = (s.name | regex_replace(' update$', '', ignorecase=True) | replace(',', ' ')) %}
+          {% set ns.l = ns.l + [(n ~ ' ' ~ (s.attributes.latest_version or '')) | trim] %}
+        {% endfor %}
+        {{ ns.l }}
       problems: "{{ (offline | count) + (low_batteries | count) + (heating | count) + (1 if backup_problem | trim else 0) }}"
       body: |-
         Home Assistant {{ state_attr('update.home_assistant_core_update', 'installed_version') or '' }}
@@ -103,6 +112,7 @@ automation:
         Batteries under {{ battery_limit }}% ({{ low_batteries | count }}): {{ low_batteries[:15] | join(', ') if low_batteries else 'none' }}
         Backup: {{ backup_problem | trim if backup_problem | trim else 'OK' }}
         Heating ({{ heating | count }}): {{ heating | join(', ') if heating else 'OK' }}
+        Updates waiting ({{ updates | count }}): {{ updates[:25] | join(', ') if updates else 'none' }}
     action:
       - if:
           - condition: template
