@@ -1,0 +1,67 @@
+{
+  "_about": "Bushby update review. The status board matches each waiting update by its exact text (name and version, as the hub reports it) and shows the category and note. 'home' limits an entry to one check name. Categories: safe = safe to install, check = check first (do it when you can watch it, with a backup), wait = don't install yet. Anything not listed shows as 'Not reviewed yet'. Updated by Claude (weekly update check, or on request).",
+  "reviewed": "2026-12-07",
+  "items": [
+    {
+      "match": "Home Assistant Core 2026.12.0",
+      "category": "check",
+      "note": "Big release. Multi-output Zigbee devices and Matter multi-socket plugs get renamed, which can change what the 3D model and status board show. Full backup first, then check both. Worth waiting for 2026.12.1."
+    },
+    {
+      "match": "HA-MCP — Manage Home Assistant with AI v9.4.0",
+      "category": "wait",
+      "note": "Needs Home Assistant 2026.12. Install only after Core 2026.12 is in and working. This is Claude's connection to the hub."
+    },
+    {
+      "match": "Tailscale 0.31.1",
+      "home": "Worthing",
+      "category": "check",
+      "note": "Small update (one option renamed, moved over automatically). But Tailscale is Worthing's remote access: do it when someone is on site, in case it doesn't come back."
+    },
+    {
+      "match": "Tailscale 0.31.1",
+      "category": "safe",
+      "note": "Small update: one option renamed and moved over automatically, newer Tailscale inside."
+    },
+    {
+      "match": "ESPHome Device Builder 2026.11.2",
+      "category": "safe",
+      "note": "Patch release of the builder app. It changes nothing on devices until one is rebuilt."
+    },
+    {
+      "match": "File editor 6.3.1",
+      "category": "safe",
+      "note": "Maintenance release: health check fix and a newer base image."
+    },
+    {
+      "match": "Bambu Lab v2.4.1",
+      "category": "safe",
+      "note": "Bug fixes (less cloud traffic, printer controls, camera). The MakerWorld profile device is removed; add it back by hand only if you want MakerWorld stats."
+    },
+    {
+      "match": "Alexa Media Player v5.24.1",
+      "category": "check",
+      "note": "Jumps from 5.20. Version 5.21 reorganised the Echo control entities, which could rename ones the Spotify and TV scripts use. Check those after updating."
+    },
+    {
+      "match": "OpenThread Border Router 3.5.0",
+      "category": "check",
+      "note": "No release notes found. Thread runs the Matter devices, so update when you're home and can check every Matter device comes back."
+    },
+    {
+      "match": "Kitchen temperature sensor Firmware 0x00001007",
+      "category": "safe",
+      "note": "Sonoff 1.0.7: better battery life and stability. Battery sensors only take it when woken: press the button on the next visit."
+    },
+    {
+      "match": "Annex temperature sensor Firmware 0x00001007",
+      "category": "safe",
+      "note": "Sonoff 1.0.7: better battery life and stability. Battery sensors only take it when woken: press the button on the next visit."
+    },
+    {
+      "match": "Bathroom temperature sensor Firmware 0x00001007",
+      "category": "safe",
+      "note": "Sonoff 1.0.7: better battery life and stability. Battery sensors only take it when woken: press the button on the next visit."
+    }
+  ]
+}

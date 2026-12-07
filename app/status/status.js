@@ -215,6 +215,7 @@
     state.loading = true;
     $("refresh").classList.add("spin");
     $("refresh").setAttribute("aria-busy", "true");
+    var review = loadReview(); // the update review loads alongside the checks
     fetchAll().then(function (res) {
       var now = Date.now();
       state.errors = res.errors;
@@ -232,8 +233,10 @@
       // Problem homes first (their cards wait on the report), then the rest for the updates list.
       var todo = state.homes.filter(function (h) { return !h.readOnly && h.kind !== "idle" && h.check.n_pings; })
         .sort(function (a, b) { return (a.kind === "ok") - (b.kind === "ok"); });
-      return runLimited(todo, 4, function (h) {
-        return loadBody(h).then(function () { if (h.kind !== "ok") renderHome(h); });
+      return review.then(function () {
+        return runLimited(todo, 4, function (h) {
+          return loadBody(h).then(function () { if (h.kind !== "ok") renderHome(h); });
+        });
       }).then(renderUpdates);
     }).catch(function () {
       state.failedAt = Date.now();
@@ -344,6 +347,29 @@
     g.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
     g.querySelector("summary").focus({ preventScroll: true });
   }
+  var CATS = [
+    { key: "check", label: "Check first" },
+    { key: "wait", label: "Wait" },
+    { key: "safe", label: "Safe to install" },
+    { key: "new", label: "Not reviewed yet" }
+  ];
+  function loadReview() {
+    return fetch("update-review.json", { cache: "no-cache" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) { if (j && Array.isArray(j.items)) state.review = j; })
+      .catch(function () {});
+  }
+  function reviewOf(text, home) {
+    var items = (state.review && state.review.items) || [];
+    var hit = null;
+    items.forEach(function (it) {
+      if (it.match !== text) return;
+      if (it.home && it.home !== home) return;
+      if (!hit || (it.home && !hit.home)) hit = it;
+    });
+    var cat = hit && CATS.some(function (c) { return c.key === hit.category; }) ? hit.category : "new";
+    return { cat: cat, note: hit ? hit.note || "" : "" };
+  }
   function updatesOf(h) {
     var b = cachedBody(h);
     return b === null ? undefined : parseBody(b).updates; // undefined: not loaded; null: hub doesn't report updates
@@ -370,7 +396,8 @@
       note.textContent = "";
       note.hidden = !(u && u.n);
       if (u && u.n) note.appendChild(el("button", {
-        class: "linkish", type: "button", text: plural(u.n, "update", "updates") + " waiting", onclick: openUpdates
+        class: "linkish", type: "button", onclick: openUpdates,
+        text: plural(u.n, "update", "updates") + " waiting" + (u.list.length < u.n ? "" : sumCats(u.list, h.check.name, true))
       }));
     });
     var group = $("updates-group");
@@ -383,6 +410,14 @@
       ? plural(total, "update", "updates") + " waiting at " + plural(withUpd.length, "home", "homes")
       : "No updates waiting";
     var notes = [];
+    if (withUpd.length && state.review) {
+      var all = [];
+      withUpd.forEach(function (x) { x.u.list.forEach(function (t) { all.push(reviewOf(t, x.h.check.name).cat); }); });
+      notes.push("Reviewed " + fmtDay(state.review.reviewed) + ": " + CATS.map(function (c) {
+        var n = all.filter(function (k) { return k === c.key; }).length;
+        return n ? n + " " + c.label.toLowerCase() : null;
+      }).filter(Boolean).join(", ") + ".");
+    }
     if (silent) notes.push(plural(silent, "home doesn't", "homes don't") + " report updates yet: they need the latest bushby_status.yaml.");
     if (readOnly) notes.push(plural(readOnly, "home uses", "homes use") + " a read-only key, so its updates can't be seen.");
     $("updates-hint").hidden = !notes.length;
@@ -393,16 +428,43 @@
       return (b.u.list.some(isCore) - a.u.list.some(isCore)) || (b.u.n - a.u.n) ||
         String(a.h.check.name).localeCompare(String(b.h.check.name), "en", { numeric: true });
     }).forEach(function (x) {
-      var items = x.u.list.slice().sort(function (a, b) { return isCore(b) - isCore(a); });
-      var more = x.u.n - items.length;
+      var home = x.h.check.name;
+      var rated = x.u.list.map(function (t) { var r = reviewOf(t, home); return { t: t, cat: r.cat, note: r.note }; });
+      var more = x.u.n - rated.length;
+      var blocks = CATS.map(function (c) {
+        var these = rated.filter(function (r) { return r.cat === c.key; })
+          .sort(function (a, b) { return isCore(b.t) - isCore(a.t); });
+        if (!these.length) return null;
+        return el("div", { class: "cat cat-" + c.key }, [
+          el("p", { class: "cat-head", text: c.label + " (" + these.length + ")" }),
+          el("ul", { class: "upd" }, these.map(function (r) {
+            return el("li", null, [
+              el("span", { class: "upd-name" + (isCore(r.t) ? " core" : ""), text: r.t }),
+              r.note ? el("span", { class: "upd-note", text: r.note }) : null
+            ].filter(Boolean));
+          }))
+        ]);
+      }).filter(Boolean);
+      if (more > 0) blocks.push(el("p", { class: "cat-more", text: "and " + more + " more (the hub sends the first 25)" }));
       ul.appendChild(el("li", null, [
-        el("span", { class: "name", text: x.h.check.name || "(unnamed)" }),
+        el("span", { class: "name", text: home || "(unnamed)" }),
         el("span", { class: "ago", text: plural(x.u.n, "update", "updates") }),
-        el("ul", { class: "upd" }, items.map(function (t) {
-          return el("li", { class: isCore(t) ? "core" : null, text: t });
-        }).concat(more > 0 ? [el("li", { class: "more", text: "and " + more + " more" })] : []))
+        el("div", { class: "cats" }, blocks)
       ]));
     });
+  }
+  function sumCats(list, home, lead) {
+    if (!state.review) return "";
+    var check = list.filter(function (t) { return reviewOf(t, home).cat === "check"; }).length;
+    var fresh = list.filter(function (t) { return reviewOf(t, home).cat === "new"; }).length;
+    var bits = [];
+    if (check) bits.push(check + " to check");
+    if (fresh) bits.push(fresh + " not reviewed");
+    return bits.length ? (lead ? " · " : "") + bits.join(", ") : "";
+  }
+  function fmtDay(iso) {
+    var d = new Date(iso + "T12:00:00Z");
+    return isNaN(d) ? String(iso) : d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
   }
 
   function fillGroup(name, list, title) {
@@ -487,7 +549,7 @@
       row("Backup", document.createTextNode(p.backup || "Not reported"), p.backupOk ? "good" : "badtext");
       if (p.heating) { var heat = p.heating.list.length; row("Heating", heat ? list(p.heating.list) : document.createTextNode("OK"), heat ? "badtext" : "good"); }
       if (p.updates) row("Updates", p.updates.n ? el("button", {
-        class: "linkish", type: "button", text: plural(p.updates.n, "waiting", "waiting") + " · see list",
+        class: "linkish", type: "button", text: p.updates.n + " waiting" + (sumCats(p.updates.list, h.check.name, true) || " · see list"),
         onclick: openUpdates
       }) : document.createTextNode("None waiting"), p.updates.n ? null : "good");
       if (p.version) row("Home Assistant", document.createTextNode(p.version));
@@ -717,7 +779,7 @@
     "bsh-demo3": "Home Assistant 2026.11.0\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK",
     "bsh-demo4": "Home Assistant 2026.12.0\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (0): none",
     "bsh-demo6": "Home Assistant 2026.11.3\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (3): ESPHome Device Builder 2026.11.2, Kitchen temperature sensor Firmware 0x00001007, Home Assistant Core 2026.12.0",
-    "Copenhagen": "Home Assistant 2026.11.3\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (8): Alexa Media Player v5.24.1, Bambu Lab v2.4.1, ESPHome Device Builder 2026.11.2, File editor 6.3.1, HA-MCP v9.4.0, Home Assistant Core 2026.12.0, OpenThread Border Router 3.5.0, Tailscale 0.31.1"
+    "Copenhagen": "Home Assistant 2026.11.3\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (8): Alexa Media Player v5.24.1, Bambu Lab v2.4.1, ESPHome Device Builder 2026.11.2, File editor 6.3.1, HA-MCP — Manage Home Assistant with AI v9.4.0, Home Assistant Core 2026.12.0, OpenThread Border Router 3.5.0, Tailscale 0.31.1"
   };
   var DEMO_LOC = {
     "bsh-demo1": "loc 53.5,-2.2", "bsh-demo2": "loc 51.5,-2.6", "bsh-demo3": "loc 45.8,4.8",
