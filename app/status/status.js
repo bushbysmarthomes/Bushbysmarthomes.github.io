@@ -92,7 +92,7 @@
 
   /* ---------- the hub's message: "Devices offline (2): a, b" etc. ---------- */
   function parseBody(text) {
-    var out = { version: "", offline: null, batteries: null, backup: "", unknown: [] };
+    var out = { version: "", offline: null, batteries: null, backup: "", heating: null, unknown: [] };
     String(text || "").split(/\r?\n/).forEach(function (line) {
       var t = line.trim(), m;
       if (!t) return;
@@ -100,6 +100,7 @@
       if ((m = /^Devices offline \((\d+)\):\s*(.*)$/i.exec(t))) { out.offline = { n: +m[1], list: listOf(m[2]) }; return; }
       if ((m = /^Batteries under [^(]*\((\d+)\):\s*(.*)$/i.exec(t))) { out.batteries = { n: +m[1], list: listOf(m[2]) }; return; }
       if ((m = /^Backup:\s*(.*)$/i.exec(t))) { out.backup = m[1]; return; }
+      if ((m = /^Heating \((\d+)\):\s*(.*)$/i.exec(t))) { out.heating = { n: +m[1], list: m[1] === "0" ? [] : listOf(m[2]) }; return; }
       out.unknown.push(t);
     });
     out.known = out.offline !== null || out.batteries !== null || out.backup !== "";
@@ -132,6 +133,10 @@
     if (!p) return { issue: "The hub reported a problem.", next: "Loading its report…" };
     if (!p.known) return { issue: "The hub reported a problem.", next: "Its report is shown below." };
     var bits = [], todo = [];
+    if (p.heating && p.heating.n) {
+      bits.push("heating not working");
+      todo.push("check the boiler and its thermostat (someone may need to go in)");
+    }
     if (p.offline && p.offline.n) {
       bits.push(plural(p.offline.n, "device offline", "devices offline"));
       todo.push("check the offline " + (p.offline.n === 1 ? "device's" : "devices'") + " battery and that " + (p.offline.n === 1 ? "it is" : "they are") + " in range of the hub");
@@ -404,6 +409,7 @@
       row("Devices offline", offl ? list(p.offline.list) : document.createTextNode("None"), offl ? "badtext" : "good");
       row("Low batteries", bat ? list(p.batteries.list) : document.createTextNode("None"), bat ? "badtext" : "good");
       row("Backup", document.createTextNode(p.backup || "Not reported"), p.backupOk ? "good" : "badtext");
+      if (p.heating) { var heat = p.heating.list.length; row("Heating", heat ? list(p.heating.list) : document.createTextNode("OK"), heat ? "badtext" : "good"); }
       if (p.version) row("Home Assistant", document.createTextNode(p.version));
       if (p.unknown.length) rows.push(el("pre", { class: "raw", text: p.unknown.join("\n") }));
     } else if (String(body).trim()) {

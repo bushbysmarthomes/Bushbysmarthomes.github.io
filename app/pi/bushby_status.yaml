@@ -5,6 +5,8 @@
 #     so an empty room (or a week away) makes them look offline after 6 hours when they are fine (19 Nov 2026).
 #   - batteries under 20 %
 #   - no successful automatic backup in the last 48 hours
+#   - heating not working (7 Dec 2026, Worthing): the boiler-not-firing alert has flagged a fault, or a boiler
+#     thermostat from another system (Hive, Nest, Tado...) has been unavailable for 30 minutes
 # All fine  -> "ok" ping.  Anything wrong -> "fail" ping with the list.  No ping at all for 45 min -> board shows the hub as down.
 #
 # Install:
@@ -81,12 +83,26 @@ automation:
         {% if last is none %}No successful automatic backup recorded
         {% elif (now() - last).total_seconds() > 48 * 3600 %}Last backup {{ ((now() - last).total_seconds() / 3600) | round(0) | int }} hours ago
         {% else %}{% endif %}
-      problems: "{{ (offline | count) + (low_batteries | count) + (1 if backup_problem | trim else 0) }}"
+      heating: >-
+        {% set ns = namespace(l=[]) %}
+        {% set radio_ents = radios | map('integration_entities') | sum(start=[]) %}
+        {% for s in states.climate
+             if s.entity_id not in radio_ents
+             and s.state in ['unavailable', 'unknown']
+             and (now() - s.last_changed).total_seconds() > 1800 %}
+          {% set ns.l = ns.l + [s.name ~ ' offline'] %}
+        {% endfor %}
+        {% if is_state('input_boolean.boiler_fault_alerted', 'on') %}
+          {% set ns.l = ns.l + ['Boiler not firing'] %}
+        {% endif %}
+        {{ ns.l }}
+      problems: "{{ (offline | count) + (low_batteries | count) + (heating | count) + (1 if backup_problem | trim else 0) }}"
       body: |-
         Home Assistant {{ state_attr('update.home_assistant_core_update', 'installed_version') or '' }}
         Devices offline ({{ offline | count }}): {{ offline[:15] | join(', ') if offline else 'none' }}
         Batteries under {{ battery_limit }}% ({{ low_batteries | count }}): {{ low_batteries[:15] | join(', ') if low_batteries else 'none' }}
         Backup: {{ backup_problem | trim if backup_problem | trim else 'OK' }}
+        Heating ({{ heating | count }}): {{ heating | join(', ') if heating else 'OK' }}
     action:
       - if:
           - condition: template
