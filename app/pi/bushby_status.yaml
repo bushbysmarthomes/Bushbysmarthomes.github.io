@@ -20,6 +20,9 @@
 #        bushby_status_url: https://hc-ping.com/<this home's ping id>
 #        bushby_status_fail_url: https://hc-ping.com/<this home's ping id>/fail
 #   3. Check configuration, restart once, then add the automation to HA_entity_IDs.xlsx (Automations tab).
+#   4. Test the fail address: Developer tools > Actions > rest_command.bushby_status_fail. The home must turn amber
+#      on the status board; the next normal ping clears it. (Worthing, 8 Dec 2026: its fail address had no /fail,
+#      so every problem showed as OK for days.)
 # Watches ZHA (Zigbee), Matter (incl. Thread) and Zigbee2MQTT devices; edit 'radios' below if a home uses something else.
 
 rest_command:
