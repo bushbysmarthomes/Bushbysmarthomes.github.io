@@ -7,7 +7,9 @@
 #      Supervisor, Home Assistant OS and Home Assistant Core last (Core restarts Home Assistant)
 #   4. records each install in sensor.bushby_updates_installed (the status ping reports it, so the
 #      status board knows when the test home has run a version long enough to roll it out)
-#   5. sends a fresh status ping
+#   5. if it installed an integration from HACS (HA-MCP, Alexa Media Player, Bambu Lab...), restarts Home Assistant
+#      so the new version actually runs: those only load at start-up (9 Dec 2026). Core restarts it anyway.
+#      Then sends a fresh status ping
 #   6. 10 minutes after it finishes (after the restart, if Core was updated) checks Home Assistant is running
 #      smoothly: anything that was working before the update but is unavailable now, and any automation or
 #      script that failed to load. The result goes in the status ping ("After update: ..."); anything not
@@ -148,13 +150,28 @@ script:
               then:
                 - event: bushby_update_installed
                   event_data: { item: "{{ label | trim }}" }
+      - variables:
+          left: "{{ todo | select('is_state', 'on') | list }}"
+          summary: >-
+            {{ (todo | count - left | count) ~ ' of ' ~ todo | count ~ ' installed'
+               ~ ('' if not left else '. Not installed: ' ~ left | map('state_attr', 'friendly_name') | join(', ')) }}
+          # integrations from HACS (the "hacs" or "marketplace" integration) only start running after a restart
+          to_load: >-
+            {{ todo | reject('in', left)
+               | select('in', integration_entities('hacs') + integration_entities('marketplace'))
+               | map('state_attr', 'friendly_name') | map('regex_replace', ' update$', '', ignorecase=True) | list }}
+      - if: "{{ to_load | count > 0 }}"
+        then:
+          # the 'after a restart' automation below writes Finished, pings and starts the check once it is back
+          - action: input_text.set_value
+            target: { entity_id: input_text.bushby_update_progress }
+            data: { value: "{{ ('Restarting to load ' ~ to_load | join(', ') ~ ' (' ~ summary ~ ')')[:255] }}" }
+          - action: homeassistant.restart
+          - stop: Restarting to load the new integrations
       - action: input_text.set_value
         target: { entity_id: input_text.bushby_update_progress }
         data:
-          value: >-
-            {% set left = todo | select('is_state', 'on') | list %}
-            {{ ('Finished ' ~ now().strftime('%d %b %H:%M') ~ ': ' ~ (todo | count - left | count) ~ ' of ' ~ todo | count ~ ' installed'
-               ~ ('' if not left else '. Not installed: ' ~ left | map('state_attr', 'friendly_name') | join(', ')))[:255] }}
+          value: "{{ ('Finished ' ~ now().strftime('%d %b %H:%M') ~ ': ' ~ summary)[:255] }}"
       - action: automation.trigger
         target: { entity_id: automation.bushby_status_ping_to_the_status_board }
         continue_on_error: true
@@ -163,23 +180,29 @@ script:
 automation:
   - id: bushby_updates_after_restart
     alias: "Bushby: updates finished after a Core restart"
-    description: "If Home Assistant restarted while the Bushby update script was installing (Core, OS or Supervisor), say how it ended and send a fresh status ping."
+    description: "If Home Assistant restarted during a Bushby update run (Core, OS or Supervisor restarting it, or the script restarting it to load HACS integrations), say how it ended, send a fresh status ping and start the after-update check."
     mode: single
     triggers:
       - trigger: homeassistant
         event: start
     conditions:
       - condition: template
-        value_template: "{{ states('input_text.bushby_update_progress').startswith('Installing') }}"
+        value_template: >-
+          {% set p = states('input_text.bushby_update_progress') %}{{ p.startswith('Installing') or p.startswith('Restarting') }}
     actions:
       - delay: "00:02:00"
       - action: input_text.set_value
         target: { entity_id: input_text.bushby_update_progress }
         data:
           value: >-
+            {% set p = states('input_text.bushby_update_progress') %}
+            {% if p.startswith('Restarting') %}
+            {{ ('Finished ' ~ now().strftime('%d %b %H:%M') ~ ': Home Assistant restarted to load ' ~ p[19:])[:255] }}
+            {% else %}
             {{ ('Finished ' ~ now().strftime('%d %b %H:%M') ~ ': Home Assistant restarted on '
                ~ (state_attr('update.home_assistant_core_update', 'installed_version') or 'its new version')
-               ~ '. Last step was: ' ~ states('input_text.bushby_update_progress')[11:])[:255] }}
+               ~ '. Last step was: ' ~ p[11:])[:255] }}
+            {% endif %}
       - action: automation.trigger
         target: { entity_id: automation.bushby_status_ping_to_the_status_board }
         continue_on_error: true
