@@ -354,3 +354,5 @@ dialog::backdrop { background: rgba(11, 31, 51, .45); }
 .hub-row > * { min-width: 0; }
 .hub-row input { justify-self: stretch; box-sizing: border-box; }
 .hub-btns .btn.quiet { color: var(--brand-ink); }
+.hub-row { grid-template-columns: 1fr; justify-items: stretch; }
+.hub-row input { width: 100% !important; }
