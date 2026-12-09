@@ -19,7 +19,7 @@
     idle: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM8 12h8"
   };
 
-  var state = { keys: [], homes: [], loadedAt: null, failedAt: null, loading: false, errors: [], project: "all", mapView: null };
+  var state = { openRows: {}, keys: [], homes: [], loadedAt: null, failedAt: null, loading: false, errors: [], project: "all", mapView: null };
   var mapHomes = [];
   var bodies = {};          // uuid -> { n, text }  (full keys only)
   var bodyRequests = {};    // uuid -> promise
@@ -109,6 +109,10 @@
         return;
       }
       if ((m = /^Storage:\s*(.*)$/i.exec(t))) { out.storage = m[1]; return; }
+      if ((m = /^Devices watched \((\d+)\)$/i.exec(t))) { out.devicesTotal = +m[1]; return; }
+      if ((m = /^Lowest battery:\s*(.*)$/i.exec(t))) { out.lowest = /^none$/i.test(m[1].trim()) ? "" : m[1].trim(); return; }
+      if ((m = /^Backup times:\s*hub\s+(\S+),\s*Google Drive\s+(.+)$/i.exec(t))) { out.backupAt = { hub: m[1], drive: m[2].trim() }; return; }
+      if ((m = /^Integrations running \((\d+) of (\d+)\)$/i.exec(t))) { out.intRunning = { n: +m[1], of: +m[2] }; return; }
       if ((m = /^Integrations failed \((\d+)\):\s*(.*)$/i.exec(t))) { out.intFailed = listOf(m[2]); return; }
       if ((m = /^Integrations retrying \((\d+)\):\s*(.*)$/i.exec(t))) { out.intRetry = listOf(m[2]); return; }
       if ((m = /^Bushby files:\s*status\s+(\S+),\s*updates\s+(\S+)$/i.exec(t))) { out.files = { status: m[1], updates: m[2] }; return; }
@@ -245,7 +249,7 @@
     $("refresh").classList.add("spin");
     $("refresh").setAttribute("aria-busy", "true");
     var review = loadReview(); // the update review loads alongside the checks
-    loadHubFiles();
+    loadHubFiles().then(function () { if (state.loadedAt) render(); }); // redraw once the newest file versions are known
     fetchAll().then(function (res) {
       var now = Date.now();
       state.errors = res.errors;
@@ -672,12 +676,40 @@
     var now = Date.now();
     list.sort(byStatusThenName).forEach(function (h) {
       var c = h.check;
+      var panel = el("div", { class: "row-health", hidden: "" });
+      var toggle = el("button", { class: "name rowbtn", type: "button", "aria-expanded": "false", text: c.name || "(unnamed)",
+        onclick: function () {
+          var open = toggle.getAttribute("aria-expanded") !== "true";
+          toggle.setAttribute("aria-expanded", String(open));
+          panel.hidden = !open;
+          if (open) state.openRows[homeId(h)] = true; else delete state.openRows[homeId(h)];
+          if (open) fillRowHealth(h, panel);
+        } });
       ul.appendChild(el("li", { id: homeId(h), tabindex: "-1" }, [
-        el("span", { class: "name", text: c.name || "(unnamed)" }),
+        toggle,
         el("span", { class: "ago", text: c.last_ping ? ago(c.last_ping, now) : (c.status === "paused" ? "paused" : "no check-ins") }),
-        el("span", { class: "sub" }, metaBits(h, false).concat([el("span", { class: "updnote", hidden: "" }), el("span", { class: "filesnote", hidden: "" })]))
+        el("span", { class: "sub" }, metaBits(h, false).concat([el("span", { class: "updnote", hidden: "" }), el("span", { class: "filesnote", hidden: "" })])),
+        panel
       ]));
+      if (state.openRows[homeId(h)]) { toggle.setAttribute("aria-expanded", "true"); panel.hidden = false; fillRowHealth(h, panel); }
     });
+  }
+
+  function fillRowHealth(h, panel) {
+    panel.textContent = "";
+    var body = cachedBody(h);
+    if (h.readOnly) { panel.appendChild(el("p", { class: "muted-note", text: "This key can't read the hub's report. Add the project's full API key in Settings to see the checks." })); return; }
+    if (!h.check.n_pings) { panel.appendChild(el("p", { class: "muted-note", text: "No reports from this hub yet." })); return; }
+    if (body === null) {
+      panel.appendChild(el("p", { class: "muted-note", text: "Loading the hub's report…" }));
+      Promise.resolve(loadBody(h)).then(function () { if (!panel.hidden) fillRowHealth(h, panel); });
+      return;
+    }
+    var p = parseBody(body);
+    if (!p.known) { panel.appendChild(el("p", { class: "muted-note", text: String(body).trim() ? "This hub sends an older report: " + String(body).trim().slice(0, 200) : "That check-in had no report attached." })); return; }
+    panel.appendChild(buildLeds(h, p));
+    var foot = metaBits(h, true).filter(function (n) { return n.tagName === "A"; });
+    if (foot.length) panel.appendChild(el("div", { class: "home-foot" }, foot));
   }
 
   function metaBits(h, withLink) {
@@ -727,6 +759,79 @@
     return el("article", { class: "home " + h.kind, id: homeId(h) }, kids);
   }
 
+  /* ---------- health panel: one LED per check ---------- */
+  // ok = green, warn = amber (needs attention), bad = red (urgent), info = blue, off = grey (not reported)
+  var LED_WORD = { ok: "OK", warn: "Needs attention", bad: "Urgent", info: "For information", off: "Not reported" };
+  function sinceText(iso, now) {
+    var t = Date.parse(iso);
+    if (isNaN(t)) return null;
+    var h = (now - t) / 3600000;
+    return { h: h, text: h < 1 ? Math.max(1, Math.round(h * 60)) + " min ago" : h < 48 ? Math.round(h) + " h ago" : Math.round(h / 24) + " days ago",
+             at: new Date(t).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) };
+  }
+  function healthItems(h, p) {
+    var now = Date.now(), c = h.check, items = [];
+    function add(s, label, value, more) { items.push({ s: s, label: label, value: value, more: more || null }); }
+    // 1. the hub itself
+    var seen = c.last_ping ? sinceText(c.last_ping, now) : null;
+    add(h.kind === "offline" ? "bad" : h.kind === "late" ? "warn" : h.kind === "idle" ? "off" : "ok", "Hub online",
+      h.kind === "offline" ? "No report since " + (seen ? seen.at : "it was set up") : h.kind === "late" ? "Report is late (last " + (seen ? seen.text : "?") + ")" : seen ? "Reported " + seen.text + " · every 15 min" : "No reports yet");
+    // 2. devices
+    if (p.offline) add(p.offline.n ? "warn" : "ok", "Devices", p.offline.n ? plural(p.offline.n, "device offline", "devices offline") : (p.devicesTotal ? "All " + p.devicesTotal + " online" : "All online"), p.offline.n ? p.offline.list : null);
+    // 3. batteries
+    if (p.batteries) add(p.batteries.n ? "warn" : "ok", "Batteries", p.batteries.n ? plural(p.batteries.n, "battery", "batteries") + " under 20%" : (p.lowest ? "All above 20% · lowest " + p.lowest : "All above 20%"), p.batteries.n ? p.batteries.list : null);
+    // 4. heating
+    if (p.heating) add(p.heating.n ? "bad" : "ok", "Heating", p.heating.n ? "Not working" : "Working", p.heating.n ? p.heating.list : null);
+    // 5. backups: on the hub, then the off-site copy
+    var hubB = p.backupAt && p.backupAt.hub !== "none" ? sinceText(p.backupAt.hub, now) : null;
+    var hubBad = /last backup|no successful/i.test(p.backup || "");
+    add(hubBad ? "warn" : (p.backup ? "ok" : "off"), "Backup on hub", hubBad ? p.backup.split(";")[0] : hubB ? "Last backup " + hubB.text + " (" + hubB.at + ")" : (p.backup ? "Within the last 48 h" : "Not reported"));
+    var drive = p.backupAt ? p.backupAt.drive : null;
+    if (drive && drive !== "not used") {
+      var dB = drive !== "none" ? sinceText(drive, now) : null, dBad = /google drive/i.test(p.backup || "");
+      add(dBad ? "warn" : "ok", "Off-site copy", dBad ? (p.backup.split(";").filter(function (x) { return /google drive/i.test(x); })[0] || "Google Drive copy missing").trim() : dB ? "Google Drive, " + dB.text + " (" + dB.at + ")" : "Google Drive");
+    } else if (p.backupAt) add(hubBad ? "warn" : "ok", "Off-site copy", "With each backup, to Home Assistant's backup locations", ["A failed upload counts as a missed backup."]);
+    // 6. storage
+    if (p.storage) add(p.storage === "not reported" ? "off" : p.storageOk ? "ok" : "warn", "Hub storage",
+      p.storage === "not reported" ? "Not reported: turn on the hub's Disk free and Disk total sensors" : p.storageOk ? p.storage.replace(/^ok\s*\(?/i, "").replace(/\)$/, "") : cap(p.storage));
+    // 7. integrations
+    if (p.intFailed || p.intRetry) {
+      var f = p.intFailed || [], r = p.intRetry || [], run = p.intRunning;
+      add(f.length ? "warn" : "ok", "Integrations", f.length ? plural(f.length, "failed to start", "failed to start") : run ? (r.length ? run.n + " of " + run.of + " running" : "All " + run.of + " running") : "All running",
+        (f.length ? f.map(function (x) { return "Failed: " + x; }) : []).concat(r.map(function (x) { return "Retrying (often switched off): " + x; })));
+    }
+    // 8. after the last update
+    if (p.afterUpdate) add(p.afterUpdate.ok ? "ok" : "bad", "After update", p.afterUpdate.ok ? "Everything ran as before (checked " + fmtDay(p.afterUpdate.at.slice(0, 10)) + " " + p.afterUpdate.at.slice(11) + ")" : "Not working since the update", p.afterUpdate.ok ? null : p.afterUpdate.list);
+    // 9. updates (information)
+    if (p.updates) add(p.updates.n ? "info" : "ok", "Updates", p.updates.n ? p.updates.n + " waiting" + (sumCats(p.updates.list, c.name, true) || "") : "Up to date", null);
+    // 10. Bushby files
+    var behind = filesBehind(p);
+    if (behind) add(behind.length ? "warn" : "ok", "Bushby files", behind.length ? "Out of date" : "Up to date (" + p.files.status + ")", behind.length ? behind : null);
+    else if (!p.files) add("off", "Bushby files", "Not reported");
+    // 11. Home Assistant version (information)
+    if (p.version) add("info", "Home Assistant", p.version);
+    return items;
+  }
+  function buildLeds(h, p) {
+    var items = healthItems(h, p);
+    var counts = { ok: 0, warn: 0, bad: 0 };
+    items.forEach(function (it) { if (counts[it.s] !== undefined) counts[it.s]++; });
+    var sum = counts.bad + counts.warn ? [counts.bad ? counts.bad + " urgent" : "", counts.warn ? counts.warn + " to look at" : ""].filter(Boolean).join(", ") + " · " + counts.ok + " OK" : "All " + counts.ok + " checks OK";
+    var ul = el("ul", { class: "leds" }, items.map(function (it) {
+      var val = it.label === "Updates" && h.check && it.s === "info"
+        ? el("button", { class: "linkish", type: "button", text: it.value + " · see list", onclick: openUpdates })
+        : el("span", { class: "led-val", text: it.value });
+      return el("li", { class: "led-row " + it.s }, [
+        el("span", { class: "led " + it.s, "aria-hidden": "true" }),
+        el("span", { class: "sr-only", text: LED_WORD[it.s] + ": " }),
+        el("span", { class: "led-label", text: it.label }),
+        val,
+        it.more && it.more.length ? el("ul", { class: "led-more" }, it.more.map(function (t) { return el("li", { text: t }); })) : null
+      ]);
+    }));
+    return el("div", { class: "health" }, [el("p", { class: "led-sum " + (counts.bad ? "bad" : counts.warn ? "warn" : "ok"), text: sum }), ul]);
+  }
+
   function buildReport(h, p, body) {
     if (h.readOnly) return null;
     var c = h.check;
@@ -739,27 +844,7 @@
       if (!c.n_pings) return null;
       rows.push(el("p", { class: "muted-note", text: "Loading…" }));
     } else if (p && p.known) {
-      var offl = p.offline && p.offline.list.length, bat = p.batteries && p.batteries.list.length;
-      row("Devices offline", offl ? list(p.offline.list) : document.createTextNode("None"), offl ? "badtext" : "good");
-      row("Low batteries", bat ? list(p.batteries.list) : document.createTextNode("None"), bat ? "badtext" : "good");
-      row("Backup", document.createTextNode(p.backup || "Not reported"), p.backupOk ? "good" : "badtext");
-      if (p.heating) { var heat = p.heating.list.length; row("Heating", heat ? list(p.heating.list) : document.createTextNode("OK"), heat ? "badtext" : "good"); }
-      if (p.storage) row("Hub storage", document.createTextNode(/^ok\b/i.test(p.storage) ? p.storage.replace(/^ok\s*/i, "OK ") : p.storage === "not reported" ? "Not reported (turn on the Disk free and Disk total sensors)" : p.storage), p.storageOk && !/not reported/.test(p.storage) ? "good" : (p.storageOk ? null : "badtext"));
-      if (p.intFailed || p.intRetry) {
-        var failed = p.intFailed || [], retry = p.intRetry || [];
-        row("Integrations", failed.length || retry.length ? el("div", null, [
-          failed.length ? el("div", { class: "badtext" }, [document.createTextNode("Failed to start:"), list(failed)]) : null,
-          retry.length ? el("div", { class: "muted-note" }, [document.createTextNode("Retrying (often a device that is switched off): " + retry.join(", "))]) : null
-        ]) : document.createTextNode("All running"), failed.length ? "badtext" : (retry.length ? null : "good"));
-      }
-      if (p.afterUpdate) row("After update", p.afterUpdate.ok ? document.createTextNode("Running smoothly (checked " + fmtDay(p.afterUpdate.at.slice(0, 10)) + " " + p.afterUpdate.at.slice(11) + ")") : list(p.afterUpdate.list), p.afterUpdate.ok ? "good" : "badtext");
-      if (p.updates) row("Updates", p.updates.n ? el("button", {
-        class: "linkish", type: "button", text: p.updates.n + " waiting" + (sumCats(p.updates.list, h.check.name, true) || " · see list"),
-        onclick: openUpdates
-      }) : document.createTextNode("None waiting"), p.updates.n ? null : "good");
-      if (p.version) row("Home Assistant", document.createTextNode(p.version));
-      var behind = filesBehind(p);
-      if (behind) row("Bushby files", behind.length ? list(behind) : document.createTextNode("Up to date (" + p.files.status + ")"), behind.length ? "badtext" : "good");
+      rows.push(buildLeds(h, p));
       if (p.unknown.length) rows.push(el("pre", { class: "raw", text: p.unknown.join("\n") }));
     } else if (String(body).trim()) {
       rows.push(el("pre", { class: "raw", text: String(body) }));
@@ -1010,11 +1095,11 @@
   /* ---------- demo data (only with ?demo) ---------- */
   var DEMO_BODIES = {
     "bsh-demo1": "Home Assistant 2026.11.1\nDevices offline (2): Outdoor temp, Bedroom 3 Temp\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (2): Home Assistant Core 2026.12.0, Tailscale 0.31.1",
-    "bsh-demo2": "Home Assistant 2026.11.1\nDevices offline (0): none\nBatteries under 20% (1): Kitchen leak sensor battery (12%)\nBackup: Last backup 61 hours ago",
+    "bsh-demo2": "Home Assistant 2026.11.1\nDevices offline (0): none\nBatteries under 20% (1): Kitchen leak sensor battery (12%)\nBackup: Last backup 61 hours ago; Google Drive copy 70 hours old\nHeating (0): OK\nStorage: only 9% free (2.6 of 29 GB)\nDevices watched (18)\nLowest battery: Kitchen leak sensor (12%)\nBackup times: hub " + new Date(Date.now() - 61 * 3600e3).toISOString() + ", Google Drive " + new Date(Date.now() - 70 * 3600e3).toISOString() + "\nIntegrations running (20 of 22)\nIntegrations failed (1): Hive (setup error)\nIntegrations retrying (1): Living room TV\nBushby files: status 2026-12-09d, updates missing",
     "bsh-demo3": "Home Assistant 2026.11.0\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK",
     "bsh-demo4": "Home Assistant 2026.12.0\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (0): none",
     "bsh-demo6": "Home Assistant 2026.11.3\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (3): ESPHome Device Builder 2026.11.2, Kitchen temperature sensor Firmware 0x00001007, Home Assistant Core 2026.12.0",
-    "Copenhagen": "Home Assistant 2026.11.3\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (7): Alexa Media Player v5.24.1, Bambu Lab v2.4.1, File editor 6.3.1, HA-MCP — Manage Home Assistant with AI v9.4.0, Home Assistant Core 2026.12.1, OpenThread Border Router 3.5.0, Tailscale 0.31.1\nInstalled recently (2): ESPHome Device Builder 2026.11.2 (2026-12-05), File editor 6.3.0 (2026-11-20)"
+    "Copenhagen": "Home Assistant 2026.11.3\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nStorage: OK (92% free, 0% worn)\nDevices watched (15)\nLowest battery: Bathroom temp / humidity (92%)\nBackup times: hub " + new Date(Date.now() - 11 * 3600e3).toISOString() + ", Google Drive " + new Date(Date.now() - 3 * 3600e3).toISOString() + "\nIntegrations running (29 of 30)\nIntegrations failed (0): none\nIntegrations retrying (1): 2020/2021 UHD Android TV\nBushby files: status 2026-12-09f, updates 2026-12-09d\nUpdates waiting (7): Alexa Media Player v5.24.1, Bambu Lab v2.4.1, File editor 6.3.1, HA-MCP — Manage Home Assistant with AI v9.4.0, Home Assistant Core 2026.12.1, OpenThread Border Router 3.5.0, Tailscale 0.31.1\nInstalled recently (2): ESPHome Device Builder 2026.11.2 (2026-12-05), File editor 6.3.0 (2026-11-20)"
   };
   var DEMO_LOC = {
     "bsh-demo1": "loc 53.5,-2.2", "bsh-demo2": "loc 51.5,-2.6", "bsh-demo3": "loc 45.8,4.8",

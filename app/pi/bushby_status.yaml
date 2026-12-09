@@ -19,6 +19,8 @@
 #     Home Assistant Host sensors Disk free and Disk total switched on (they are off by default; Studio does it).
 #   - integrations (9 Dec 2026): an integration that failed to start (setup or migration error) counts as a problem.
 #     One that is only retrying (often a TV or speaker that is switched off) is listed for information.
+#   - detail for the board's health panel (9 Dec 2026), never a problem by itself: how many devices are watched,
+#     the lowest battery, how many integrations are running, and when the last backup and off-site copy were made.
 #   - Bushby files (9 Dec 2026): which version of this file and of bushby_updates.yaml the hub runs, so the
 #     board can flag a hub with an old copy. Change files_version below on every change, and app/status/hub-files.json.
 # All fine  -> "ok" ping.  Anything wrong -> "fail" ping with the list.  No ping at all for 45 min -> board shows the hub as down.
@@ -62,7 +64,7 @@ automation:
       - platform: homeassistant
         event: start
     variables:
-      files_version: "2026-12-09e"   # this file's version: change it on every change (and app/status/hub-files.json)
+      files_version: "2026-12-09f"   # this file's version: change it on every change (and app/status/hub-files.json)
       battery_limit: 20
       radios: ['zha', 'matter', 'mqtt']   # device integrations to watch (ZHA Zigbee, Matter/Thread, Zigbee2MQTT)
       backup_entity: sensor.backup_last_successful_automatic_backup
@@ -96,6 +98,16 @@ automation:
           {% set ns.l = ns.l + [s.name ~ ' (' ~ (s.state | float | round(0) | int) ~ '%)'] %}
         {% endfor %}
         {{ ns.l }}
+      devices_total: "{{ radios | map('integration_entities') | sum(start=[]) | map('device_id') | reject('none') | unique | list | count }}"
+      lowest_battery: >-
+        {% set ns = namespace(n='', v=101) %}
+        {% for s in states.sensor
+             if s.attributes.get('device_class') == 'battery'
+             and s.entity_id not in integration_entities('mobile_app')
+             and s.state | is_number %}
+          {% if s.state | float < ns.v %}{% set ns.v = s.state | float %}{% set ns.n = s.name %}{% endif %}
+        {% endfor %}
+        {{ (ns.n | regex_replace(' battery( level)?$', '', ignorecase=True) | replace(',', ' ')) ~ ' (' ~ (ns.v | round(0) | int) ~ '%)' if ns.n else 'none' }}
       backup_problem: >-
         {% set last = states(backup_entity) | as_datetime(none) %}
         {% if last is none %}No successful automatic backup recorded
@@ -139,7 +151,7 @@ automation:
           {% if st in ['setup_error', 'migration_error', 'failed_unload'] %}{% set ns.failed = ns.failed + [n ~ ' (' ~ st | replace('_', ' ') ~ ')'] %}
           {% elif st in ['setup_retry', 'not_loaded'] %}{% set ns.retry = ns.retry + [n] %}{% endif %}
         {% endfor %}
-        {{ {'failed': ns.failed, 'retry': ns.retry} }}
+        {{ {'failed': ns.failed, 'retry': ns.retry, 'total': ns.ids | count} }}
       updates: >-
         {% set ns = namespace(l=[]) %}
         {% for s in states.update | sort(attribute='name') if s.state == 'on' %}
@@ -176,6 +188,10 @@ automation:
         Backup: {{ backup_problem | trim if backup_problem | trim else 'OK' }}
         Heating ({{ heating | count }}): {{ heating | join(', ') if heating else 'OK' }}
         Storage: {{ storage | trim }}
+        Devices watched ({{ devices_total }})
+        Lowest battery: {{ lowest_battery | trim }}
+        Backup times: hub {{ states(backup_entity) if states(backup_entity) | as_datetime(none) else 'none' }}, Google Drive {{ (state_attr('sensor.backup_state', 'last_uploaded') or 'none') if state_attr('sensor.backup_state', 'backups_in_google_drive') is not none else 'not used' }}
+        Integrations running ({{ integrations.total - (integrations.failed | count) - (integrations.retry | count) }} of {{ integrations.total }})
         Integrations failed ({{ integrations.failed | count }}): {{ integrations.failed[:10] | join(', ') if integrations.failed else 'none' }}
         Integrations retrying ({{ integrations.retry | count }}): {{ integrations.retry[:10] | join(', ') if integrations.retry else 'none' }}
         Updates waiting ({{ updates | count }}): {{ updates[:25] | join(', ') if updates else 'none' }}
