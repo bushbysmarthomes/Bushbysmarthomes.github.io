@@ -195,15 +195,18 @@ automation:
     actions:
       - delay: "00:10:00"
       - variables:
+          # if the list from before the run was lost (e.g. not restored after a restart), don't guess
+          known: "{{ state_attr('sensor.bushby_updates_installed', 'before') is not none }}"
           before: "{{ state_attr('sensor.bushby_updates_installed', 'before') or [] }}"
           bad: >-
+            {% if not known %}{{ [] }}{% else %}
             {% set ns = namespace(l=[]) %}
             {% for e in states | selectattr('state', 'eq', 'unavailable') | map(attribute='entity_id')
                  | reject('match', 'update\.|button\.') | reject('in', before) %}
               {% set d = device_id(e) %}
               {% if not d or 'status_board_ignore' not in labels(d) %}{% set ns.l = ns.l + [e] %}{% endif %}
             {% endfor %}
-            {{ ns.l }}
+            {{ ns.l }}{% endif %}
           names: >-
             {% set ns = namespace(l=[]) %}
             {% for e in bad %}
@@ -220,7 +223,8 @@ automation:
         data:
           value: >-
             {{ ('Checked ' ~ now().strftime('%d %b %H:%M') ~ ': '
-               ~ ('everything is running as before the update.' if not names
+               ~ ("couldn't compare with before the update (its list was lost), so nothing is flagged." if not known
+                  else 'everything is running as before the update.' if not names
                   else 'not working since the update: ' ~ names | join(', ')))[:255] }}
       - action: automation.trigger
         target: { entity_id: automation.bushby_status_ping_to_the_status_board }
