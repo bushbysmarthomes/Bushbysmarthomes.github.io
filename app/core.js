@@ -369,14 +369,25 @@
     const fromSignIn = query.has("auth_callback");
     if (GEN) {
       const view = query.get("view"), pick = query.get("home");
-      if (fromSignIn && rget("pending")) useHome(rget("pending"));
+      if (fromSignIn) {
+        // the slot this sign-in belongs to: the one being added, else the address the sign-in came back from
+        let id = rget("pending");
+        if (!id) { try { id = hidOf(JSON.parse(atob(query.get("state") || "")).hassUrl); } catch (e) {} }
+        useHome(id || "new"); if (id) rset("pending", id);
+      }
       else if (view === "add") { history.replaceState(null, "", location.pathname); useHome("new"); return showSetup("", true); }
       else if (!homes().length) { useHome("new"); return showSetup(); }
       else if (view === "homes" || (!pick && homes().length > 1)) { if (view) history.replaceState(null, "", location.pathname); return showOverview(); }
       else { const id = pick && homes().some((h) => h.id === pick) ? pick : (rget("active") || homes()[0].id); useHome(id); rset("active", id); if (pick) history.replaceState(null, "", location.pathname); }
     }
     const url = store.get("url");
-    if (!fromSignIn && !store.get("tokens")) return showSetup();
+    if (!fromSignIn && !store.get("tokens")) {
+      if (GEN) {
+        const act = rget("active"), others = homes().filter((h) => h.id !== act && localStorage.getItem(ROOT + "h:" + h.id + ":tokens"));
+        if (others.length && !new URLSearchParams(location.search).has("home")) { rset("active", others[0].id); return showOverview(); }
+      }
+      return showSetup();
+    }
     loading(fromSignIn ? "Signing you in…" : "Connecting to your home…");
     let auth;
     try { auth = await HAWS.getAuth({ hassUrl: url || undefined, saveTokens, loadTokens }); }
