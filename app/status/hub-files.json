@@ -1,0 +1,5 @@
+{
+  "about": "The newest version of the Bushby files every hub should run (app/pi/bushby_status.yaml and app/pi/bushby_updates.yaml). Change the matching number here whenever one of those files changes.",
+  "status": "2026-12-09d",
+  "updates": "2026-12-09d"
+}

@@ -16,6 +16,8 @@
 #      back turns the home amber on the status board (and Healthchecks emails) until it is back, and the
 #      board holds the roll-out to other homes while the test home has a problem (9 Dec 2026).
 # input_text.bushby_update_progress shows what it is doing; the app reads it.
+# Version: change files_version below on every change, and the matching line in app/status/hub-files.json.
+# The status ping reports it, so the status board flags any hub running an old copy (9 Dec 2026).
 #
 # Install: copy this file to /config/packages/bushby_updates.yaml next to bushby_status.yaml (lower case,
 # underscores), check configuration, then reload all YAML (or restart once). Log the script, the helper,
@@ -28,6 +30,11 @@ input_text:
     icon: mdi:update
 
 template:
+  - sensor:
+      - name: "Bushby updates package version"
+        unique_id: bushby_updates_package_version
+        icon: mdi:package-variant
+        state: "2026-12-09d"   # files_version
   - triggers:
       - trigger: event
         event_type: bushby_update_installed

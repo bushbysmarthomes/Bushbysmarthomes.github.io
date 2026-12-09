@@ -13,6 +13,8 @@
 #     that stopped working with the update counts as a problem until it is back. Shown for 7 days.
 #   - installed recently (9 Dec 2026): updates the one-tap update script (bushby_updates.yaml) installed in the
 #     last 14 days, with dates, so the board can roll a version out once the test home has run it 2 days.
+#   - Bushby files (9 Dec 2026): which version of this file and of bushby_updates.yaml the hub runs, so the
+#     board can flag a hub with an old copy. Change files_version below on every change, and app/status/hub-files.json.
 # All fine  -> "ok" ping.  Anything wrong -> "fail" ping with the list.  No ping at all for 45 min -> board shows the hub as down.
 #
 # Install:
@@ -54,6 +56,7 @@ automation:
       - platform: homeassistant
         event: start
     variables:
+      files_version: "2026-12-09d"   # this file's version: change it on every change (and app/status/hub-files.json)
       battery_limit: 20
       radios: ['zha', 'matter', 'mqtt']   # device integrations to watch (ZHA Zigbee, Matter/Thread, Zigbee2MQTT)
       backup_entity: sensor.backup_last_successful_automatic_backup
@@ -142,7 +145,8 @@ automation:
         Heating ({{ heating | count }}): {{ heating | join(', ') if heating else 'OK' }}
         Updates waiting ({{ updates | count }}): {{ updates[:25] | join(', ') if updates else 'none' }}
         {% if after_update.at is defined %}After update ({{ after_update.at }}): {{ 'OK' if not after_update.bad else 'not working (' ~ after_update.bad | count ~ '): ' ~ after_update.bad[:15] | join(', ') }}
-        {% endif %}Installed recently ({{ installed | count }}): {{ installed[:25] | join(', ') if installed else 'none' }}
+        {% endif %}Bushby files: status {{ files_version }}, updates {{ states('sensor.bushby_updates_package_version') if has_value('sensor.bushby_updates_package_version') else 'missing' }}
+        Installed recently ({{ installed | count }}): {{ installed[:25] | join(', ') if installed else 'none' }}
     action:
       - if:
           - condition: template

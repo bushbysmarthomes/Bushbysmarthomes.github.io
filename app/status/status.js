@@ -108,6 +108,7 @@
         out.afterUpdate = { at: m[1], ok: ok, list: ok || !mm ? [] : listOf(mm[2]) };
         return;
       }
+      if ((m = /^Bushby files:\s*status\s+(\S+),\s*updates\s+(\S+)$/i.exec(t))) { out.files = { status: m[1], updates: m[2] }; return; }
       if ((m = /^Installed recently \((\d+)\):\s*(.*)$/i.exec(t))) {
         out.installed = listOf(m[2]).map(function (x) {
           var d = /^(.*) \((\d{4}-\d{2}-\d{2})\)$/.exec(x);
@@ -232,6 +233,7 @@
     $("refresh").classList.add("spin");
     $("refresh").setAttribute("aria-busy", "true");
     var review = loadReview(); // the update review loads alongside the checks
+    loadHubFiles();
     fetchAll().then(function (res) {
       var now = Date.now();
       state.errors = res.errors;
@@ -369,6 +371,24 @@
     { key: "safe", label: "Safe to install" },
     { key: "new", label: "Not reviewed yet" }
   ];
+  // The newest Bushby hub files (hub-files.json). A hub that reports older ones, or none, gets flagged.
+  function loadHubFiles() {
+    return fetch("hub-files.json", { cache: "no-cache" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) { if (j && j.status && j.updates) state.hubFiles = j; })
+      .catch(function () {});
+  }
+  // null: can't tell yet; []: up to date; otherwise what is old, in plain words
+  function filesBehind(p) {
+    var want = state.hubFiles;
+    if (!want || !p || !p.known) return null;
+    if (!p.files) return ["status report (older than version numbers)", "one-tap updates (not reported)"];
+    var out = [];
+    if (p.files.status !== want.status) out.push("status report " + p.files.status + " (newest " + want.status + ")");
+    if (p.files.updates === "missing") out.push("one-tap updates not installed");
+    else if (p.files.updates !== want.updates) out.push("one-tap updates " + p.files.updates + " (newest " + want.updates + ")");
+    return out;
+  }
   function loadReview() {
     return fetch("update-review.json", { cache: "no-cache" })
       .then(function (r) { return r.ok ? r.json() : null; })
@@ -409,6 +429,12 @@
       var note = row && row.querySelector(".updnote");
       if (!note) return;
       var u = h.readOnly ? undefined : updatesOf(h);
+      var fnote = row.querySelector(".filesnote");
+      if (fnote) {
+        var b = h.readOnly ? null : cachedBody(h), behind = b === null ? null : filesBehind(parseBody(b));
+        fnote.hidden = !(behind && behind.length);
+        fnote.textContent = behind && behind.length ? "Hub files out of date" : "";
+      }
       note.textContent = "";
       note.hidden = !(u && u.n);
       if (u && u.n) note.appendChild(el("button", {
@@ -637,7 +663,7 @@
       ul.appendChild(el("li", { id: homeId(h), tabindex: "-1" }, [
         el("span", { class: "name", text: c.name || "(unnamed)" }),
         el("span", { class: "ago", text: c.last_ping ? ago(c.last_ping, now) : (c.status === "paused" ? "paused" : "no check-ins") }),
-        el("span", { class: "sub" }, metaBits(h, false).concat([el("span", { class: "updnote", hidden: "" })]))
+        el("span", { class: "sub" }, metaBits(h, false).concat([el("span", { class: "updnote", hidden: "" }), el("span", { class: "filesnote", hidden: "" })]))
       ]));
     });
   }
@@ -712,6 +738,8 @@
         onclick: openUpdates
       }) : document.createTextNode("None waiting"), p.updates.n ? null : "good");
       if (p.version) row("Home Assistant", document.createTextNode(p.version));
+      var behind = filesBehind(p);
+      if (behind) row("Bushby files", behind.length ? list(behind) : document.createTextNode("Up to date (" + p.files.status + ")"), behind.length ? "badtext" : "good");
       if (p.unknown.length) rows.push(el("pre", { class: "raw", text: p.unknown.join("\n") }));
     } else if (String(body).trim()) {
       rows.push(el("pre", { class: "raw", text: String(body) }));

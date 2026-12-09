@@ -211,6 +211,9 @@ a.out { color: var(--brand-ink); font-weight: 800; text-decoration: underline; t
 .rows .ago { color: var(--muted); white-space: nowrap; }
 .rows .updnote { margin-left: auto; font-size: var(--t-s); }
 .rows .updnote[hidden] { display: none; }
+.rows .filesnote { font-size: var(--t-s); color: var(--bad); font-weight: 700; margin-left: 12px; }
+.rows .updnote[hidden] + .filesnote { margin-left: auto; }
+.rows .filesnote[hidden] { display: none; }
 .rows .sub { grid-column: 1 / -1; color: var(--muted); font-size: var(--t-xs); display: flex; gap: 6px 12px; flex-wrap: wrap; }
 
 /* Empty / first run */
