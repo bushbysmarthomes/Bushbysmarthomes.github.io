@@ -144,25 +144,27 @@
   .bhx-b.go{background:#08807C;border-color:#08807C;color:#fff}
   .bhx-b.out{color:#A3261C}
   .bhx-b:focus-visible{outline:3px solid #4FD1C0;outline-offset:2px}
-  .bho{min-height:100%;background:#FBFDFC;color:#0B1F33;font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:calc(env(safe-area-inset-top,0px) + 18px) 16px calc(env(safe-area-inset-bottom,0px) + 24px);box-sizing:border-box}
-  .bho-in{max-width:760px;margin:0 auto;display:grid;gap:12px}
-  .bho-head{display:flex;align-items:center;gap:12px;padding-bottom:12px;border-bottom:3px solid #4FD1C0}
-  .bho-head img{width:44px;height:44px;border-radius:11px}
-  .bho-head h1{flex:1;margin:0;font-size:24px}
-  .bho-head button{border:1px solid #CFE3DF;background:#fff;color:#0B1F33;border-radius:10px;height:42px;padding:0 12px;font:700 14px system-ui,sans-serif;cursor:pointer}
-  .bho-sum{color:#4A5B68;margin:0}
-  .bho-card{display:block;width:100%;text-align:left;background:#fff;border:1px solid #CFE3DF;border-left:6px solid #08807C;border-radius:14px;padding:14px;cursor:pointer;font:inherit;color:inherit;box-sizing:border-box}
-  .bho-card.warn{border-left-color:#D9A21B}.bho-card.bad{border-left-color:#A3261C}.bho-card.off{border-left-color:#8A99A6}
-  .bho-card:focus-visible{outline:3px solid #4FD1C0;outline-offset:2px}
-  .bho-top{display:flex;align-items:baseline;gap:8px}
-  .bho-top b{font-size:18px}
-  .bho-top small{margin-left:auto;color:#4A5B68}
-  .bho-line{margin:4px 0 8px;font-weight:600}
-  .bho-line.bad{color:#A3261C}.bho-line.warn{color:#8A5A00}.bho-line.off{color:#4A5B68;font-weight:500}
-  .bho-chips{display:flex;flex-wrap:wrap;gap:6px}
-  .bho-chips span{background:#EEF7F6;border-radius:99px;padding:4px 10px;font-size:13px;color:#0B1F33}
-  .bho-chips span.w{background:#FFF4DA}.bho-chips span.r{background:#FDE7E4}
-  .bho-foot{color:#4A5B68;font-size:13px;text-align:center}`;
+  .bho{min-height:100%;background:#FBFDFC;color:#0B1F33;font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:calc(env(safe-area-inset-top,0px) + 22px) 20px calc(env(safe-area-inset-bottom,0px) + 28px);box-sizing:border-box}
+  .bho-in{max-width:680px;margin:0 auto}
+  .bho-head{display:flex;align-items:center;gap:12px}
+  .bho-head img{width:36px;height:36px;border-radius:9px}
+  .bho-head h1{margin:0;font-size:26px;letter-spacing:-.01em}
+  .bho-sum{color:#4A5B68;margin:6px 0 18px;font-size:15px}
+  .bho-list{border-top:1px solid #DCE7E5}
+  .bho-card{display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:12px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid #DCE7E5;padding:16px 2px;cursor:pointer;font:inherit;color:inherit}
+  .bho-card:active{background:#F1F6F5}
+  .bho-card:focus-visible{outline:3px solid #4FD1C0;outline-offset:-3px}
+  .bho-card .chev{grid-row:1 / span 3;grid-column:2;color:#8A99A6;font-size:26px;line-height:1}
+  .bho-top{display:flex;align-items:baseline;gap:10px;grid-column:1}
+  .bho-top b{font-size:19px;font-weight:650}
+  .bho-top small{color:#8A99A6;font-size:13px}
+  .bho-line{grid-column:1;margin:3px 0 2px;display:flex;align-items:flex-start;gap:8px;font-weight:600;font-size:15px}
+  .bho-line::before{content:"";width:9px;height:9px;border-radius:50%;background:#2E9E6A;flex:none;margin-top:.5em}
+  .bho-line.warn::before{background:#D9A21B}.bho-line.bad::before{background:#C0392B}.bho-line.off::before{background:#A9B5BE}
+  .bho-line.bad{color:#A3261C}.bho-line.warn{color:#7A5200}.bho-line.off{color:#4A5B68;font-weight:500}
+  .bho-chips{grid-column:1;color:#4A5B68;font-size:14.5px}
+  .bho-add{display:block;margin:18px auto 0;background:none;border:0;color:#08807C;font:600 15px system-ui,sans-serif;padding:10px;cursor:pointer}
+  .bho-foot{color:#8A99A6;font-size:13px;text-align:center;margin:6px 0 0}`;
   if (GEN) { const s2 = document.createElement("style"); s2.textContent = LIGHT; document.head.appendChild(s2); }
   const go = (q) => location.replace(location.pathname + q);
   function homeSheet() {
@@ -188,7 +190,7 @@
   // The overview: one card per home with what needs attention. Each home is read once (states only) and then
   // disconnected; the page refreshes every 2 minutes while it's open, and whenever the app comes back to the front.
   const NOT_ROOM = /processor|cpu|\bpi\b|printer|nozzle|\bbed\b|spa|hot tub|outdoor|outside|fridge|freezer|chip|device temp|gateway|router|weather|ams/i;
-  function summarise(states, cfg) {
+  function summarise(states, cfg, extra) {
     const S = {}; states.forEach((x) => { S[x.entity_id] = x; });
     const dc = (x) => (x.attributes && x.attributes.device_class) || "";
     const nm = (x) => (x.attributes && x.attributes.friendly_name) || x.entity_id;
@@ -209,25 +211,22 @@
     const cal = states.find((x) => dom(x) === "calendar" && /airbnb|booking|guest/i.test(x.entity_id + " " + nm(x)));
     const wx = states.find((x) => dom(x) === "weather");
     const tz = (cfg && cfg.time_zone) || undefined;
-    const day = (t) => { try { return new Date(t.replace(" ", "T")).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: tz }); } catch (e) { return ""; } };
+    const day = (t) => { try { return new Date(String(t).replace(" ", "T")).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: tz }); } catch (e) { return ""; } };
     let level = "ok", line = "All fine";
     if (leaks.length) { level = "bad"; line = "Water leak: " + leaks.map(nm).join(", "); }
     else if (smoke.length) { level = "bad"; line = "Alarm going off: " + smoke.map(nm).join(", "); }
     else if (offline.length || low.length || open.length) { level = "warn"; line = [open.length ? open.length + (open.length === 1 ? " door or window open" : " doors or windows open") : "", offline.length ? offline.length + " not responding" : "", low.length ? low.length + " low " + (low.length === 1 ? "battery" : "batteries") : ""].filter(Boolean).join(" · "); }
     const chips = [];
-    if (temps.length) { const lo = Math.min(...temps), hi = Math.max(...temps); chips.push(["Inside " + (lo === hi ? lo.toFixed(1) : lo.toFixed(1) + "–" + hi.toFixed(1)) + "°", Math.min(...temps) < 8 ? "r" : ""]); }
-    if (wx && isFinite(+wx.attributes.temperature)) chips.push(["Outside " + (+wx.attributes.temperature).toFixed(0) + "°", ""]);
-    if (clim.length) chips.push([heating ? heating + " heating" : "Heating off", ""]);
-    if (openings.length) chips.push([open.length ? open.length + " open" : "Doors closed", open.length ? "w" : ""]);
-    if (leaks.length || states.some((x) => dom(x) === "binary_sensor" && dc(x) === "moisture")) chips.push([leaks.length ? "Wet" : "Dry", leaks.length ? "r" : ""]);
-    if (guests) chips.push([guests.state === "on" ? "Guests in" : "No guests", ""]);
-    if (cal && cal.attributes) {
-      const a = cal.attributes;
-      if (cal.state === "on" && a.end_time) chips.push(["Stay ends " + day(a.end_time), ""]);
-      else if (a.start_time) chips.push(["Next booking " + day(a.start_time), ""]);
-    }
-    if (low.length) chips.push([low.length + " low battery", "w"]);
-    if (offline.length) chips.push([offline.length + " offline", "w"]);
+    if (temps.length) { const lo = Math.min(...temps), hi = Math.max(...temps); const L = Math.round(lo), H = Math.round(hi); chips.push([(L === H ? L : L + "–" + H) + "° inside", lo < 8 ? "r" : ""]); }
+    if (wx && isFinite(+wx.attributes.temperature)) chips.push([(+wx.attributes.temperature).toFixed(0) + "° outside", ""]);
+    if (clim.length) chips.push([heating ? heating + (heating === 1 ? " room heating" : " rooms heating") : "heating off", ""]);
+    if (openings.length) if (!open.length) chips.push(["doors closed", ""]);
+    if (leaks.length || states.some((x) => dom(x) === "binary_sensor" && dc(x) === "moisture")) chips.push([leaks.length ? "wet" : "dry", leaks.length ? "r" : ""]);
+    // Airbnb: only "Reserved" events are guests ("Airbnb (Not available)" is a blocked date, not a stay)
+    const stays = (extra && extra.stays) || [];
+    const now = Date.now(), cur = stays.find((e) => e.s <= now && e.e > now), next = stays.find((e) => e.s > now);
+    if (cur || (guests && guests.state === "on")) chips.push([cur ? "guests in until " + day(cur.end) : "guests in", ""]);
+    else if (guests || cal) chips.push([next ? "next guests " + day(next.start) : "no bookings in the next 60 days", ""]);
     return { level, line, chips };
   }
   async function readHome(h) {
@@ -252,7 +251,16 @@
     }
     try {
       const [states, cfg] = await Promise.all([conn.sendMessagePromise({ type: "get_states" }), HAWS.getConfig(conn).catch(() => null)]);
-      const sum = summarise(states || [], cfg);
+      const extra = { stays: [] };
+      const cal = (states || []).find((x) => x.entity_id.startsWith("calendar.") && /airbnb|booking|guest/i.test(x.entity_id + " " + ((x.attributes || {}).friendly_name || "")));
+      if (cal) {
+        try {
+          const r = await conn.sendMessagePromise({ type: "call_service", domain: "calendar", service: "get_events", target: { entity_id: cal.entity_id }, service_data: { duration: { days: 60 } }, return_response: true });
+          const ev = ((r && r.response && r.response[cal.entity_id]) || {}).events || [];
+          extra.stays = ev.filter((e) => /reserved/i.test(e.summary || "")).map((e) => ({ start: e.start, end: e.end, s: Date.parse(e.start), e: Date.parse(e.end) })).filter((e) => isFinite(e.s)).sort((a, b) => a.s - b.s);
+        } catch (e) {}
+      }
+      const sum = summarise(states || [], cfg, extra);
       if (cfg && cfg.location_name && cfg.location_name !== h.name) { const l = homes(); const x = l.find((y) => y.id === h.id); if (x) { x.name = cfg.location_name; saveHomes(l); } sum.name = cfg.location_name; }
       return sum;
     } finally { try { conn.close(); } catch (e) {} }
@@ -264,10 +272,11 @@
     if (!el) { el = document.createElement("main"); el.id = "bh-over"; el.className = "bho"; document.body.appendChild(el); }
     const list = homes(), act = rget("active");
     el.innerHTML = `<div class="bho-in">
-      <div class="bho-head"><img src="${ICON}" alt=""><h1>Your homes</h1><button type="button" id="bho-add">+ Add a home</button></div>
+      <div class="bho-head"><img src="${ICON}" alt=""><h1>Your homes</h1></div>
       <p class="bho-sum" aria-live="polite">Checking ${list.length} ${list.length === 1 ? "home" : "homes"}…</p>
-      ${list.map((h) => `<button type="button" class="bho-card" data-id="${esc(h.id)}"><div class="bho-top"><b>${esc(h.name || codeOf(h.url))}</b>${h.id === act ? "<small>Last opened</small>" : ""}</div><div class="bho-line">Checking…</div><div class="bho-chips"></div></button>`).join("")}
-      <p class="bho-foot">Tap a home to open it in 3D. This page updates every 2 minutes.</p></div>`;
+      <div class="bho-list">${list.map((h) => `<button type="button" class="bho-card" data-id="${esc(h.id)}"><div class="bho-top"><b>${esc(h.name || codeOf(h.url))}</b>${h.id === act ? "<small>last opened</small>" : ""}</div><div class="bho-line off">Checking…</div><div class="bho-chips"></div><span class="chev" aria-hidden="true">›</span></button>`).join("")}</div>
+      <button type="button" class="bho-add" id="bho-add">+ Add a home</button>
+      <p class="bho-foot">Tap a home to open it in 3D. Updates every 2 minutes.</p></div>`;
     el.querySelector("#bho-add").onclick = () => go("?view=add");
     el.querySelectorAll(".bho-card").forEach((c) => { c.onclick = () => { rset("active", c.dataset.id); go("?home=" + encodeURIComponent(c.dataset.id)); }; });
     const results = {};
@@ -281,10 +290,9 @@
       readHome(h).catch(() => ({ level: "off", line: "Can't reach this home right now.", chips: [] })).then((r) => {
         results[h.id] = r;
         const c = el.querySelector(`.bho-card[data-id="${h.id.replace(/"/g, "")}"]`); if (!c) return;
-        c.className = "bho-card" + (r.level === "ok" ? "" : " " + r.level);
         if (r.name) c.querySelector(".bho-top b").textContent = r.name;
         const ln = c.querySelector(".bho-line"); ln.textContent = r.line; ln.className = "bho-line" + (r.level === "ok" ? "" : " " + r.level);
-        c.querySelector(".bho-chips").innerHTML = r.chips.map(([t, k]) => `<span class="${k}">${esc(t)}</span>`).join("");
+        c.querySelector(".bho-chips").textContent = r.chips.map(([t]) => t).join(" · ");
         paint();
       });
     });
