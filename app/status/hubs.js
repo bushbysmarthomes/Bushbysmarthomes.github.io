@@ -66,9 +66,10 @@
     });
   }
 
-  function rest(home, method, path, body) {
+  function rest(home, method, path, body, asText) {
     return auth(home).then(function (a) {
-      var ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, 12000);
+      var ctl = new AbortController(), timedOut = false;
+      var t = setTimeout(function () { timedOut = true; ctl.abort(); }, 25000);
       return fetch(a.data.hassUrl + path, {
         method: method, signal: ctl.signal, cache: "no-store",
         headers: { Authorization: "Bearer " + a.accessToken, "Content-Type": "application/json" },
@@ -77,31 +78,24 @@
         clearTimeout(t);
         if (r.status === 401) { put(home, "tokens", null); throw new Error("signed out"); }
         if (r.status === 404) return null;
-        if (!r.ok) throw new Error("hub said " + r.status);
-        return r.json();
-      }, function () { clearTimeout(t); throw new Error("unreachable"); });
+        if (!r.ok) throw new Error("the hub answered " + r.status);
+        return asText ? r.text() : r.json();
+      }, function () { clearTimeout(t); throw new Error(timedOut ? "no answer in 25 s" : "no connection"); });
     });
   }
 
-  // The same text the status ping uses, so the review and the roll-out match it
-  function labelOf(s) {
-    var a = s.attributes || {};
-    return (String(a.friendly_name || s.entity_id).replace(/ update$/i, "").replace(/,/g, " ") + " " + (a.latest_version || "")).trim();
-  }
-
-  // What the hub has now: waiting updates, whether the package is there, and the last progress line
+  // One small answer from the hub (not every state): waiting updates with the same text the status
+  // ping uses, whether the update package is there, the last progress line and the guest switch.
+  var READ_TEMPLATE = "{% set ns = namespace(l=[]) %}{% for s in states.update if s.state == 'on' %}" +
+    "{% set ns.l = ns.l + [{'id': s.entity_id, 'label': ((s.name | regex_replace(' update$', '', ignorecase=True) | replace(',', ' ')) ~ ' ' ~ (s.attributes.latest_version or '')) | trim}] %}{% endfor %}" +
+    "{{ {'ready': states.script.bushby_install_updates is defined and states.input_text.bushby_update_progress is defined," +
+    " 'running': is_state('script.bushby_install_updates', 'on'), 'progress': states('input_text.bushby_update_progress')," +
+    " 'guests': is_state('input_boolean.guests_staying', 'on'), 'waiting': ns.l} | to_json }}";
   function read(home) {
-    return rest(home, "GET", "/api/states").then(function (states) {
-      states = states || [];
-      var by = {}; states.forEach(function (s) { by[s.entity_id] = s; });
-      return {
-        ready: !!by[SCRIPT] && !!by[PROGRESS],
-        running: !!by[SCRIPT] && by[SCRIPT].state === "on",
-        progress: by[PROGRESS] ? String(by[PROGRESS].state || "") : "",
-        guests: by["input_boolean.guests_staying"] ? by["input_boolean.guests_staying"].state === "on" : false,
-        waiting: states.filter(function (s) { return s.entity_id.indexOf("update.") === 0 && s.state === "on"; })
-          .map(function (s) { return { id: s.entity_id, label: labelOf(s) }; })
-      };
+    return rest(home, "POST", "/api/template", { template: READ_TEMPLATE }, true).then(function (t) {
+      var j = JSON.parse(t);
+      if (j.progress === "unknown" || j.progress === "unavailable") j.progress = "";
+      return j;
     });
   }
 

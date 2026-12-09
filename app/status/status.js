@@ -522,7 +522,8 @@
     }
     if (!info || (!demo && Date.now() - info.at > 20000)) { pollHub(h); if (!info) { line("Checking " + name + "'s hub…", "muted"); return box; } }
     if (info.error) {
-      line(info.error === "signed out" ? "Signed out of " + name + "." : "Can't reach " + name + "'s hub. If it uses Tailscale, switch Tailscale on.", "warn");
+      line(info.error === "signed out" ? "Signed out of " + name + "." : "Can't reach " + name + "'s hub (" + (info.detail || "no connection") + "). If it uses Tailscale, switch Tailscale on.", "warn");
+      if (info.error !== "signed out") box.appendChild(el("button", { class: "btn quiet", type: "button", text: "Try again", onclick: function () { delete hubInfo[name]; pollHub(h); } }));
       if (info.error === "signed out") box.appendChild(el("button", { class: "btn quiet", type: "button", text: "Sign in again", onclick: function () { H.signIn(name); } }));
       return box;
     }
@@ -557,7 +558,13 @@
     if (pollHub.busy && pollHub.busy[name]) return;
     (pollHub.busy = pollHub.busy || {})[name] = true;
     window.BushbyHubs.read(name).then(function (info) { hubInfo[name] = { at: Date.now(), info: info }; },
-      function (e) { hubInfo[name] = { at: Date.now(), error: e && e.message === "signed out" ? "signed out" : "unreachable" }; })
+      function (e) {
+        var prev = hubInfo[name] && hubInfo[name].info;
+        if (prev && prev.running && !(e && e.message === "signed out")) {
+          // Core (or the OS) restarts Home Assistant at the end of a run: keep waiting rather than alarm
+          hubInfo[name] = { at: Date.now(), info: Object.assign({}, prev, { progress: "Home Assistant is restarting to finish the update. This takes a few minutes…" }) };
+        } else hubInfo[name] = { at: Date.now(), error: e && e.message === "signed out" ? "signed out" : "unreachable", detail: e && e.message };
+      })
       .then(function () { pollHub.busy[name] = false; redrawAct(h); });
   }
   function watchHub(h) {

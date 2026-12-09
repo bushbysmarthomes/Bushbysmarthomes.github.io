@@ -80,10 +80,7 @@ script:
         {% for c in core_last if c in asked %}{% set ns.l = ns.l + [c] %}{% endfor %}
         {{ ns.l }}
     sequence:
-      - if:
-          - condition: state
-            entity_id: input_boolean.guests_staying
-            state: "on"
+      - if: "{{ is_state('input_boolean.guests_staying', 'on') }}"   # homes without the switch skip this
         then:
           - action: input_text.set_value
             target: { entity_id: input_text.bushby_update_progress }
