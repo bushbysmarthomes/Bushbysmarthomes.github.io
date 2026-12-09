@@ -108,6 +108,9 @@
         out.afterUpdate = { at: m[1], ok: ok, list: ok || !mm ? [] : listOf(mm[2]) };
         return;
       }
+      if ((m = /^Storage:\s*(.*)$/i.exec(t))) { out.storage = m[1]; return; }
+      if ((m = /^Integrations failed \((\d+)\):\s*(.*)$/i.exec(t))) { out.intFailed = listOf(m[2]); return; }
+      if ((m = /^Integrations retrying \((\d+)\):\s*(.*)$/i.exec(t))) { out.intRetry = listOf(m[2]); return; }
       if ((m = /^Bushby files:\s*status\s+(\S+),\s*updates\s+(\S+)$/i.exec(t))) { out.files = { status: m[1], updates: m[2] }; return; }
       if ((m = /^Installed recently \((\d+)\):\s*(.*)$/i.exec(t))) {
         out.installed = listOf(m[2]).map(function (x) {
@@ -120,6 +123,7 @@
     });
     out.known = out.offline !== null || out.batteries !== null || out.backup !== "" || !!out.afterUpdate;
     out.backupOk = !out.backup || out.backup.toUpperCase() === "OK";
+    out.storageOk = !out.storage || /^(ok\b|not reported)/i.test(out.storage);
     return out;
   }
   function listOf(s) {
@@ -165,8 +169,16 @@
       todo.push("check " + (p.afterUpdate.list.length === 1 ? "it" : "them") + " in Home Assistant; restore the backup from before the update if needed");
     }
     if (!p.backupOk) {
-      bits.push("backup missed");
-      todo.push("check Settings > System > Backups on the hub");
+      bits.push(/google drive/i.test(p.backup) && !/last backup|no successful/i.test(p.backup) ? "off-site backup copy missing" : "backup missed");
+      todo.push(/google drive/i.test(p.backup) ? "check the Google Drive Backup app on the hub (it may need signing in again)" : "check Settings > System > Backups on the hub");
+    }
+    if (!p.storageOk) {
+      bits.push(/worn/i.test(p.storage) && !/free/i.test(p.storage) ? "hub disk wearing out" : "hub disk nearly full");
+      todo.push(/worn/i.test(p.storage) ? "plan a replacement disk for the hub and check the off-site backups" : "clear old backups or logs on the hub (Settings > System > Repairs / Storage)");
+    }
+    if (p.intFailed && p.intFailed.length) {
+      bits.push(plural(p.intFailed.length, "integration failed to start", "integrations failed to start"));
+      todo.push("open Settings > Devices & services on the hub, reload " + (p.intFailed.length === 1 ? "it" : "them") + " or sign in again");
     }
     return {
       issue: bits.length ? cap(bits.join(", ")) + "." : "The hub reported a problem.",
@@ -732,6 +744,14 @@
       row("Low batteries", bat ? list(p.batteries.list) : document.createTextNode("None"), bat ? "badtext" : "good");
       row("Backup", document.createTextNode(p.backup || "Not reported"), p.backupOk ? "good" : "badtext");
       if (p.heating) { var heat = p.heating.list.length; row("Heating", heat ? list(p.heating.list) : document.createTextNode("OK"), heat ? "badtext" : "good"); }
+      if (p.storage) row("Hub storage", document.createTextNode(/^ok\b/i.test(p.storage) ? p.storage.replace(/^ok\s*/i, "OK ") : p.storage === "not reported" ? "Not reported (turn on the Disk free and Disk total sensors)" : p.storage), p.storageOk && !/not reported/.test(p.storage) ? "good" : (p.storageOk ? null : "badtext"));
+      if (p.intFailed || p.intRetry) {
+        var failed = p.intFailed || [], retry = p.intRetry || [];
+        row("Integrations", failed.length || retry.length ? el("div", null, [
+          failed.length ? el("div", { class: "badtext" }, [document.createTextNode("Failed to start:"), list(failed)]) : null,
+          retry.length ? el("div", { class: "muted-note" }, [document.createTextNode("Retrying (often a device that is switched off): " + retry.join(", "))]) : null
+        ]) : document.createTextNode("All running"), failed.length ? "badtext" : (retry.length ? null : "good"));
+      }
       if (p.afterUpdate) row("After update", p.afterUpdate.ok ? document.createTextNode("Running smoothly (checked " + fmtDay(p.afterUpdate.at.slice(0, 10)) + " " + p.afterUpdate.at.slice(11) + ")") : list(p.afterUpdate.list), p.afterUpdate.ok ? "good" : "badtext");
       if (p.updates) row("Updates", p.updates.n ? el("button", {
         class: "linkish", type: "button", text: p.updates.n + " waiting" + (sumCats(p.updates.list, h.check.name, true) || " · see list"),

@@ -13,6 +13,12 @@
 #     that stopped working with the update counts as a problem until it is back. Shown for 7 days.
 #   - installed recently (9 Dec 2026): updates the one-tap update script (bushby_updates.yaml) installed in the
 #     last 14 days, with dates, so the board can roll a version out once the test home has run it 2 days.
+#   - off-site backup (9 Dec 2026): if the Google Drive Backup app is installed, its last upload must be under 48 hours
+#     old. (Backups to Home Assistant's own locations, e.g. Backblaze, already count as failed if an upload fails.)
+#   - storage (9 Dec 2026): under 15 % of the disk free, or disk wear over 90 % where the hub reports it. Needs the
+#     Home Assistant Host sensors Disk free and Disk total switched on (they are off by default; Studio does it).
+#   - integrations (9 Dec 2026): an integration that failed to start (setup or migration error) counts as a problem.
+#     One that is only retrying (often a TV or speaker that is switched off) is listed for information.
 #   - Bushby files (9 Dec 2026): which version of this file and of bushby_updates.yaml the hub runs, so the
 #     board can flag a hub with an old copy. Change files_version below on every change, and app/status/hub-files.json.
 # All fine  -> "ok" ping.  Anything wrong -> "fail" ping with the list.  No ping at all for 45 min -> board shows the hub as down.
@@ -56,7 +62,7 @@ automation:
       - platform: homeassistant
         event: start
     variables:
-      files_version: "2026-12-09d"   # this file's version: change it on every change (and app/status/hub-files.json)
+      files_version: "2026-12-09e"   # this file's version: change it on every change (and app/status/hub-files.json)
       battery_limit: 20
       radios: ['zha', 'matter', 'mqtt']   # device integrations to watch (ZHA Zigbee, Matter/Thread, Zigbee2MQTT)
       backup_entity: sensor.backup_last_successful_automatic_backup
@@ -94,7 +100,13 @@ automation:
         {% set last = states(backup_entity) | as_datetime(none) %}
         {% if last is none %}No successful automatic backup recorded
         {% elif (now() - last).total_seconds() > 48 * 3600 %}Last backup {{ ((now() - last).total_seconds() / 3600) | round(0) | int }} hours ago
-        {% else %}{% endif %}
+        {% endif %}
+        {%- set up = state_attr('sensor.backup_state', 'last_uploaded') | as_datetime(none) if state_attr('sensor.backup_state', 'last_uploaded') else none %}
+        {%- if states.sensor.backup_state is defined and state_attr('sensor.backup_state', 'backups_in_google_drive') is not none %}
+          {%- if up is none %}{{ '; ' if last is none or (now() - last).total_seconds() > 48 * 3600 else '' }}No copy in Google Drive yet
+          {%- elif (now() - up).total_seconds() > 48 * 3600 %}{{ '; ' if last is none or (now() - last).total_seconds() > 48 * 3600 else '' }}Google Drive copy {{ ((now() - up).total_seconds() / 3600) | round(0) | int }} hours old
+          {%- endif %}
+        {%- endif %}
       heating: >-
         {% set ns = namespace(l=[]) %}
         {% set radio_ents = radios | map('integration_entities') | sum(start=[]) %}
@@ -108,6 +120,26 @@ automation:
           {% set ns.l = ns.l + ['Boiler not firing'] %}
         {% endif %}
         {{ ns.l }}
+      storage: >-
+        {% set free = states('sensor.home_assistant_host_disk_free') | float(-1) %}
+        {% set total = states('sensor.home_assistant_host_disk_total') | float(-1) %}
+        {% set wear = states('sensor.home_assistant_host_disk_lifetime') | float(-1) %}
+        {% if free < 0 or total <= 0 %}not reported
+        {% else %}{% set pct = (100 * free / total) | round(0) | int %}
+        {%- set bad = [] %}
+        {%- if pct < 15 %}{% set bad = bad + ['only ' ~ pct ~ '% free (' ~ free | round(1) ~ ' of ' ~ total | round(0) | int ~ ' GB)'] %}{% endif %}
+        {%- if wear > 90 %}{% set bad = bad + ['disk ' ~ wear | round(0) | int ~ '% worn'] %}{% endif %}
+        {{- bad | join('; ') if bad else 'OK (' ~ pct ~ '% free' ~ (', ' ~ wear | round(0) | int ~ '% worn' if wear >= 0 else '') ~ ')' }}{% endif %}
+      integrations: >-
+        {% set ns = namespace(ids=[], failed=[], retry=[]) %}
+        {% for s in states %}{% set c = config_entry_id(s.entity_id) %}{% if c and c not in ns.ids %}{% set ns.ids = ns.ids + [c] %}{% endif %}{% endfor %}
+        {% for c in ns.ids if not config_entry_attr(c, 'disabled_by') %}
+          {% set st = config_entry_attr(c, 'state') | string | lower %}
+          {% set n = (config_entry_attr(c, 'title') or config_entry_attr(c, 'domain')) | replace(',', ' ') %}
+          {% if st in ['setup_error', 'migration_error', 'failed_unload'] %}{% set ns.failed = ns.failed + [n ~ ' (' ~ st | replace('_', ' ') ~ ')'] %}
+          {% elif st in ['setup_retry', 'not_loaded'] %}{% set ns.retry = ns.retry + [n] %}{% endif %}
+        {% endfor %}
+        {{ {'failed': ns.failed, 'retry': ns.retry} }}
       updates: >-
         {% set ns = namespace(l=[]) %}
         {% for s in states.update | sort(attribute='name') if s.state == 'on' %}
@@ -136,13 +168,16 @@ automation:
           {% endfor %}
           {{ {'at': at, 'bad': ns.l} }}
         {% else %}{{ {} }}{% endif %}
-      problems: "{{ (offline | count) + (low_batteries | count) + (heating | count) + (1 if backup_problem | trim else 0) + ((after_update.bad | default([])) | count) }}"
+      problems: "{{ (offline | count) + (low_batteries | count) + (heating | count) + (1 if backup_problem | trim else 0) + ((after_update.bad | default([])) | count) + (0 if storage | trim in ['not reported'] or (storage | trim).startswith('OK') else 1) + (integrations.failed | count) }}"
       body: |-
         Home Assistant {{ state_attr('update.home_assistant_core_update', 'installed_version') or '' }}
         Devices offline ({{ offline | count }}): {{ offline[:15] | join(', ') if offline else 'none' }}
         Batteries under {{ battery_limit }}% ({{ low_batteries | count }}): {{ low_batteries[:15] | join(', ') if low_batteries else 'none' }}
         Backup: {{ backup_problem | trim if backup_problem | trim else 'OK' }}
         Heating ({{ heating | count }}): {{ heating | join(', ') if heating else 'OK' }}
+        Storage: {{ storage | trim }}
+        Integrations failed ({{ integrations.failed | count }}): {{ integrations.failed[:10] | join(', ') if integrations.failed else 'none' }}
+        Integrations retrying ({{ integrations.retry | count }}): {{ integrations.retry[:10] | join(', ') if integrations.retry else 'none' }}
         Updates waiting ({{ updates | count }}): {{ updates[:25] | join(', ') if updates else 'none' }}
         {% if after_update.at is defined %}After update ({{ after_update.at }}): {{ 'OK' if not after_update.bad else 'not working (' ~ after_update.bad | count ~ '): ' ~ after_update.bad[:15] | join(', ') }}
         {% endif %}Bushby files: status {{ files_version }}, updates {{ states('sensor.bushby_updates_package_version') if has_value('sensor.bushby_updates_package_version') else 'missing' }}
