@@ -3,7 +3,26 @@
 // Nothing here is home-specific or secret: the home's address and sign-in are kept only on this device.
 (function () {
   const HOME = window.BUSHBY_HOME || { name: "Bushby Home", key: "home" };
-  const K = "bushby:" + HOME.key + ":";
+  // The shared app (HOME.generic) keeps a separate sign-in for each home the person adds (9 Dec 2026), so they can
+  // switch homes without signing in again. Keys: ROOT+"homes" (the list), ROOT+"active", and each home's own keys
+  // under ROOT+"h:<id>:". Per-home folders (/app/copenhagen/ etc.) keep one home, as before.
+  const GEN = !!HOME.generic;
+  const ROOT = "bushby:" + HOME.key + ":";
+  let K = ROOT;
+  const rget = (k) => { try { return localStorage.getItem(ROOT + k); } catch (e) { return null; } };
+  const rset = (k, v) => { try { v == null ? localStorage.removeItem(ROOT + k) : localStorage.setItem(ROOT + k, v); } catch (e) {} };
+  const hidOf = (url) => { let h = String(url || ""); try { h = new URL(h).host; } catch (e) {} const m = /^(bsh-[a-z0-9]+)\./i.exec(h); return (m ? m[1] : h.replace(/[^a-z0-9]+/gi, "-")).toLowerCase().slice(0, 60); };
+  const homes = () => { try { return JSON.parse(rget("homes") || "[]"); } catch (e) { return []; } };
+  const saveHomes = (l) => rset("homes", l.length ? JSON.stringify(l) : null);
+  const useHome = (id) => { K = ROOT + "h:" + id + ":"; };
+  const nsKeys = (prefix) => { const out = []; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(prefix)) out.push(k); } } catch (e) {} return out; };
+  if (GEN && !rget("homes") && rget("tokens") && rget("url")) {
+    // move the one home signed in before 9 Dec 2026 into its own slot, so nobody has to sign in again
+    const url = rget("url"), id = hidOf(url);
+    ["url", "tokens", "alts"].forEach((k) => { const v = rget(k); if (v != null) { try { localStorage.setItem(ROOT + "h:" + id + ":" + k, v); } catch (e) {} } rset(k, null); });
+    nsKeys(ROOT + "push:").forEach((k) => { try { localStorage.setItem(ROOT + "h:" + id + ":" + k.slice(ROOT.length), localStorage.getItem(k)); localStorage.removeItem(k); } catch (e) {} });
+    saveHomes([{ id, url, name: "" }]); rset("active", id);
+  }
   const store = {
     get(k) { try { return localStorage.getItem(K + k); } catch (e) { return null; } },
     set(k, v) { try { v == null ? localStorage.removeItem(K + k) : localStorage.setItem(K + k, v); } catch (e) {} },
@@ -57,23 +76,26 @@
     return m ? m[1] : (u || "");
   }
 
-  function showSetup(problem) {
+  function showSetup(problem, adding) {
     const el = screen(`
       <p>Sign in to your home to see it in 3D.</p>
       ${HOME.generic ? `<label>Your home code
-        <input id="bh-url" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="bsh-xxxx" value="${esc(codeOf(store.get("url")))}">
+        <input id="bh-url" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="bsh-xxxx" value="${esc(codeOf(adding ? "" : store.get("url")))}">
       </label>
       <small>It's on the card in your kit, and in your welcome email.</small>` : `<label>Your home's address
         <input id="bh-url" type="url" inputmode="url" autocomplete="url" placeholder="https://xxxx.ui.nabu.casa" value="${esc(store.get("url") || "")}">
       </label>`}
       ${problem ? `<div class="err">${esc(problem)}</div>` : ""}
       <button id="bh-go" type="button">Sign in</button>
+      ${GEN && homes().length ? `<button id="bh-cancel" class="ghost" type="button">Back to your homes</button>` : ""}
       <small>You'll sign in with your own Home Assistant account. Your sign-in stays on this device.</small>`);
+    const cancel = el.querySelector("#bh-cancel"); if (cancel) cancel.onclick = () => location.replace(location.pathname + "?view=homes");
     const go = async () => {
       const url = normalise(el.querySelector("#bh-url").value);
-      if (!url) return showSetup(HOME.generic ? "Check your home code. It looks like bsh-xxxx." : "That doesn't look like a web address.");
+      if (!url) return showSetup(HOME.generic ? "Check your home code. It looks like bsh-xxxx." : "That doesn't look like a web address.", adding);
       if (url.startsWith("http://") && location.protocol === "https:")
-        return showSetup("Use the secure address that starts with https:// (your Nabu Casa link).");
+        return showSetup("Use the secure address that starts with https:// (your Nabu Casa link).", adding);
+      if (GEN) { const id = hidOf(url); useHome(id); rset("pending", id); }
       store.set("url", url);
       loading("Opening your home's sign-in page…");
       try { await HAWS.getAuth({ hassUrl: url, saveTokens, loadTokens: async () => null }); }
@@ -86,9 +108,9 @@
   function showProblem(title, body, extra, autoRetry) {
     const el = screen(`<p><b>${esc(title)}</b></p><p>${body}</p>${extra || ""}
       <button id="bh-retry" type="button">Try again</button>
-      <button id="bh-out" class="ghost" type="button">Change home / sign out</button>`);
+      <button id="bh-out" class="ghost" type="button">${GEN ? "Your homes / sign out" : "Change home / sign out"}</button>`);
     el.querySelector("#bh-retry").onclick = () => location.reload();
-    el.querySelector("#bh-out").onclick = signOut;
+    el.querySelector("#bh-out").onclick = GEN ? homeSheet : signOut;
     if (autoRetry) {
       // Try again by itself when the phone comes back online, when the app is reopened, and every 20 s (up to 15 times).
       let n = 0; try { n = +sessionStorage.getItem(K + "retries") || 0; sessionStorage.setItem(K + "retries", n + 1); } catch (e) {}
@@ -99,9 +121,177 @@
   }
 
   function signOut() {
+    if (GEN) {
+      const id = rget("active"), h = homes().find((x) => x.id === id);
+      if (!confirm("Sign out of " + ((h && h.name) || window.__bushbyTitle || "this home") + " on this device? Your other homes stay signed in.")) return;
+      nsKeys(ROOT + "h:" + id + ":").forEach((k) => { try { localStorage.removeItem(k); } catch (e) {} });
+      const rest = homes().filter((x) => x.id !== id); saveHomes(rest); rset("active", rest.length ? rest[0].id : null);
+      return location.replace(location.pathname + (rest.length > 1 ? "?view=homes" : ""));
+    }
     if (!confirm("Sign out of " + HOME.name + " on this device?")) return;
     saveTokens(null);
     location.replace(location.pathname);
+  }
+
+  // ---------- several homes (shared app only) ----------
+  const LIGHT = `
+  .bhx{position:fixed;inset:0;z-index:60;background:rgba(11,31,51,.45);display:flex;align-items:flex-end;justify-content:center}
+  .bhx-card{width:100%;max-width:520px;background:#FBFDFC;color:#0B1F33;border-radius:18px 18px 0 0;padding:16px 16px calc(env(safe-area-inset-bottom,0px) + 16px);box-sizing:border-box;font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  @media (min-width:700px){.bhx{align-items:center}.bhx-card{border-radius:18px}}
+  .bhx-card h2{margin:0 0 10px;font-size:20px}
+  .bhx-b{display:flex;align-items:center;gap:12px;width:100%;min-height:50px;padding:0 12px;margin:0 0 6px;border:1px solid #CFE3DF;border-radius:12px;background:#fff;color:#0B1F33;font:600 15px system-ui,sans-serif;text-align:left;cursor:pointer;box-sizing:border-box}
+  .bhx-b small{margin-left:auto;color:#4A5B68;font-weight:500}
+  .bhx-b.go{background:#08807C;border-color:#08807C;color:#fff}
+  .bhx-b.out{color:#A3261C}
+  .bhx-b:focus-visible{outline:3px solid #4FD1C0;outline-offset:2px}
+  .bho{min-height:100%;background:#FBFDFC;color:#0B1F33;font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:calc(env(safe-area-inset-top,0px) + 18px) 16px calc(env(safe-area-inset-bottom,0px) + 24px);box-sizing:border-box}
+  .bho-in{max-width:760px;margin:0 auto;display:grid;gap:12px}
+  .bho-head{display:flex;align-items:center;gap:12px;padding-bottom:12px;border-bottom:3px solid #4FD1C0}
+  .bho-head img{width:44px;height:44px;border-radius:11px}
+  .bho-head h1{flex:1;margin:0;font-size:24px}
+  .bho-head button{border:1px solid #CFE3DF;background:#fff;color:#0B1F33;border-radius:10px;height:42px;padding:0 12px;font:700 14px system-ui,sans-serif;cursor:pointer}
+  .bho-sum{color:#4A5B68;margin:0}
+  .bho-card{display:block;width:100%;text-align:left;background:#fff;border:1px solid #CFE3DF;border-left:6px solid #08807C;border-radius:14px;padding:14px;cursor:pointer;font:inherit;color:inherit;box-sizing:border-box}
+  .bho-card.warn{border-left-color:#D9A21B}.bho-card.bad{border-left-color:#A3261C}.bho-card.off{border-left-color:#8A99A6}
+  .bho-card:focus-visible{outline:3px solid #4FD1C0;outline-offset:2px}
+  .bho-top{display:flex;align-items:baseline;gap:8px}
+  .bho-top b{font-size:18px}
+  .bho-top small{margin-left:auto;color:#4A5B68}
+  .bho-line{margin:4px 0 8px;font-weight:600}
+  .bho-line.bad{color:#A3261C}.bho-line.warn{color:#8A5A00}.bho-line.off{color:#4A5B68;font-weight:500}
+  .bho-chips{display:flex;flex-wrap:wrap;gap:6px}
+  .bho-chips span{background:#EEF7F6;border-radius:99px;padding:4px 10px;font-size:13px;color:#0B1F33}
+  .bho-chips span.w{background:#FFF4DA}.bho-chips span.r{background:#FDE7E4}
+  .bho-foot{color:#4A5B68;font-size:13px;text-align:center}`;
+  if (GEN) { const s2 = document.createElement("style"); s2.textContent = LIGHT; document.head.appendChild(s2); }
+  const go = (q) => location.replace(location.pathname + q);
+  function homeSheet() {
+    const list = homes(), act = rget("active");
+    const wrap = document.createElement("div"); wrap.className = "bhx"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-label", "Your homes");
+    wrap.innerHTML = `<div class="bhx-card"><h2>Your homes</h2>
+      ${list.length > 1 ? `<button class="bhx-b go" type="button" data-a="all">All homes overview</button>` : ""}
+      ${list.filter((h) => h.id !== act).map((h) => `<button class="bhx-b" type="button" data-open="${esc(h.id)}">Switch to ${esc(h.name || codeOf(h.url))}</button>`).join("")}
+      <button class="bhx-b" type="button" data-a="add">+ Add a home</button>
+      <button class="bhx-b out" type="button" data-a="out">Sign out of this home</button>
+      <button class="bhx-b" type="button" data-a="close">Close</button></div>`;
+    document.body.appendChild(wrap);
+    const close = () => wrap.remove();
+    wrap.addEventListener("click", (e) => {
+      if (e.target === wrap) return close();
+      const b = e.target.closest("button"); if (!b) return;
+      if (b.dataset.open) { rset("active", b.dataset.open); return go("?home=" + encodeURIComponent(b.dataset.open)); }
+      const a = b.dataset.a;
+      if (a === "all") go("?view=homes"); else if (a === "add") go("?view=add"); else if (a === "out") { close(); signOut(); } else close();
+    });
+  }
+
+  // The overview: one card per home with what needs attention. Each home is read once (states only) and then
+  // disconnected; the page refreshes every 2 minutes while it's open, and whenever the app comes back to the front.
+  const NOT_ROOM = /processor|cpu|\bpi\b|printer|nozzle|\bbed\b|spa|hot tub|outdoor|outside|fridge|freezer|chip|device temp|gateway|router|weather|ams/i;
+  function summarise(states, cfg) {
+    const S = {}; states.forEach((x) => { S[x.entity_id] = x; });
+    const dc = (x) => (x.attributes && x.attributes.device_class) || "";
+    const nm = (x) => (x.attributes && x.attributes.friendly_name) || x.entity_id;
+    const dom = (x) => x.entity_id.split(".")[0];
+    const bs = states.filter((x) => dom(x) === "binary_sensor");
+    const leaks = bs.filter((x) => dc(x) === "moisture" && x.state === "on");
+    const smoke = bs.filter((x) => ["smoke", "carbon_monoxide", "gas"].includes(dc(x)) && x.state === "on");
+    const openings = bs.filter((x) => ["door", "window", "opening", "garage_door"].includes(dc(x)) && !NOT_ROOM.test(nm(x) + " " + x.entity_id));
+    const open = openings.filter((x) => x.state === "on");
+    const clim = states.filter((x) => dom(x) === "climate" && !NOT_ROOM.test(nm(x) + " " + x.entity_id));
+    let temps = clim.map((x) => +x.attributes.current_temperature).filter((v) => isFinite(v) && v > -30 && v < 60);
+    if (!temps.length) temps = states.filter((x) => dom(x) === "sensor" && dc(x) === "temperature" && !NOT_ROOM.test(nm(x) + " " + x.entity_id)).map((x) => +x.state).filter((v) => isFinite(v) && v > -30 && v < 60);
+    const heating = clim.filter((x) => x.attributes.hvac_action === "heating").length;
+    const watch = states.filter((x) => (dom(x) === "climate" || (dom(x) === "binary_sensor" && ["door", "window", "opening", "moisture", "smoke", "carbon_monoxide", "gas"].includes(dc(x))) || (dom(x) === "sensor" && ["temperature", "humidity"].includes(dc(x)))) && !NOT_ROOM.test(nm(x) + " " + x.entity_id));
+    const offline = watch.filter((x) => x.state === "unavailable");
+    const low = states.filter((x) => dom(x) === "sensor" && dc(x) === "battery" && !/_battery_level$/.test(x.entity_id) && !/phone|tablet|\btb\d|\bsm-|pixel|iphone|ipad|bushby/i.test(nm(x)) && isFinite(+x.state) && +x.state < 20);
+    const guests = S["input_boolean.guests_staying"];
+    const cal = states.find((x) => dom(x) === "calendar" && /airbnb|booking|guest/i.test(x.entity_id + " " + nm(x)));
+    const wx = states.find((x) => dom(x) === "weather");
+    const tz = (cfg && cfg.time_zone) || undefined;
+    const day = (t) => { try { return new Date(t.replace(" ", "T")).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: tz }); } catch (e) { return ""; } };
+    let level = "ok", line = "All fine";
+    if (leaks.length) { level = "bad"; line = "Water leak: " + leaks.map(nm).join(", "); }
+    else if (smoke.length) { level = "bad"; line = "Alarm going off: " + smoke.map(nm).join(", "); }
+    else if (offline.length || low.length || open.length) { level = "warn"; line = [open.length ? open.length + (open.length === 1 ? " door or window open" : " doors or windows open") : "", offline.length ? offline.length + " not responding" : "", low.length ? low.length + " low " + (low.length === 1 ? "battery" : "batteries") : ""].filter(Boolean).join(" · "); }
+    const chips = [];
+    if (temps.length) { const lo = Math.min(...temps), hi = Math.max(...temps); chips.push(["Inside " + (lo === hi ? lo.toFixed(1) : lo.toFixed(1) + "–" + hi.toFixed(1)) + "°", Math.min(...temps) < 8 ? "r" : ""]); }
+    if (wx && isFinite(+wx.attributes.temperature)) chips.push(["Outside " + (+wx.attributes.temperature).toFixed(0) + "°", ""]);
+    if (clim.length) chips.push([heating ? heating + " heating" : "Heating off", ""]);
+    if (openings.length) chips.push([open.length ? open.length + " open" : "Doors closed", open.length ? "w" : ""]);
+    if (leaks.length || states.some((x) => dom(x) === "binary_sensor" && dc(x) === "moisture")) chips.push([leaks.length ? "Wet" : "Dry", leaks.length ? "r" : ""]);
+    if (guests) chips.push([guests.state === "on" ? "Guests in" : "No guests", ""]);
+    if (cal && cal.attributes) {
+      const a = cal.attributes;
+      if (cal.state === "on" && a.end_time) chips.push(["Stay ends " + day(a.end_time), ""]);
+      else if (a.start_time) chips.push(["Next booking " + day(a.start_time), ""]);
+    }
+    if (low.length) chips.push([low.length + " low battery", "w"]);
+    if (offline.length) chips.push([offline.length + " offline", "w"]);
+    return { level, line, chips };
+  }
+  async function readHome(h) {
+    const ns = ROOT + "h:" + h.id + ":";
+    const raw = localStorage.getItem(ns + "tokens");
+    if (!raw) return { level: "off", line: "Signed out. Tap to sign in again.", chips: [] };
+    const saveT = (t) => { try { t ? localStorage.setItem(ns + "tokens", JSON.stringify(t)) : localStorage.removeItem(ns + "tokens"); } catch (e) {} };
+    let auth0;
+    try { auth0 = await HAWS.getAuth({ hassUrl: h.url, saveTokens: saveT, loadTokens: async () => JSON.parse(raw) }); }
+    catch (e) { return e === HAWS.ERR_INVALID_AUTH ? { level: "off", line: "Signed out. Tap to sign in again.", chips: [] } : { level: "off", line: "Can't reach this home right now. If it uses Tailscale, switch Tailscale on.", chips: [] }; }
+    let altsH = []; try { altsH = JSON.parse(localStorage.getItem(ns + "alts") || "[]"); } catch (e) {}
+    const urls = [auth0.data.hassUrl, h.url, ...altsH].filter((u, i, a) => u && u.startsWith("https://") && a.indexOf(u) === i);
+    let conn = null, lastErr = null;
+    for (const u of urls) {
+      const a = u === auth0.data.hassUrl ? auth0 : new HAWS.Auth({ ...auth0.data, hassUrl: u }, saveT);
+      try { conn = await Promise.race([HAWS.createConnection({ auth: a, setupRetry: 0 }), new Promise((_, r) => setTimeout(() => r("timeout"), 9000))]); break; }
+      catch (e) { lastErr = e; if (e === HAWS.ERR_INVALID_AUTH) break; }
+    }
+    if (!conn) {
+      if (lastErr === HAWS.ERR_INVALID_AUTH) return { level: "off", line: "Signed out. Tap to sign in again.", chips: [] };
+      return { level: "off", line: "Can't reach this home right now. If it uses Tailscale, switch Tailscale on.", chips: [] };
+    }
+    try {
+      const [states, cfg] = await Promise.all([conn.sendMessagePromise({ type: "get_states" }), HAWS.getConfig(conn).catch(() => null)]);
+      const sum = summarise(states || [], cfg);
+      if (cfg && cfg.location_name && cfg.location_name !== h.name) { const l = homes(); const x = l.find((y) => y.id === h.id); if (x) { x.name = cfg.location_name; saveHomes(l); } sum.name = cfg.location_name; }
+      return sum;
+    } finally { try { conn.close(); } catch (e) {} }
+  }
+  function showOverview() {
+    document.title = "Your homes";
+    const old = document.getElementById("bh-shell"); if (old) old.remove();
+    let el = document.getElementById("bh-over");
+    if (!el) { el = document.createElement("main"); el.id = "bh-over"; el.className = "bho"; document.body.appendChild(el); }
+    const list = homes(), act = rget("active");
+    el.innerHTML = `<div class="bho-in">
+      <div class="bho-head"><img src="${ICON}" alt=""><h1>Your homes</h1><button type="button" id="bho-add">+ Add a home</button></div>
+      <p class="bho-sum" aria-live="polite">Checking ${list.length} ${list.length === 1 ? "home" : "homes"}…</p>
+      ${list.map((h) => `<button type="button" class="bho-card" data-id="${esc(h.id)}"><div class="bho-top"><b>${esc(h.name || codeOf(h.url))}</b>${h.id === act ? "<small>Last opened</small>" : ""}</div><div class="bho-line">Checking…</div><div class="bho-chips"></div></button>`).join("")}
+      <p class="bho-foot">Tap a home to open it in 3D. This page updates every 2 minutes.</p></div>`;
+    el.querySelector("#bho-add").onclick = () => go("?view=add");
+    el.querySelectorAll(".bho-card").forEach((c) => { c.onclick = () => { rset("active", c.dataset.id); go("?home=" + encodeURIComponent(c.dataset.id)); }; });
+    const results = {};
+    const paint = () => {
+      const vals = Object.values(results);
+      const bad = vals.filter((r) => r.level === "bad").length, warn = vals.filter((r) => r.level === "warn").length, off = vals.filter((r) => r.level === "off").length;
+      const sum = el.querySelector(".bho-sum");
+      if (sum) sum.textContent = vals.length < list.length ? `Checking ${list.length} homes…` : bad ? `${bad} ${bad === 1 ? "home needs" : "homes need"} attention now` : warn || off ? [warn ? `${warn} to check` : "", off ? `${off} not connected` : ""].filter(Boolean).join(" · ") : "All homes are fine";
+    };
+    list.forEach((h) => {
+      readHome(h).catch(() => ({ level: "off", line: "Can't reach this home right now.", chips: [] })).then((r) => {
+        results[h.id] = r;
+        const c = el.querySelector(`.bho-card[data-id="${h.id.replace(/"/g, "")}"]`); if (!c) return;
+        c.className = "bho-card" + (r.level === "ok" ? "" : " " + r.level);
+        if (r.name) c.querySelector(".bho-top b").textContent = r.name;
+        const ln = c.querySelector(".bho-line"); ln.textContent = r.line; ln.className = "bho-line" + (r.level === "ok" ? "" : " " + r.level);
+        c.querySelector(".bho-chips").innerHTML = r.chips.map(([t, k]) => `<span class="${k}">${esc(t)}</span>`).join("");
+        paint();
+      });
+    });
+    if (!showOverview.timer) {
+      showOverview.timer = setInterval(() => { if (document.visibilityState === "visible" && document.getElementById("bh-over")) showOverview(); }, 120000);
+      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && document.getElementById("bh-over")) showOverview(); });
+    }
   }
 
   // ---------- connection check: ping home; no answer in 4 s means the connection is dead, so open a new one ----------
@@ -175,15 +365,30 @@
 
   // ---------- start ----------
   async function start() {
-    const url = store.get("url");
     const query = new URLSearchParams(location.search);
     const fromSignIn = query.has("auth_callback");
+    if (GEN) {
+      const view = query.get("view"), pick = query.get("home");
+      if (fromSignIn && rget("pending")) useHome(rget("pending"));
+      else if (view === "add") { history.replaceState(null, "", location.pathname); useHome("new"); return showSetup("", true); }
+      else if (!homes().length) { useHome("new"); return showSetup(); }
+      else if (view === "homes" || (!pick && homes().length > 1)) { if (view) history.replaceState(null, "", location.pathname); return showOverview(); }
+      else { const id = pick && homes().some((h) => h.id === pick) ? pick : (rget("active") || homes()[0].id); useHome(id); rset("active", id); if (pick) history.replaceState(null, "", location.pathname); }
+    }
+    const url = store.get("url");
     if (!fromSignIn && !store.get("tokens")) return showSetup();
     loading(fromSignIn ? "Signing you in…" : "Connecting to your home…");
     let auth;
     try { auth = await HAWS.getAuth({ hassUrl: url || undefined, saveTokens, loadTokens }); }
     catch (e) { saveTokens(null); return showSetup("Sign-in didn't finish. Please try again."); }
-    if (fromSignIn) { store.set("url", auth.data.hassUrl); history.replaceState(null, "", location.pathname); }
+    if (fromSignIn) {
+      store.set("url", auth.data.hassUrl); history.replaceState(null, "", location.pathname);
+      if (GEN) {
+        const id = rget("pending") || hidOf(auth.data.hassUrl); rset("pending", null);
+        const l = homes(); if (!l.some((h) => h.id === id)) { l.push({ id, url: auth.data.hassUrl, name: "" }); saveHomes(l); }
+        rset("active", id);
+      }
+    }
 
     let conn;
     const known = [auth.data.hassUrl, store.get("url")];
@@ -221,7 +426,13 @@
     window.__bushbyTitle = HOME.name;
     // The shared app (one app for every home) takes its title from the home's own name in Home Assistant
     if (HOME.generic) {
-      try { const cfg = await HAWS.getConfig(conn); if (cfg && cfg.location_name) { window.__bushbyTitle = cfg.location_name; document.title = cfg.location_name; } } catch (e) {}
+      try {
+        const cfg = await HAWS.getConfig(conn);
+        if (cfg && cfg.location_name) {
+          window.__bushbyTitle = cfg.location_name; document.title = cfg.location_name;
+          const l = homes(), x = l.find((h) => h.id === rget("active")); if (x && x.name !== cfg.location_name) { x.name = cfg.location_name; saveHomes(l); }
+        }
+      } catch (e) {}
     }
     try { const u = new URL(moduleUrl); u.searchParams.set("t", Date.now()); await import(u.href); }
     catch (e) { return showProblem("Couldn't load your 3D home", "Something went wrong loading the model. Try again in a minute."); }
@@ -232,8 +443,8 @@
       const bar = document.querySelector("header.bar");
       if (bar) {
         const b = document.createElement("button");
-        b.type = "button"; b.className = "btn bh-gear"; b.textContent = "⚙"; b.title = "Sign out or change home"; b.setAttribute("aria-label", "Sign out or change home");
-        b.onclick = signOut; bar.insertBefore(b, bar.firstChild);
+        b.type = "button"; b.className = "btn bh-gear"; b.textContent = "⚙"; b.title = GEN ? "Your homes" : "Sign out or change home"; b.setAttribute("aria-label", GEN ? "Your homes" : "Sign out or change home");
+        b.onclick = GEN ? homeSheet : signOut; bar.insertBefore(b, bar.firstChild);
       }
     }, { once: true });
     let started = false;
