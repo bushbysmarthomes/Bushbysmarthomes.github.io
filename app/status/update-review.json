@@ -1,11 +1,11 @@
 {
   "_about": "Bushby update review. The status board matches each waiting update by its exact text (name and version, as the hub reports it) and shows the category and note. 'home' limits an entry to one check name. Categories: safe = safe to install, check = check first (do it when you can watch it, with a backup), wait = don't install yet. Anything not listed shows as 'Not reviewed yet'. Updated by Claude (weekly update check, or on request).",
-  "reviewed": "2026-12-07",
+  "reviewed": "2026-12-09",
   "items": [
     {
-      "match": "Home Assistant Core 2026.12.0",
-      "category": "wait",
-      "note": "Released 2 Dec: wait for 2026.12.1. Then full backup first: multi-output Zigbee devices and Matter multi-socket plugs get renamed, so check the 3D model and the status board afterwards."
+      "match": "Home Assistant Core 2026.12.1",
+      "category": "check",
+      "note": "The .1 fix release we waited for. Full backup first: multi-output Zigbee devices and Matter multi-socket plugs get renamed, so check the 3D model and status board after. Then HA-MCP 9.4.0."
     },
     {
       "match": "HA-MCP — Manage Home Assistant with AI v9.4.0",
