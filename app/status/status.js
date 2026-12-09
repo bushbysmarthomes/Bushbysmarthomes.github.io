@@ -761,7 +761,7 @@
 
   /* ---------- health panel: one LED per check ---------- */
   // ok = green, warn = amber (needs attention), bad = red (urgent), info = blue, off = grey (not reported)
-  var LED_WORD = { ok: "OK", warn: "Needs attention", bad: "Urgent", info: "For information", off: "Not reported" };
+  var LED_WORD = { ok: "OK", warn: "Needs attention", bad: "Urgent", info: "For information (nothing wrong)", off: "Not reported" };
   function sinceText(iso, now) {
     var t = Date.parse(iso);
     if (isNaN(t)) return null;
@@ -809,7 +809,10 @@
     if (behind) add(behind.length ? "warn" : "ok", "Bushby files", behind.length ? "Out of date" : "Up to date (" + p.files.status + ")", behind.length ? behind : null);
     else if (!p.files) add("off", "Bushby files", "Not reported");
     // 11. Home Assistant version (information)
-    if (p.version) add("info", "Home Assistant", p.version);
+    if (p.version) {
+      var core = p.updates ? p.updates.list.filter(function (t) { return /^home assistant core\b/i.test(t); })[0] : null;
+      add(core ? "info" : "ok", "Home Assistant", core ? p.version + " · " + core.replace(/^home assistant core\s*/i, "") + " available" : p.version + (p.updates ? " (latest)" : ""));
+    }
     return items;
   }
   function buildLeds(h, p) {
