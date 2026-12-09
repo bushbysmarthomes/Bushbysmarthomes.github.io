@@ -9,6 +9,8 @@
 #     thermostat from another system (Hive, Nest, Tado...) has been unavailable for 30 minutes
 #   - updates waiting (7 Dec 2026): every update Home Assistant offers (Core, OS, Apps, device firmware...).
 #     For information only: it goes in both pings and never turns the home amber or sends a DOWN email.
+#   - after update (9 Dec 2026): the check 10 minutes after a one-tap update run (bushby_updates.yaml). Anything
+#     that stopped working with the update counts as a problem until it is back. Shown for 7 days.
 #   - installed recently (9 Dec 2026): updates the one-tap update script (bushby_updates.yaml) installed in the
 #     last 14 days, with dates, so the board can roll a version out once the test home has run it 2 days.
 # All fine  -> "ok" ping.  Anything wrong -> "fail" ping with the list.  No ping at all for 45 min -> board shows the hub as down.
@@ -119,7 +121,19 @@ automation:
           {% endif %}
         {% endfor %}
         {{ ns.l }}
-      problems: "{{ (offline | count) + (low_batteries | count) + (heating | count) + (1 if backup_problem | trim else 0) }}"
+      after_update: >-
+        {% set at = state_attr('sensor.bushby_updates_installed', 'check_at') or '' %}
+        {% set d = strptime(at, '%Y-%m-%d %H:%M', none) if at else none %}
+        {% if d and (now().replace(tzinfo=none) - d).days < 7 %}
+          {% set ns = namespace(l=[]) %}
+          {% for e in (state_attr('sensor.bushby_updates_installed', 'check_bad') or []) if is_state(e, 'unavailable') %}
+            {% set dv = device_id(e) %}
+            {% set n = (device_attr(dv, 'name_by_user') or device_attr(dv, 'name')) if dv else (state_attr(e, 'friendly_name') or e) %}
+            {% if n not in ns.l %}{% set ns.l = ns.l + [n | replace(',', ' ')] %}{% endif %}
+          {% endfor %}
+          {{ {'at': at, 'bad': ns.l} }}
+        {% else %}{{ {} }}{% endif %}
+      problems: "{{ (offline | count) + (low_batteries | count) + (heating | count) + (1 if backup_problem | trim else 0) + ((after_update.bad | default([])) | count) }}"
       body: |-
         Home Assistant {{ state_attr('update.home_assistant_core_update', 'installed_version') or '' }}
         Devices offline ({{ offline | count }}): {{ offline[:15] | join(', ') if offline else 'none' }}
@@ -127,7 +141,8 @@ automation:
         Backup: {{ backup_problem | trim if backup_problem | trim else 'OK' }}
         Heating ({{ heating | count }}): {{ heating | join(', ') if heating else 'OK' }}
         Updates waiting ({{ updates | count }}): {{ updates[:25] | join(', ') if updates else 'none' }}
-        Installed recently ({{ installed | count }}): {{ installed[:25] | join(', ') if installed else 'none' }}
+        {% if after_update.at is defined %}After update ({{ after_update.at }}): {{ 'OK' if not after_update.bad else 'not working (' ~ after_update.bad | count ~ '): ' ~ after_update.bad[:15] | join(', ') }}
+        {% endif %}Installed recently ({{ installed | count }}): {{ installed[:25] | join(', ') if installed else 'none' }}
     action:
       - if:
           - condition: template

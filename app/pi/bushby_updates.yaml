@@ -8,6 +8,11 @@
 #   4. records each install in sensor.bushby_updates_installed (the status ping reports it, so the
 #      status board knows when the test home has run a version long enough to roll it out)
 #   5. sends a fresh status ping
+#   6. 10 minutes after it finishes (after the restart, if Core was updated) checks Home Assistant is running
+#      smoothly: anything that was working before the update but is unavailable now, and any automation or
+#      script that failed to load. The result goes in the status ping ("After update: ..."); anything not
+#      back turns the home amber on the status board (and Healthchecks emails) until it is back, and the
+#      board holds the roll-out to other homes while the test home has a problem (9 Dec 2026).
 # input_text.bushby_update_progress shows what it is doing; the app reads it.
 #
 # Install: copy this file to /config/packages/bushby_updates.yaml next to bushby_status.yaml (lower case,
@@ -33,6 +38,12 @@ template:
       - trigger: homeassistant
         event: start
         id: core
+      - trigger: event
+        event_type: bushby_update_started
+        id: started
+      - trigger: event
+        event_type: bushby_update_checked
+        id: checked
     sensor:
       - name: "Bushby updates installed"
         unique_id: bushby_updates_installed
@@ -52,6 +63,17 @@ template:
               {% endif %}
             {% endif %}
             {{ log[:40] }}
+          before: >-
+            {% if trigger.id == 'started' %}{{ trigger.event.data.unavailable | default([]) }}
+            {% else %}{{ this.attributes.before if this.attributes is defined and this.attributes.before is defined else [] }}{% endif %}
+          check_at: >-
+            {% if trigger.id == 'checked' %}{{ now().strftime('%Y-%m-%d %H:%M') }}
+            {% elif trigger.id == 'started' %}
+            {% else %}{{ this.attributes.check_at if this.attributes is defined and this.attributes.check_at is defined else '' }}{% endif %}
+          check_bad: >-
+            {% if trigger.id == 'checked' %}{{ trigger.event.data.bad | default([]) }}
+            {% elif trigger.id == 'started' %}{{ [] }}
+            {% else %}{{ this.attributes.check_bad if this.attributes is defined and this.attributes.check_bad is defined else [] }}{% endif %}
           last_core: >-
             {{ state_attr('update.home_assistant_core_update', 'installed_version')
                or (this.attributes.last_core if this.attributes is defined and this.attributes.last_core is defined else '') }}
@@ -92,6 +114,12 @@ script:
             target: { entity_id: input_text.bushby_update_progress }
             data: { value: "Nothing to install {{ now().strftime('%d %b %H:%M') }}: those updates are no longer waiting." }
           - stop: Nothing to install
+      # what isn't working before we start, so the check afterwards only reports what the update broke
+      - event: bushby_update_started
+        event_data:
+          unavailable: >-
+            {{ states | selectattr('state', 'eq', 'unavailable') | map(attribute='entity_id')
+               | reject('match', 'update\.|button\.') | list }}
       - action: input_text.set_value
         target: { entity_id: input_text.bushby_update_progress }
         data: { value: "Backing up before {{ todo | count }} update{{ '' if todo | count == 1 else 's' }} (started {{ now().strftime('%d %b %H:%M') }})" }
@@ -130,6 +158,7 @@ script:
       - action: automation.trigger
         target: { entity_id: automation.bushby_status_ping_to_the_status_board }
         continue_on_error: true
+      - event: bushby_update_finished
 
 automation:
   - id: bushby_updates_after_restart
@@ -151,6 +180,48 @@ automation:
             {{ ('Finished ' ~ now().strftime('%d %b %H:%M') ~ ': Home Assistant restarted on '
                ~ (state_attr('update.home_assistant_core_update', 'installed_version') or 'its new version')
                ~ '. Last step was: ' ~ states('input_text.bushby_update_progress')[11:])[:255] }}
+      - action: automation.trigger
+        target: { entity_id: automation.bushby_status_ping_to_the_status_board }
+        continue_on_error: true
+      - event: bushby_update_finished
+
+  - id: bushby_updates_health_check
+    alias: "Bushby: check everything runs after updates"
+    description: "10 minutes after a Bushby update run (and its restart) finishes: lists anything that worked before the update but is unavailable now, and automations or scripts that failed to load. The result goes in the status ping."
+    mode: restart
+    triggers:
+      - trigger: event
+        event_type: bushby_update_finished
+    actions:
+      - delay: "00:10:00"
+      - variables:
+          before: "{{ state_attr('sensor.bushby_updates_installed', 'before') or [] }}"
+          bad: >-
+            {% set ns = namespace(l=[]) %}
+            {% for e in states | selectattr('state', 'eq', 'unavailable') | map(attribute='entity_id')
+                 | reject('match', 'update\.|button\.') | reject('in', before) %}
+              {% set d = device_id(e) %}
+              {% if not d or 'status_board_ignore' not in labels(d) %}{% set ns.l = ns.l + [e] %}{% endif %}
+            {% endfor %}
+            {{ ns.l }}
+          names: >-
+            {% set ns = namespace(l=[]) %}
+            {% for e in bad %}
+              {% set d = device_id(e) %}
+              {% set n = (device_attr(d, 'name_by_user') or device_attr(d, 'name')) if d else (state_attr(e, 'friendly_name') or e) %}
+              {% if n not in ns.l %}{% set ns.l = ns.l + [n] %}{% endif %}
+            {% endfor %}
+            {{ ns.l }}
+      - event: bushby_update_checked
+        event_data:
+          bad: "{{ bad }}"
+      - action: input_text.set_value
+        target: { entity_id: input_text.bushby_update_progress }
+        data:
+          value: >-
+            {{ ('Checked ' ~ now().strftime('%d %b %H:%M') ~ ': '
+               ~ ('everything is running as before the update.' if not names
+                  else 'not working since the update: ' ~ names | join(', ')))[:255] }}
       - action: automation.trigger
         target: { entity_id: automation.bushby_status_ping_to_the_status_board }
         continue_on_error: true

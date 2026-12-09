@@ -103,6 +103,11 @@
       if ((m = /^Backup:\s*(.*)$/i.exec(t))) { out.backup = m[1]; return; }
       if ((m = /^Heating \((\d+)\):\s*(.*)$/i.exec(t))) { out.heating = { n: +m[1], list: m[1] === "0" ? [] : listOf(m[2]) }; return; }
       if ((m = /^Updates waiting \((\d+)\):\s*(.*)$/i.exec(t))) { out.updates = { n: +m[1], list: listOf(m[2]) }; return; }
+      if ((m = /^After update \(([^)]*)\):\s*(.*)$/i.exec(t))) {
+        var ok = /^ok$/i.test(m[2].trim()), mm = /\((\d+)\):\s*(.*)$/.exec(m[2]);
+        out.afterUpdate = { at: m[1], ok: ok, list: ok || !mm ? [] : listOf(mm[2]) };
+        return;
+      }
       if ((m = /^Installed recently \((\d+)\):\s*(.*)$/i.exec(t))) {
         out.installed = listOf(m[2]).map(function (x) {
           var d = /^(.*) \((\d{4}-\d{2}-\d{2})\)$/.exec(x);
@@ -112,7 +117,7 @@
       }
       out.unknown.push(t);
     });
-    out.known = out.offline !== null || out.batteries !== null || out.backup !== "";
+    out.known = out.offline !== null || out.batteries !== null || out.backup !== "" || !!out.afterUpdate;
     out.backupOk = !out.backup || out.backup.toUpperCase() === "OK";
     return out;
   }
@@ -153,6 +158,10 @@
     if (p.batteries && p.batteries.n) {
       bits.push(plural(p.batteries.n, "low battery", "low batteries"));
       todo.push("ask for " + (p.batteries.n === 1 ? "the battery" : "the batteries") + " to be replaced");
+    }
+    if (p.afterUpdate && !p.afterUpdate.ok) {
+      bits.push(plural(p.afterUpdate.list.length || 1, "thing not working", "things not working") + " since the update");
+      todo.push("check " + (p.afterUpdate.list.length === 1 ? "it" : "them") + " in Home Assistant; restore the backup from before the update if needed");
     }
     if (!p.backupOk) {
       bits.push("backup missed");
@@ -487,6 +496,8 @@
       var days = dayDiff(hit.date);
       if (days < SOAK_DAYS) return { ok: false, why: cname + " has run it since " + fmtDay(hit.date) + ". Ready here on " + fmtDay(addDays(hit.date, SOAK_DAYS)) + "." };
       if (c && (c.kind === "offline" || c.kind === "late")) return { ok: false, why: cname + " isn't reporting right now, so this waits." };
+      var cb = c && cachedBody(c), cau = cb ? parseBody(cb).afterUpdate : null;
+      if (cau && !cau.ok) return { ok: false, why: "On hold: something stopped working at " + cname + " after its update." };
       return { ok: true, why: cname + " has run it since " + fmtDay(hit.date) + "." };
     }
     var atCanary = c && (updatesOf(c) || { list: [] }).list.indexOf(r.t) >= 0;
@@ -695,6 +706,7 @@
       row("Low batteries", bat ? list(p.batteries.list) : document.createTextNode("None"), bat ? "badtext" : "good");
       row("Backup", document.createTextNode(p.backup || "Not reported"), p.backupOk ? "good" : "badtext");
       if (p.heating) { var heat = p.heating.list.length; row("Heating", heat ? list(p.heating.list) : document.createTextNode("OK"), heat ? "badtext" : "good"); }
+      if (p.afterUpdate) row("After update", p.afterUpdate.ok ? document.createTextNode("Running smoothly (checked " + fmtDay(p.afterUpdate.at.slice(0, 10)) + " " + p.afterUpdate.at.slice(11) + ")") : list(p.afterUpdate.list), p.afterUpdate.ok ? "good" : "badtext");
       if (p.updates) row("Updates", p.updates.n ? el("button", {
         class: "linkish", type: "button", text: p.updates.n + " waiting" + (sumCats(p.updates.list, h.check.name, true) || " · see list"),
         onclick: openUpdates
