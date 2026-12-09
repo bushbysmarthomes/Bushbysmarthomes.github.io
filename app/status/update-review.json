@@ -9,12 +9,6 @@
     },
     {
       "match": "HA-MCP — Manage Home Assistant with AI v9.4.0",
-      "home": "Copenhagen",
-      "category": "check",
-      "note": "Copenhagen is on Core 2026.12.1 now, so this can go in. It's Claude's connection to the hub: afterwards Claude checks it still connects."
-    },
-    {
-      "match": "HA-MCP — Manage Home Assistant with AI v9.4.0",
       "category": "wait",
       "note": "Needs Home Assistant 2026.12. Install only after Core 2026.12 is in and working. This is Claude's connection to the hub."
     },
@@ -25,34 +19,9 @@
       "note": "Small update (one option renamed, moved over automatically). But Tailscale is Worthing's remote access: do it when someone is on site, in case it doesn't come back."
     },
     {
-      "match": "Tailscale 0.31.1",
-      "category": "safe",
-      "note": "Small update: one option renamed and moved over automatically, newer Tailscale inside."
-    },
-    {
       "match": "ESPHome Device Builder 2026.11.2",
       "category": "safe",
       "note": "Patch release of the builder app. It changes nothing on devices until one is rebuilt."
-    },
-    {
-      "match": "File editor 6.3.1",
-      "category": "safe",
-      "note": "Maintenance release: health check fix and a newer base image."
-    },
-    {
-      "match": "Bambu Lab v2.4.1",
-      "category": "safe",
-      "note": "Bug fixes (less cloud traffic, printer controls, camera). The MakerWorld profile device is removed; add it back by hand only if you want MakerWorld stats."
-    },
-    {
-      "match": "Alexa Media Player v5.24.1",
-      "category": "safe",
-      "note": "Bug fixes. The integration is installed but not set up on this hub (no Echo entities), so nothing here uses it."
-    },
-    {
-      "match": "OpenThread Border Router 3.5.0",
-      "category": "check",
-      "note": "No release notes found. Thread runs the Matter devices, so update when you're home and can check every Matter device comes back."
     },
     {
       "match": "Kitchen temperature sensor Firmware 0x00001007",
