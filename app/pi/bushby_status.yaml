@@ -9,6 +9,8 @@
 #     thermostat from another system (Hive, Nest, Tado...) has been unavailable for 30 minutes
 #   - updates waiting (7 Dec 2026): every update Home Assistant offers (Core, OS, Apps, device firmware...).
 #     For information only: it goes in both pings and never turns the home amber or sends a DOWN email.
+#   - installed recently (9 Dec 2026): updates the one-tap update script (bushby_updates.yaml) installed in the
+#     last 14 days, with dates, so the board can roll a version out once the test home has run it 2 days.
 # All fine  -> "ok" ping.  Anything wrong -> "fail" ping with the list.  No ping at all for 45 min -> board shows the hub as down.
 #
 # Install:
@@ -108,6 +110,15 @@ automation:
           {% set ns.l = ns.l + [(n ~ ' ' ~ (s.attributes.latest_version or '')) | trim] %}
         {% endfor %}
         {{ ns.l }}
+      installed: >-
+        {% set ns = namespace(l=[]) %}
+        {% for e in (state_attr('sensor.bushby_updates_installed', 'log') or []) %}
+          {% set d = strptime(e.date, '%Y-%m-%d', none) if e.date is defined else none %}
+          {% if d and (now().date() - d.date()).days <= 14 %}
+            {% set ns.l = ns.l + [(e.item | replace(',', ' ')) ~ ' (' ~ e.date ~ ')'] %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.l }}
       problems: "{{ (offline | count) + (low_batteries | count) + (heating | count) + (1 if backup_problem | trim else 0) }}"
       body: |-
         Home Assistant {{ state_attr('update.home_assistant_core_update', 'installed_version') or '' }}
@@ -116,6 +127,7 @@ automation:
         Backup: {{ backup_problem | trim if backup_problem | trim else 'OK' }}
         Heating ({{ heating | count }}): {{ heating | join(', ') if heating else 'OK' }}
         Updates waiting ({{ updates | count }}): {{ updates[:25] | join(', ') if updates else 'none' }}
+        Installed recently ({{ installed | count }}): {{ installed[:25] | join(', ') if installed else 'none' }}
     action:
       - if:
           - condition: template

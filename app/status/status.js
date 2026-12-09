@@ -103,6 +103,13 @@
       if ((m = /^Backup:\s*(.*)$/i.exec(t))) { out.backup = m[1]; return; }
       if ((m = /^Heating \((\d+)\):\s*(.*)$/i.exec(t))) { out.heating = { n: +m[1], list: m[1] === "0" ? [] : listOf(m[2]) }; return; }
       if ((m = /^Updates waiting \((\d+)\):\s*(.*)$/i.exec(t))) { out.updates = { n: +m[1], list: listOf(m[2]) }; return; }
+      if ((m = /^Installed recently \((\d+)\):\s*(.*)$/i.exec(t))) {
+        out.installed = listOf(m[2]).map(function (x) {
+          var d = /^(.*) \((\d{4}-\d{2}-\d{2})\)$/.exec(x);
+          return d ? { t: d[1], date: d[2] } : null;
+        }).filter(Boolean);
+        return;
+      }
       out.unknown.push(t);
     });
     out.known = out.offline !== null || out.batteries !== null || out.backup !== "";
@@ -429,7 +436,11 @@
         String(a.h.check.name).localeCompare(String(b.h.check.name), "en", { numeric: true });
     }).forEach(function (x) {
       var home = x.h.check.name;
-      var rated = x.u.list.map(function (t) { var r = reviewOf(t, home); return { t: t, cat: r.cat, note: r.note }; });
+      var rated = x.u.list.map(function (t) {
+        var r = reviewOf(t, home), o = { t: t, cat: r.cat, note: r.note };
+        var ro = rollout(x.h, o); o.ok = ro.ok; o.why = ro.why;
+        return o;
+      });
       var more = x.u.n - rated.length;
       var blocks = CATS.map(function (c) {
         var these = rated.filter(function (r) { return r.cat === c.key; })
@@ -440,7 +451,8 @@
           el("ul", { class: "upd" }, these.map(function (r) {
             return el("li", null, [
               el("span", { class: "upd-name" + (isCore(r.t) ? " core" : ""), text: r.t }),
-              r.note ? el("span", { class: "upd-note", text: r.note }) : null
+              r.note ? el("span", { class: "upd-note", text: r.note }) : null,
+              r.why ? el("span", { class: "upd-roll" + (r.ok ? " ok" : ""), text: r.why }) : null
             ].filter(Boolean));
           }))
         ]);
@@ -449,10 +461,138 @@
       ul.appendChild(el("li", null, [
         el("span", { class: "name", text: home || "(unnamed)" }),
         el("span", { class: "ago", text: plural(x.u.n, "update", "updates") }),
-        el("div", { class: "cats" }, blocks)
+        el("div", { class: "cats" }, blocks),
+        hubAction(x.h, rated.filter(function (r) { return r.ok; }).map(function (r) { return r.t; }))
       ]));
     });
   }
+  /* ---------- roll-out: Copenhagen first, then the rest after 2 days ---------- */
+  var SOAK_DAYS = 2;
+  function isCanary(h) { return tagsOf(h).indexOf("Ring0") >= 0 || h.check.name === "Copenhagen"; }
+  function canaryHome() { return state.homes.filter(isCanary)[0] || null; }
+  function canaryLog() {
+    var c = canaryHome(), b = c && cachedBody(c);
+    return b ? (parseBody(b).installed || []) : [];
+  }
+  function dayDiff(iso) { return Math.floor((Date.now() - Date.parse(iso + "T00:00:00")) / 86400000); }
+  function addDays(iso, n) { var d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); }
+  // May this update be installed at this home with one tap? Returns { ok, why } (why is shown under the update)
+  function rollout(h, r) {
+    if (r.cat === "wait") return { ok: false, why: "" };
+    if (r.cat === "new") return { ok: false, why: "Not reviewed yet, so not included." };
+    if (isCanary(h)) return { ok: true, why: "" };
+    var c = canaryHome(), cname = c ? c.check.name : "the test home";
+    var hit = canaryLog().filter(function (e) { return e.t === r.t; })[0];
+    if (hit) {
+      var days = dayDiff(hit.date);
+      if (days < SOAK_DAYS) return { ok: false, why: cname + " has run it since " + fmtDay(hit.date) + ". Ready here on " + fmtDay(addDays(hit.date, SOAK_DAYS)) + "." };
+      if (c && (c.kind === "offline" || c.kind === "late")) return { ok: false, why: cname + " isn't reporting right now, so this waits." };
+      return { ok: true, why: cname + " has run it since " + fmtDay(hit.date) + "." };
+    }
+    var atCanary = c && (updatesOf(c) || { list: [] }).list.indexOf(r.t) >= 0;
+    if (atCanary) return { ok: false, why: "Install it at " + cname + " first." };
+    if (r.cat === "safe") return { ok: true, why: cname + " doesn't use it. Included because it's reviewed safe." };
+    return { ok: false, why: cname + " doesn't use it, so install it by hand (or ask Claude)." };
+  }
+
+  var hubInfo = {};      // home name -> { at, info | error }
+  var hubPolls = {};     // home name -> interval while an install runs
+  function actId(h) { return "act-" + homeId(h); }
+  function demoHub(name) {
+    if (!DEMO || name !== "Copenhagen") return null;
+    return demoHub.info || (demoHub.info = { ready: true, running: false, guests: false, progress: "Finished 2 Dec 18:40: 3 of 3 installed",
+      waiting: (parseBody(DEMO_BODIES.Copenhagen).updates.list).map(function (t, i) { return { id: "update.demo_" + i, label: t }; }) });
+  }
+  function hubAction(h, eligible) {
+    var name = h.check.name, H = window.BushbyHubs, box = el("div", { class: "act", id: actId(h) });
+    var info = hubInfo[name], demo = demoHub(name);
+    if (demo) info = { at: Date.now(), info: demo };
+    var line = function (text, cls) { box.appendChild(el("p", { class: "act-line" + (cls ? " " + cls : ""), text: text })); };
+    var setupBtn = function (text) {
+      box.appendChild(el("button", { class: "btn quiet", type: "button", text: text, onclick: function () { openSettings(name); } }));
+    };
+    if (!demo && (!H || !H.address(name))) {
+      if (eligible.length) setupBtn("Set up one-tap updates");
+      return box;
+    }
+    if (!demo && !H.signedIn(name)) {
+      box.appendChild(el("button", { class: "btn quiet", type: "button", text: "Sign in to " + name + " to install",
+        onclick: function () { H.signIn(name).catch(function () { openSettings(name); }); } }));
+      return box;
+    }
+    if (!info || (!demo && Date.now() - info.at > 20000)) { pollHub(h); if (!info) { line("Checking " + name + "'s hub…", "muted"); return box; } }
+    if (info.error) {
+      line(info.error === "signed out" ? "Signed out of " + name + "." : "Can't reach " + name + "'s hub. If it uses Tailscale, switch Tailscale on.", "warn");
+      if (info.error === "signed out") box.appendChild(el("button", { class: "btn quiet", type: "button", text: "Sign in again", onclick: function () { H.signIn(name); } }));
+      return box;
+    }
+    var hub = info.info;
+    if (!hub.ready) { line("The one-tap update package (bushby_updates.yaml) isn't on this hub yet.", "muted"); return box; }
+    if (hub.running) { line(hub.progress || "Installing…", "live"); watchHub(h); return box; }
+    var ids = eligible.map(function (t) { var w = hub.waiting.filter(function (x) { return x.label === t; })[0]; return w ? w.id : null; }).filter(Boolean);
+    if (hub.guests) line("Guests are staying, so updates are blocked until they leave.", "warn");
+    else if (!ids.length) line(eligible.length ? "Those updates are no longer waiting on the hub. Refreshing soon." : "Nothing ready to install here yet.", "muted");
+    else {
+      var core = eligible.some(isCore);
+      var label = "Install " + plural(ids.length, "update", "updates");
+      var btn = el("button", { class: "btn primary", type: "button", text: label });
+      armed(btn, label, "Tap again: back up, then install " + ids.length, function () { startInstall(h, ids); });
+      box.appendChild(btn);
+      line(isCanary(h)
+        ? "Backs up first, then installs Safe and Check first, one at a time. Wait and Not reviewed stay." + (core ? " Core goes last and restarts Home Assistant." : "")
+        : "Only updates " + ((canaryHome() || { check: { name: "the test home" } }).check.name) + " has run for " + SOAK_DAYS + " days, or reviewed safe. Backs up first.", "muted");
+    }
+    if (hub.progress && !/^Installing|^Backing/.test(hub.progress)) line("Last run: " + hub.progress, "muted");
+    return box;
+  }
+  function redrawAct(h) {
+    var old = document.getElementById(actId(h));
+    if (!old) return;
+    var u = updatesOf(h), home = h.check.name;
+    var eligible = u ? u.list.filter(function (t) { return rollout(h, Object.assign({ t: t }, reviewOf(t, home))).ok; }) : [];
+    old.replaceWith(hubAction(h, eligible));
+  }
+  function pollHub(h) {
+    var name = h.check.name;
+    if (pollHub.busy && pollHub.busy[name]) return;
+    (pollHub.busy = pollHub.busy || {})[name] = true;
+    window.BushbyHubs.read(name).then(function (info) { hubInfo[name] = { at: Date.now(), info: info }; },
+      function (e) { hubInfo[name] = { at: Date.now(), error: e && e.message === "signed out" ? "signed out" : "unreachable" }; })
+      .then(function () { pollHub.busy[name] = false; redrawAct(h); });
+  }
+  function watchHub(h) {
+    var name = h.check.name;
+    if (hubPolls[name]) return;
+    hubPolls[name] = setInterval(function () {
+      if (document.visibilityState !== "visible") return;
+      if (DEMO) return demoStep(h);
+      pollHub(h);
+      var i = hubInfo[name];
+      if (i && i.info && !i.info.running) { clearInterval(hubPolls[name]); delete hubPolls[name]; setTimeout(refresh, 20000); }
+    }, 5000);
+  }
+  function startInstall(h, ids) {
+    var name = h.check.name;
+    if (DEMO) { var d = demoHub(name); d.running = true; d.step = 0; d.ids = ids; d.progress = "Backing up before " + plural(ids.length, "update", "updates"); redrawAct(h); return; }
+    hubInfo[name] = { at: Date.now(), info: Object.assign({}, (hubInfo[name] || {}).info, { running: true, progress: "Starting…" }) };
+    redrawAct(h);
+    window.BushbyHubs.install(name, ids).then(function () { setTimeout(function () { pollHub(h); }, 1500); },
+      function (e) { hubInfo[name] = { at: Date.now(), error: e && e.message === "signed out" ? "signed out" : "unreachable" }; redrawAct(h); });
+  }
+  function demoStep(h) {
+    var d = demoHub(h.check.name);
+    if (!d.running) return;
+    d.step++;
+    if (d.step > d.ids.length) {
+      d.running = false; d.progress = "Finished " + clock(Date.now()) + ": " + d.ids.length + " of " + d.ids.length + " installed";
+      d.waiting = d.waiting.filter(function (w) { return d.ids.indexOf(w.id) < 0; });
+    } else {
+      var w = d.waiting.filter(function (x) { return x.id === d.ids[d.step - 1]; })[0];
+      d.progress = "Installing " + d.step + " of " + d.ids.length + ": " + (w ? w.label : "");
+    }
+    redrawAct(h);
+  }
+
   function sumCats(list, home, lead) {
     if (!state.review) return "";
     var check = list.filter(function (t) { return reviewOf(t, home).cat === "check"; }).length;
@@ -770,7 +910,35 @@
     }).then(function () { btn.disabled = false; btn.textContent = "Check and add"; });
   }
 
-  function openSettings() { renderKeys(); $("key-error").hidden = true; $("settings").showModal(); }
+  function renderHubs(focusHome) {
+    var ul = $("hubs"), H = window.BushbyHubs;
+    ul.textContent = "";
+    var homes = state.homes.filter(function (h) { return !h.readOnly; });
+    $("hubs-section").hidden = !homes.length || !H;
+    if (!H) return;
+    homes.forEach(function (h) {
+      var name = h.check.name, addr = H.address(name);
+      var input = el("input", { type: "url", inputmode: "url", value: addr || "", placeholder: "bsh-k7q2 or https://…", autocomplete: "off", autocapitalize: "off", spellcheck: "false", "aria-label": "Hub address for " + name });
+      var msg = el("p", { class: "form-error", role: "alert", hidden: true });
+      var status = addr ? (H.signedIn(name) ? "Signed in" : "Not signed in") : "Not set up";
+      var go = el("button", { class: "btn quiet", type: "button", text: H.signedIn(name) ? "Sign in again" : "Save and sign in", onclick: function () {
+        var u = H.setAddress(name, input.value);
+        if (!u) { msg.textContent = "Type the home's code (bsh-…) or its https address."; msg.hidden = false; return; }
+        H.signIn(name).catch(function () { msg.textContent = "Couldn't open the sign-in page."; msg.hidden = false; });
+      } });
+      var rm = addr ? el("button", { class: "btn quiet danger", type: "button", text: "Forget" }) : null;
+      if (rm) armed(rm, "Forget", "Tap to forget", function () { H.forget(name); delete hubInfo[name]; renderHubs(); renderUpdates(); });
+      ul.appendChild(el("li", { class: "hub-row" }, [
+        el("div", null, [document.createTextNode(name), el("small", { text: status })]),
+        input, msg, el("div", { class: "hub-btns" }, [go, rm])
+      ]));
+      if (focusHome === name) setTimeout(function () { input.focus(); input.scrollIntoView({ block: "center" }); }, 50);
+    });
+  }
+  function openSettings(focusHome) {
+    renderKeys(); renderHubs(typeof focusHome === "string" ? focusHome : null);
+    $("key-error").hidden = true; $("settings").showModal();
+  }
 
   /* ---------- demo data (only with ?demo) ---------- */
   var DEMO_BODIES = {
@@ -779,7 +947,7 @@
     "bsh-demo3": "Home Assistant 2026.11.0\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK",
     "bsh-demo4": "Home Assistant 2026.12.0\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (0): none",
     "bsh-demo6": "Home Assistant 2026.11.3\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (3): ESPHome Device Builder 2026.11.2, Kitchen temperature sensor Firmware 0x00001007, Home Assistant Core 2026.12.0",
-    "Copenhagen": "Home Assistant 2026.11.3\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (8): Alexa Media Player v5.24.1, Bambu Lab v2.4.1, ESPHome Device Builder 2026.11.2, File editor 6.3.1, HA-MCP — Manage Home Assistant with AI v9.4.0, Home Assistant Core 2026.12.0, OpenThread Border Router 3.5.0, Tailscale 0.31.1"
+    "Copenhagen": "Home Assistant 2026.11.3\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (7): Alexa Media Player v5.24.1, Bambu Lab v2.4.1, File editor 6.3.1, HA-MCP — Manage Home Assistant with AI v9.4.0, Home Assistant Core 2026.12.0, OpenThread Border Router 3.5.0, Tailscale 0.31.1\nInstalled recently (2): ESPHome Device Builder 2026.11.2 (2026-12-05), File editor 6.3.0 (2026-11-20)"
   };
   var DEMO_LOC = {
     "bsh-demo1": "loc 53.5,-2.2", "bsh-demo2": "loc 51.5,-2.6", "bsh-demo3": "loc 45.8,4.8",
@@ -839,7 +1007,11 @@
     });
     setInterval(function () { if (document.visibilityState === "visible") refresh(); }, REFRESH_MS);
     render();
-    refresh();
+    var H = window.BushbyHubs;
+    (H && !DEMO ? H.finishSignIn() : Promise.resolve(null)).then(function (home) {
+      refresh();
+      if (home) setTimeout(openUpdates, 1500);
+    });
   }
   start();
 })();

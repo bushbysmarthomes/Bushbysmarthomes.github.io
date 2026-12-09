@@ -1,0 +1,159 @@
+# Bushby one-tap updates: one package per home (generic, copy as-is).
+# The Bushby Status app (app.bushbysmarthomes.co.uk/app/status/) starts script.bushby_install_updates with the
+# update entities to install. The hub then:
+#   1. refuses if guests are staying (input_boolean.guests_staying on, where a home has it)
+#   2. takes a full backup ("Before Bushby updates <date time>")
+#   3. installs the updates one at a time: Apps, integrations and device firmware first, then
+#      Supervisor, Home Assistant OS and Home Assistant Core last (Core restarts Home Assistant)
+#   4. records each install in sensor.bushby_updates_installed (the status ping reports it, so the
+#      status board knows when the test home has run a version long enough to roll it out)
+#   5. sends a fresh status ping
+# input_text.bushby_update_progress shows what it is doing; the app reads it.
+#
+# Install: copy this file to /config/packages/bushby_updates.yaml next to bushby_status.yaml (lower case,
+# underscores), check configuration, then reload all YAML (or restart once). Log the script, the helper,
+# the sensor and the automation in HA_entity_IDs.xlsx.
+
+input_text:
+  bushby_update_progress:
+    name: "Bushby update progress"
+    max: 255
+    icon: mdi:update
+
+template:
+  - triggers:
+      - trigger: event
+        event_type: bushby_update_installed
+        id: installed
+      # Core is recorded after its restart: its installed version changes when Home Assistant comes back
+      - trigger: state
+        entity_id: update.home_assistant_core_update
+        attribute: installed_version
+        id: core
+      - trigger: homeassistant
+        event: start
+        id: core
+    sensor:
+      - name: "Bushby updates installed"
+        unique_id: bushby_updates_installed
+        icon: mdi:history
+        state: "{{ now().isoformat() }}"
+        attributes:
+          log: >-
+            {% set log = (this.attributes.log if this.attributes is defined and this.attributes.log is defined else []) | list %}
+            {% set today = now().date() | string %}
+            {% if trigger.id == 'installed' and trigger.event.data.item is defined %}
+              {% set log = [{'item': trigger.event.data.item, 'date': today}] + log %}
+            {% elif trigger.id == 'core' %}
+              {% set cur = state_attr('update.home_assistant_core_update', 'installed_version') %}
+              {% set last = this.attributes.last_core if this.attributes is defined and this.attributes.last_core is defined else none %}
+              {% if cur and last and cur != last %}
+                {% set log = [{'item': 'Home Assistant Core ' ~ cur, 'date': today}] + log %}
+              {% endif %}
+            {% endif %}
+            {{ log[:40] }}
+          last_core: >-
+            {{ state_attr('update.home_assistant_core_update', 'installed_version')
+               or (this.attributes.last_core if this.attributes is defined and this.attributes.last_core is defined else '') }}
+
+script:
+  bushby_install_updates:
+    alias: "Bushby: install updates"
+    description: "Started from the Bushby Status app. Full backup, then installs the given updates one at a time, Home Assistant Core last."
+    icon: mdi:update
+    mode: single
+    max_exceeded: silent
+    fields:
+      entities:
+        name: Updates
+        description: The update entities to install.
+        required: true
+        selector:
+          entity:
+            domain: update
+            multiple: true
+    variables:
+      core_last: ['update.home_assistant_supervisor_update', 'update.home_assistant_operating_system_update', 'update.home_assistant_core_update']
+      todo: >-
+        {% set asked = (entities if entities is list else [entities]) | map('string') | select('match', 'update\.') | select('is_state', 'on') | list %}
+        {% set ns = namespace(l=asked | reject('in', core_last) | list) %}
+        {% for c in core_last if c in asked %}{% set ns.l = ns.l + [c] %}{% endfor %}
+        {{ ns.l }}
+    sequence:
+      - if:
+          - condition: state
+            entity_id: input_boolean.guests_staying
+            state: "on"
+        then:
+          - action: input_text.set_value
+            target: { entity_id: input_text.bushby_update_progress }
+            data: { value: "Not started {{ now().strftime('%d %b %H:%M') }}: guests are staying." }
+          - stop: Guests are staying
+      - if: "{{ todo | count == 0 }}"
+        then:
+          - action: input_text.set_value
+            target: { entity_id: input_text.bushby_update_progress }
+            data: { value: "Nothing to install {{ now().strftime('%d %b %H:%M') }}: those updates are no longer waiting." }
+          - stop: Nothing to install
+      - action: input_text.set_value
+        target: { entity_id: input_text.bushby_update_progress }
+        data: { value: "Backing up before {{ todo | count }} update{{ '' if todo | count == 1 else 's' }} (started {{ now().strftime('%d %b %H:%M') }})" }
+      - action: hassio.backup_full
+        data:
+          name: "Before Bushby updates {{ now().strftime('%Y-%m-%d %H:%M') }}"
+          compressed: true
+      - repeat:
+          for_each: "{{ todo }}"
+          sequence:
+            - variables:
+                label: >-
+                  {{ ((state_attr(repeat.item, 'friendly_name') or repeat.item) | regex_replace(' update$', '', ignorecase=True) | replace(',', ' '))
+                     ~ ' ' ~ (state_attr(repeat.item, 'latest_version') or '') }}
+                target_version: "{{ state_attr(repeat.item, 'latest_version') }}"
+            - action: input_text.set_value
+              target: { entity_id: input_text.bushby_update_progress }
+              data: { value: "{{ ('Installing ' ~ repeat.index ~ ' of ' ~ todo | count ~ ': ' ~ label | trim)[:255] }}" }
+            - action: update.install
+              target: { entity_id: "{{ repeat.item }}" }
+              continue_on_error: true
+            - wait_template: "{{ state_attr(repeat.item, 'installed_version') == target_version or is_state(repeat.item, 'off') }}"
+              timeout: "00:45:00"
+              continue_on_timeout: true
+            - if: "{{ state_attr(repeat.item, 'installed_version') == target_version or is_state(repeat.item, 'off') }}"
+              then:
+                - event: bushby_update_installed
+                  event_data: { item: "{{ label | trim }}" }
+      - action: input_text.set_value
+        target: { entity_id: input_text.bushby_update_progress }
+        data:
+          value: >-
+            {% set left = todo | select('is_state', 'on') | list %}
+            {{ ('Finished ' ~ now().strftime('%d %b %H:%M') ~ ': ' ~ (todo | count - left | count) ~ ' of ' ~ todo | count ~ ' installed'
+               ~ ('' if not left else '. Not installed: ' ~ left | map('state_attr', 'friendly_name') | join(', ')))[:255] }}
+      - action: automation.trigger
+        target: { entity_id: automation.bushby_status_ping_to_the_status_board }
+        continue_on_error: true
+
+automation:
+  - id: bushby_updates_after_restart
+    alias: "Bushby: updates finished after a Core restart"
+    description: "If Home Assistant restarted while the Bushby update script was installing (Core, OS or Supervisor), say how it ended and send a fresh status ping."
+    mode: single
+    triggers:
+      - trigger: homeassistant
+        event: start
+    conditions:
+      - condition: template
+        value_template: "{{ states('input_text.bushby_update_progress').startswith('Installing') }}"
+    actions:
+      - delay: "00:02:00"
+      - action: input_text.set_value
+        target: { entity_id: input_text.bushby_update_progress }
+        data:
+          value: >-
+            {{ ('Finished ' ~ now().strftime('%d %b %H:%M') ~ ': Home Assistant restarted on '
+               ~ (state_attr('update.home_assistant_core_update', 'installed_version') or 'its new version')
+               ~ '. Last step was: ' ~ states('input_text.bushby_update_progress')[11:])[:255] }}
+      - action: automation.trigger
+        target: { entity_id: automation.bushby_status_ping_to_the_status_board }
+        continue_on_error: true

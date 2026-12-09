@@ -330,3 +330,27 @@ dialog::backdrop { background: rgba(11, 31, 51, .45); }
   .board .map-frame { aspect-ratio: 5 / 4; }
   .list > .group:first-child, .list > .problems:empty + .group { margin-top: 0; }
 }
+
+/* one-tap updates */
+.rows .upd-roll { font-size: var(--t-xs); color: var(--late); font-weight: 600; }
+.rows .upd-roll.ok { color: var(--brand-ink); }
+.rows .act { grid-column: 1 / -1; display: grid; gap: 6px; justify-items: start; margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+.rows .act .btn { min-height: 44px; }
+.rows .act-line { margin: 0; font-size: var(--t-xs); line-height: 1.45; color: var(--text); }
+.rows .act-line.muted { color: var(--muted); }
+.rows .act-line.warn { color: var(--late); font-weight: 700; }
+.rows .act-line.live { font-weight: 700; font-size: var(--t-s); }
+.rows .act-line.live::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--brand); vertical-align: 1px; animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .rows .act-line.live::before { animation: none; } }
+.hubs-section { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.hubs-section h3 { margin: 0 0 6px; font-size: var(--t-s); }
+.hub-row { display: grid !important; gap: 8px; }
+.hub-row input { width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font: inherit; }
+.hub-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn.primary.armed { background: var(--brand-ink); border-color: var(--brand-ink); color: #fff; }
+@media (prefers-color-scheme: dark) { .btn.primary.armed { background: #7BE0D3; border-color: #7BE0D3; color: #0B1F33; } }
+.rows .act .btn.quiet { color: var(--brand-ink); text-decoration: underline; text-underline-offset: 3px; }
+.hub-row > * { min-width: 0; }
+.hub-row input { justify-self: stretch; box-sizing: border-box; }
+.hub-btns .btn.quiet { color: var(--brand-ink); }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://healthchecks.io; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://healthchecks.io https://*.bushbysmarthomes.co.uk https://*.ts.net; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <title>Bushby Status</title>
@@ -17,9 +17,11 @@
 <link rel="apple-touch-icon" href="../icons/status-apple-touch-icon-v2.png">
 <link rel="icon" type="image/png" href="../icons/status-icon-192-v2.png">
 <link rel="preload" href="../fonts/nunito-sans-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="status.css?v=20261207e">
+<link rel="stylesheet" href="status.css?v=20261209a">
 <script src="europe.js?v=20261119d" defer></script>
-<script src="status.js?v=20261207e" defer></script>
+<script src="../haws.umd.js" defer></script>
+<script src="hubs.js?v=20261209a" defer></script>
+<script src="status.js?v=20261209a" defer></script>
 </head>
 <body>
 <header class="top">
@@ -31,7 +33,7 @@
     <button class="icon-btn" id="refresh" type="button" aria-label="Refresh now">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg>
     </button>
-    <button class="icon-btn" id="open-settings" type="button" aria-label="Keys and settings">
+    <button class="icon-btn" id="open-settings" type="button" aria-label="Keys and hubs">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2 20 3M17 6l3 3M14.5 8.5l2 2"/></svg>
     </button>
   </div>
@@ -98,7 +100,7 @@
 <dialog id="settings" aria-labelledby="settings-title">
   <form id="settings-form" class="sheet" novalidate>
     <div class="sheet-head">
-      <h2 id="settings-title">Healthchecks keys</h2>
+      <h2 id="settings-title">Keys and hubs</h2>
       <button class="icon-btn" id="close-settings" type="button" aria-label="Close">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
@@ -117,6 +119,11 @@
     <div class="sheet-actions">
       <button class="btn primary" id="key-add" type="submit">Check and add</button>
     </div>
+    <section class="hubs-section" id="hubs-section" hidden>
+      <h3>One-tap updates</h3>
+      <p class="hint">To install updates from this page, add each home's hub: its home code (bsh-…) or its https address, then sign in on the hub's own Home Assistant login page. The address and the sign-in stay on this device. The hub needs the bushby_updates.yaml package, and this site in its allowed app addresses.</p>
+      <ul class="keys hubs" id="hubs"></ul>
+    </section>
     <div class="sheet-foot">
       <button class="btn quiet danger" id="forget-all" type="button">Forget all keys on this device</button>
     </div>
