@@ -9,6 +9,12 @@
     },
     {
       "match": "HA-MCP — Manage Home Assistant with AI v9.4.0",
+      "home": "Copenhagen",
+      "category": "check",
+      "note": "Copenhagen is on Core 2026.12.1 now, so this can go in. It's Claude's connection to the hub: afterwards Claude checks it still connects."
+    },
+    {
+      "match": "HA-MCP — Manage Home Assistant with AI v9.4.0",
       "category": "wait",
       "note": "Needs Home Assistant 2026.12. Install only after Core 2026.12 is in and working. This is Claude's connection to the hub."
     },
