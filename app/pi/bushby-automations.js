@@ -75,6 +75,9 @@ const WATCH = (id) => bs("door", "window", "opening", "moisture", "smoke", "carb
   || sn("temperature", "humidity", "carbon_dioxide")(id) || (isDomain("climate")(id) && visible(id));
 const WATCH_DEF = (id) => !["motion", "occupancy", "presence"].includes(dc(id)); // motion sensors only talk when they see someone
 const CLIM = (id) => isDomain("climate")(id) && room(id);
+// the hub's own processor temperature (System Monitor), for the optional "Hub running hot" alert (10 Dec 2026)
+const HUBTEMP = (id) => isDomain("sensor")(id) && /processor_temperature/.test(id);
+const COLDSRC = (id) => TEMP(id) || CLIM(id);
 const has = (p) => () => ents(p).length > 0;
 const people = () => !!hass().states["zone.home"];
 
@@ -120,11 +123,17 @@ const STD = [
     fields: [{ id: "doors", label: "Doors and windows", type: "entities", filter: DOORS, min: 1 }, phonesF],
     build: (f) => ({ triggers: [{ trigger: "state", entity_id: f.doors, from: "off", to: "on" }], conditions: [{ condition: "numeric_state", entity_id: "zone.home", below: 1 }],
       actions: tell(f, "Door opened", "{{ trigger.to_state.name }} opened at {{ now().strftime('%H:%M') }} and nobody is home.", "away-{{ trigger.entity_id }}", true), mode: "parallel", max: 10 }) },
-  { key: "cold", kind: "alert", icon: "cold", title: "Too cold (frost risk)", also: /cold|frost/i, needs: has(TEMP),
+  { key: "cold", kind: "alert", icon: "cold", title: "Too cold (frost risk)", also: /cold|frost/i, needs: has(COLDSRC),
     desc: "An alert when a room stays below the temperature you choose, so pipes don't freeze and you know the heating has stopped.",
-    fields: [{ id: "sensors", label: "Rooms to watch", type: "entities", filter: TEMP, min: 1 }, { id: "limit", label: "Alert below", type: "number", unit: "°C", def: 8, min: 0, max: 18 }, { id: "mins", label: "For at least", type: "number", unit: "minutes", def: 30, min: 5, max: 240 }, phonesF],
-    build: (f) => ({ triggers: [{ trigger: "numeric_state", entity_id: f.sensors, below: +f.limit, for: mins(+f.mins) }], conditions: real,
-      actions: tell(f, "Getting cold", "{{ trigger.to_state.name }} is {{ trigger.to_state.state }} °C. Check the heating.", "cold-{{ trigger.entity_id }}", true), mode: "parallel", max: 10 }) },
+    fields: [{ id: "sensors", label: "Rooms to watch (sensors and radiator heads)", type: "entities", filter: COLDSRC, min: 1 }, { id: "limit", label: "Alert below", type: "number", unit: "°C", def: 8, min: 0, max: 18 }, { id: "mins", label: "For at least", type: "number", unit: "minutes", def: 30, min: 5, max: 240 }, phonesF],
+    // Radiator heads (e.g. TRVZB) have no temperature sensor of their own: their room reading is the climate entity's current_temperature.
+    build: (f) => {
+      const sens = f.sensors.filter((e) => !e.startsWith("climate.")), heads = f.sensors.filter((e) => e.startsWith("climate."));
+      return { triggers: [...(sens.length ? [{ trigger: "numeric_state", entity_id: sens, below: +f.limit, for: mins(+f.mins) }] : []),
+                          ...(heads.length ? [{ trigger: "numeric_state", entity_id: heads, attribute: "current_temperature", below: +f.limit, for: mins(+f.mins) }] : [])],
+        conditions: real,
+        actions: tell(f, "Getting cold", "{{ trigger.to_state.name }} is {{ trigger.to_state.attributes.current_temperature if trigger.entity_id.startswith('climate.') else trigger.to_state.state }} °C. Check the heating.", "cold-{{ trigger.entity_id }}", true), mode: "parallel", max: 10 };
+    } },
   { key: "damp", kind: "alert", icon: "damp", title: "Damp (high humidity)", also: /damp|humid|mould/i, needs: has(HUM),
     desc: "An alert when a room stays very humid for a long time, which leads to mould. A shower on its own won't set it off.",
     fields: [{ id: "sensors", label: "Rooms to watch", type: "entities", filter: HUM, min: 1 }, { id: "limit", label: "Alert above", type: "number", unit: "%", def: 75, min: 50, max: 95 }, { id: "mins", label: "For at least", type: "number", unit: "minutes", def: 120, min: 30, max: 720 }, phonesF],
@@ -157,6 +166,12 @@ const STD = [
     fields: [{ id: "devices", label: "Devices to watch", type: "entities", filter: WATCH, pre: WATCH_DEF, min: 1 }, { id: "hours", label: "Alert once it's been silent for", type: "number", unit: "hours", def: 6, min: 1, max: 72 }, phonesF],
     build: (f) => ({ triggers: [{ trigger: "state", entity_id: f.devices, to: "unavailable", for: mins(60 * f.hours) }], conditions: [],
       actions: tell(f, "Device not responding", "{{ trigger.to_state.name }} hasn't answered for " + +f.hours + " hours. It may need a new battery.", "offline-{{ trigger.entity_id }}"), mode: "parallel", max: 10 }) },
+  // Matt, 10 Dec 2026: Bushby watches the hub's temperature on the status board; customers only get this alert if they choose it (off unless switched on).
+  { key: "hub_hot", kind: "alert", icon: "hub", title: "Hub running hot", also: /hub.*(hot|temperature)|pi.*(hot|temperature)|processor/i, needs: has(HUBTEMP),
+    desc: "An alert if the smart home hub itself gets too hot, for example if it's covered or shut in a warm cupboard.",
+    fields: [{ id: "sensor", label: "Hub temperature", type: "entity", filter: HUBTEMP }, { id: "limit", label: "Alert above", type: "number", unit: "°C", def: 75, min: 50, max: 95 }, { id: "mins", label: "For at least", type: "number", unit: "minutes", def: 10, min: 5, max: 60 }, phonesF],
+    build: (f) => ({ triggers: [{ trigger: "numeric_state", entity_id: f.sensor, above: +f.limit, for: mins(+f.mins) }], conditions: real,
+      actions: tell(f, "Hub running hot", "The smart home hub is at {{ trigger.to_state.state | float(0) | round(0) | int }} °C. Make sure it has space around it and isn't covered.", "hub-hot"), mode: "single" }) },
 
   // ---- Automations ----
   { key: "away_off", kind: "auto", icon: "away", title: "Switch off when everyone leaves", also: /gone out|everyone leaves|nobody home/i, needs: () => people() && has(LIGHTS)(),
@@ -216,6 +231,7 @@ const SVGI = {
   air: '<path d="M3 8h11a3 3 0 1 0-3-3"/><path d="M3 12h16a3 3 0 1 1-3 3"/><path d="M3 16h7"/>',
   plug: '<path d="M9 2v6"/><path d="M15 2v6"/><path d="M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v4"/>',
   done: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+  hub: '<rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>',
   battery: '<rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2"/><path d="M5 10v4"/>',
   offline: '<path d="M2 8.8a15 15 0 0 1 4.2-2.6"/><path d="M10.3 5.1A15 15 0 0 1 22 8.8"/><path d="M5 12.5a10 10 0 0 1 3.5-2"/><path d="M15.5 10.6a10 10 0 0 1 3.5 1.9"/><path d="M8.5 16a5 5 0 0 1 7 0"/><path d="M12 20h.01"/><path d="m3 3 18 18"/>',
   home: '<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/>',
