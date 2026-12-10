@@ -2,7 +2,7 @@
   "about": "The newest version of the Bushby files every hub should run (app/pi/bushby_status.yaml and app/pi/bushby_updates.yaml). Change the matching number here whenever one of those files changes. \"engine\" is the newest 3D model engine (Engine 3.0); a home whose model reports an older one is flagged. \"engine_md5\" is the check number of app/engine/engine-<engine>.txt, which the hub checks before using it; \"engine_notes\" is shown in the update sheet.",
   "status": "2026-12-10b",
   "updates": "2026-12-10b",
-  "engine": "3.0.18",
-  "engine_md5": "50148499eedfa97bed0cc33e8094a0e9",
-  "engine_notes": "Room names keep clear of device pins by themselves on every screen; pins that land on top of each other ease apart; pins never sit behind the top bar or room buttons."
+  "engine": "3.0.19",
+  "engine_md5": "71e06dd54ee193c2e445394da5e07f34",
+  "engine_notes": "No white band behind the top bar any more; after dark the logo and \"Your home\" turn white so they read over the night model."
 }
