@@ -17,7 +17,7 @@
 #      board holds the roll-out to other homes while the test home has a problem (9 Dec 2026).
 # 3D model engine (10 Dec 2026, Matt: engine updates for live homes run from the status page, Studio is only for
 # setting up; "make it safe so I don't accidentally press it"): script.bushby_update_engine, started from the status
-# app only after a press-and-hold confirm. It downloads engine-<version>.html from app.bushbysmarthomes.co.uk/app/engine/,
+# app only after a press-and-hold confirm. It downloads engine-<version>.txt from app.bushbysmarthomes.co.uk/app/engine/,
 # checks it against the md5 the app sends (from hub-files.json) and its own version stamp, then rebuilds home.html in
 # every model folder that has a parts.json (the home's own parts) from it. The engine before it stays on the hub
 # (www/bushby-engine/engine-prev.html, and home-prev.html beside each page), so "Go back" swaps them back. If a
@@ -42,7 +42,7 @@ template:
       - name: "Bushby updates package version"
         unique_id: bushby_updates_package_version
         icon: mdi:package-variant
-        state: "2026-12-10a"   # files_version
+        state: "2026-12-10b"   # files_version
   - triggers:
       - trigger: event
         event_type: bushby_update_installed
@@ -139,7 +139,8 @@ shell_command:
         if not re.fullmatch(r"\d+(\.\d+)+", v) or not re.fullmatch(r"[0-9a-f]+", m) or len(m) != 32:
             done("Stopped: the version or check number looks wrong. Nothing changed.", 2)
         try:
-            data = urllib.request.urlopen(SITE + "engine-" + v + ".html", timeout=40).read()
+            req = urllib.request.Request(SITE + "engine-" + v + ".txt", headers={"User-Agent": "BushbyHub/1.0 (Home Assistant)", "Accept-Encoding": "identity"})
+            data = urllib.request.urlopen(req, timeout=40).read()
         except Exception as e:
             done("Stopped: could not download engine " + v + " (" + str(e)[:80] + "). Nothing changed.", 3)
         if hashlib.md5(data).hexdigest() != m or ("__bzEngine=\"" + v + "\"").encode() not in data:
