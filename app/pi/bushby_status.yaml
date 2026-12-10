@@ -21,6 +21,9 @@
 #     One that is only retrying (often a TV or speaker that is switched off) is listed for information.
 #   - detail for the board's health panel (9 Dec 2026), never a problem by itself: how many devices are watched,
 #     the lowest battery, how many integrations are running, and when the last backup and off-site copy were made.
+#   - hub temperature (10 Dec 2026, Matt: "I want to see HUB temperatures on the status page all the time"): the
+#     hub's processor temperature (System Monitor) in every ping. Over 75 °C counts as a problem, so the home turns
+#     amber and only Matt is told. Customers are never told unless they switch on the optional alert in the app.
 #   - Bushby files (9 Dec 2026): which version of this file and of bushby_updates.yaml the hub runs, so the
 #     board can flag a hub with an old copy. Change files_version below on every change, and app/status/hub-files.json.
 # All fine  -> "ok" ping.  Anything wrong -> "fail" ping with the list.  No ping at all for 45 min -> board shows the hub as down.
@@ -56,7 +59,7 @@ rest_command:
 automation:
   - id: bushby_status_ping
     alias: "Bushby: status ping to the status board"
-    description: "Every 15 minutes: tells the Bushby status board the hub is alive and lists offline devices (motion sensors only after 14 days of silence), batteries under 20%, a missing backup, heating faults and (for information) updates waiting."
+    description: "Every 15 minutes: tells the Bushby status board the hub is alive and lists offline devices (motion sensors only after 14 days of silence), batteries under 20%, a missing backup, heating faults, a hub over 75 °C and (for information) updates waiting."
     mode: single
     trigger:
       - platform: time_pattern
@@ -64,8 +67,9 @@ automation:
       - platform: homeassistant
         event: start
     variables:
-      files_version: "2026-12-09f"   # this file's version: change it on every change (and app/status/hub-files.json)
+      files_version: "2026-12-10a"   # this file's version: change it on every change (and app/status/hub-files.json)
       battery_limit: 20
+      hub_temp_limit: 75   # °C: above this at a ping, the hub counts as running hot
       radios: ['zha', 'matter', 'mqtt']   # device integrations to watch (ZHA Zigbee, Matter/Thread, Zigbee2MQTT)
       backup_entity: sensor.backup_last_successful_automatic_backup
       motion_quiet_days: 14   # a motion/presence sensor only counts as offline after this many days of silence
@@ -142,6 +146,9 @@ automation:
         {%- if pct < 15 %}{% set bad = bad + ['only ' ~ pct ~ '% free (' ~ free | round(1) ~ ' of ' ~ total | round(0) | int ~ ' GB)'] %}{% endif %}
         {%- if wear > 90 %}{% set bad = bad + ['disk ' ~ wear | round(0) | int ~ '% worn'] %}{% endif %}
         {{- bad | join('; ') if bad else 'OK (' ~ pct ~ '% free' ~ (', ' ~ wear | round(0) | int ~ '% worn' if wear >= 0 else '') ~ ')' }}{% endif %}
+      hub_temp: >-
+        {% set t = integration_entities('systemmonitor') | select('search', 'processor_temperature') | map('states') | select('is_number') | map('float') | list %}
+        {{ (t | max) | round(0) | int if t else -1 }}
       integrations: >-
         {% set ns = namespace(ids=[], failed=[], retry=[]) %}
         {% for s in states %}{% set c = config_entry_id(s.entity_id) %}{% if c and c not in ns.ids %}{% set ns.ids = ns.ids + [c] %}{% endif %}{% endfor %}
@@ -180,7 +187,7 @@ automation:
           {% endfor %}
           {{ {'at': at, 'bad': ns.l} }}
         {% else %}{{ {} }}{% endif %}
-      problems: "{{ (offline | count) + (low_batteries | count) + (heating | count) + (1 if backup_problem | trim else 0) + ((after_update.bad | default([])) | count) + (0 if storage | trim in ['not reported'] or (storage | trim).startswith('OK') else 1) + (integrations.failed | count) }}"
+      problems: "{{ (offline | count) + (low_batteries | count) + (heating | count) + (1 if backup_problem | trim else 0) + ((after_update.bad | default([])) | count) + (0 if storage | trim in ['not reported'] or (storage | trim).startswith('OK') else 1) + (integrations.failed | count) + (1 if hub_temp | int(-1) > hub_temp_limit else 0) }}"
       body: |-
         Home Assistant {{ state_attr('update.home_assistant_core_update', 'installed_version') or '' }}
         Devices offline ({{ offline | count }}): {{ offline[:15] | join(', ') if offline else 'none' }}
@@ -188,6 +195,7 @@ automation:
         Backup: {{ backup_problem | trim if backup_problem | trim else 'OK' }}
         Heating ({{ heating | count }}): {{ heating | join(', ') if heating else 'OK' }}
         Storage: {{ storage | trim }}
+        Hub temperature: {{ 'not reported' if hub_temp | int(-1) < 0 else (hub_temp | int) ~ ' °C' ~ (' (over ' ~ hub_temp_limit ~ ' °C)' if hub_temp | int > hub_temp_limit else '') }}
         Devices watched ({{ devices_total }})
         Lowest battery: {{ lowest_battery | trim }}
         Backup times: hub {{ states(backup_entity) if states(backup_entity) | as_datetime(none) else 'none' }}, Google Drive {{ (state_attr('sensor.backup_state', 'last_uploaded') or 'none') if state_attr('sensor.backup_state', 'backups_in_google_drive') is not none else 'not used' }}

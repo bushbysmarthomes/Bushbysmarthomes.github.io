@@ -109,6 +109,11 @@
         return;
       }
       if ((m = /^Storage:\s*(.*)$/i.exec(t))) { out.storage = m[1]; return; }
+      if ((m = /^Hub temperature:\s*(.*)$/i.exec(t))) {  /* 10 Dec 2026: every ping carries the hub's temperature */
+        var hc = /^(-?\d+)\s*°?C/i.exec(m[1].trim());
+        out.hubTemp = { text: m[1].trim(), c: hc ? +hc[1] : null, hot: /\bover\b/i.test(m[1]) };
+        return;
+      }
       if ((m = /^Devices watched \((\d+)\)$/i.exec(t))) { out.devicesTotal = +m[1]; return; }
       if ((m = /^Lowest battery:\s*(.*)$/i.exec(t))) { out.lowest = /^none$/i.test(m[1].trim()) ? "" : m[1].trim(); return; }
       if ((m = /^Backup times:\s*hub\s+(\S+),\s*Google Drive\s+(.+)$/i.exec(t))) { out.backupAt = { hub: m[1], drive: m[2].trim() }; return; }
@@ -175,6 +180,10 @@
     if (!p.backupOk) {
       bits.push(/google drive/i.test(p.backup) && !/last backup|no successful/i.test(p.backup) ? "off-site backup copy missing" : "backup missed");
       todo.push(/google drive/i.test(p.backup) ? "check the Google Drive Backup app on the hub (it may need signing in again)" : "check Settings > System > Backups on the hub");
+    }
+    if (p.hubTemp && p.hubTemp.hot) {
+      bits.push("hub running hot (" + p.hubTemp.c + " °C)");
+      todo.push("check the hub has space around it and isn't covered or shut in a warm cupboard");
     }
     if (!p.storageOk) {
       bits.push(/worn/i.test(p.storage) && !/free/i.test(p.storage) ? "hub disk wearing out" : "hub disk nearly full");
@@ -794,6 +803,9 @@
     // 6. storage
     if (p.storage) add(p.storage === "not reported" ? "off" : p.storageOk ? "ok" : "warn", "Hub storage",
       p.storage === "not reported" ? "Not reported: turn on the hub's Disk free and Disk total sensors" : p.storageOk ? p.storage.replace(/^ok\s*\(?/i, "").replace(/\)$/, "") : cap(p.storage));
+    // 6b. hub temperature (10 Dec 2026, Matt: "I want to see HUB temperatures on the status page all the time")
+    if (p.hubTemp) add(p.hubTemp.c === null ? "off" : p.hubTemp.hot ? "warn" : "ok", "Hub temperature",
+      p.hubTemp.c === null ? "Not reported: the hub needs the System Monitor integration's processor temperature" : p.hubTemp.hot ? cap(p.hubTemp.text) : p.hubTemp.c + " °C (alert over 75 °C)");
     // 7. integrations
     if (p.intFailed || p.intRetry) {
       var f = p.intFailed || [], r = p.intRetry || [], run = p.intRunning;
@@ -1098,11 +1110,11 @@
   /* ---------- demo data (only with ?demo) ---------- */
   var DEMO_BODIES = {
     "bsh-demo1": "Home Assistant 2026.11.1\nDevices offline (2): Outdoor temp, Bedroom 3 Temp\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (2): Home Assistant Core 2026.12.0, Tailscale 0.31.1",
-    "bsh-demo2": "Home Assistant 2026.11.1\nDevices offline (0): none\nBatteries under 20% (1): Kitchen leak sensor battery (12%)\nBackup: Last backup 61 hours ago; Google Drive copy 70 hours old\nHeating (0): OK\nStorage: only 9% free (2.6 of 29 GB)\nDevices watched (18)\nLowest battery: Kitchen leak sensor (12%)\nBackup times: hub " + new Date(Date.now() - 61 * 3600e3).toISOString() + ", Google Drive " + new Date(Date.now() - 70 * 3600e3).toISOString() + "\nIntegrations running (20 of 22)\nIntegrations failed (1): Hive (setup error)\nIntegrations retrying (1): Living room TV\nBushby files: status 2026-12-09d, updates missing",
+    "bsh-demo2": "Home Assistant 2026.11.1\nDevices offline (0): none\nBatteries under 20% (1): Kitchen leak sensor battery (12%)\nBackup: Last backup 61 hours ago; Google Drive copy 70 hours old\nHeating (0): OK\nStorage: only 9% free (2.6 of 29 GB)\nHub temperature: 78 °C (over 75 °C)\nDevices watched (18)\nLowest battery: Kitchen leak sensor (12%)\nBackup times: hub " + new Date(Date.now() - 61 * 3600e3).toISOString() + ", Google Drive " + new Date(Date.now() - 70 * 3600e3).toISOString() + "\nIntegrations running (20 of 22)\nIntegrations failed (1): Hive (setup error)\nIntegrations retrying (1): Living room TV\nBushby files: status 2026-12-09d, updates missing",
     "bsh-demo3": "Home Assistant 2026.11.0\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK",
     "bsh-demo4": "Home Assistant 2026.12.0\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (0): none",
     "bsh-demo6": "Home Assistant 2026.11.3\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (3): ESPHome Device Builder 2026.11.2, Kitchen temperature sensor Firmware 0x00001007, Home Assistant Core 2026.12.0",
-    "Copenhagen": "Home Assistant 2026.11.3\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nStorage: OK (92% free, 0% worn)\nDevices watched (15)\nLowest battery: Bathroom temp / humidity (92%)\nBackup times: hub " + new Date(Date.now() - 11 * 3600e3).toISOString() + ", Google Drive " + new Date(Date.now() - 3 * 3600e3).toISOString() + "\nIntegrations running (29 of 30)\nIntegrations failed (0): none\nIntegrations retrying (1): 2020/2021 UHD Android TV\nBushby files: status 2026-12-09f, updates 2026-12-09d\nUpdates waiting (7): Alexa Media Player v5.24.1, Bambu Lab v2.4.1, File editor 6.3.1, HA-MCP — Manage Home Assistant with AI v9.4.0, Home Assistant Core 2026.12.1, OpenThread Border Router 3.5.0, Tailscale 0.31.1\nInstalled recently (2): ESPHome Device Builder 2026.11.2 (2026-12-05), File editor 6.3.0 (2026-11-20)"
+    "Copenhagen": "Home Assistant 2026.11.3\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nStorage: OK (92% free, 0% worn)\nHub temperature: 51 °C\nDevices watched (15)\nLowest battery: Bathroom temp / humidity (92%)\nBackup times: hub " + new Date(Date.now() - 11 * 3600e3).toISOString() + ", Google Drive " + new Date(Date.now() - 3 * 3600e3).toISOString() + "\nIntegrations running (29 of 30)\nIntegrations failed (0): none\nIntegrations retrying (1): 2020/2021 UHD Android TV\nBushby files: status 2026-12-09f, updates 2026-12-09d\nUpdates waiting (7): Alexa Media Player v5.24.1, Bambu Lab v2.4.1, File editor 6.3.1, HA-MCP — Manage Home Assistant with AI v9.4.0, Home Assistant Core 2026.12.1, OpenThread Border Router 3.5.0, Tailscale 0.31.1\nInstalled recently (2): ESPHome Device Builder 2026.11.2 (2026-12-05), File editor 6.3.0 (2026-11-20)"
   };
   var DEMO_LOC = {
     "bsh-demo1": "loc 53.5,-2.2", "bsh-demo2": "loc 51.5,-2.6", "bsh-demo3": "loc 45.8,4.8",
