@@ -1,6 +1,8 @@
 {
-  "about": "The newest version of the Bushby files every hub should run (app/pi/bushby_status.yaml and app/pi/bushby_updates.yaml). Change the matching number here whenever one of those files changes. \"engine\" is the newest 3D model engine (Engine 3.0); a home whose model reports an older one is flagged.",
+  "about": "The newest version of the Bushby files every hub should run (app/pi/bushby_status.yaml and app/pi/bushby_updates.yaml). Change the matching number here whenever one of those files changes. \"engine\" is the newest 3D model engine (Engine 3.0); a home whose model reports an older one is flagged. \"engine_md5\" is the check number of app/engine/engine-<engine>.html, which the hub checks before using it; \"engine_notes\" is shown in the update sheet.",
   "status": "2026-12-10b",
-  "updates": "2026-12-09d",
-  "engine": "3.0.15"
+  "updates": "2026-12-10a",
+  "engine": "3.0.16",
+  "engine_md5": "38ed2cdbd95c71104c66e75a7717e6d1",
+  "engine_notes": "Engine updates now come from the status page (no change to how the model looks)."
 }

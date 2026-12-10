@@ -90,7 +90,8 @@
     "{% set ns.l = ns.l + [{'id': s.entity_id, 'label': ((s.name | regex_replace(' update$', '', ignorecase=True) | replace(',', ' ')) ~ ' ' ~ (s.attributes.latest_version or '')) | trim}] %}{% endfor %}" +
     "{{ {'ready': states.script.bushby_install_updates is defined and states.input_text.bushby_update_progress is defined," +
     " 'running': is_state('script.bushby_install_updates', 'on'), 'progress': states('input_text.bushby_update_progress')," +
-    " 'guests': is_state('input_boolean.guests_staying', 'on'), 'waiting': ns.l} | to_json }}";
+    " 'guests': is_state('input_boolean.guests_staying', 'on'), 'waiting': ns.l," +
+    " 'engine': states.script.bushby_update_engine is defined, 'engine_running': is_state('script.bushby_update_engine', 'on')} | to_json }}";
   function read(home) {
     return rest(home, "POST", "/api/template", { template: READ_TEMPLATE }, true).then(function (t) {
       var j = JSON.parse(t);
@@ -103,8 +104,15 @@
     return rest(home, "POST", "/api/services/script/turn_on", { entity_id: SCRIPT, variables: { entities: ids } });
   }
 
+  // 3D model engine (10 Dec 2026): only after the press-and-hold confirm in the status app.
+  // step "update" needs the version and its md5 from hub-files.json; "back" swaps to the engine before it.
+  function engine(home, step, version, md5) {
+    var v = step === "update" ? { step: "update", version: version, md5: md5 } : { step: "back" };
+    return rest(home, "POST", "/api/services/script/turn_on", { entity_id: "script.bushby_update_engine", variables: v });
+  }
+
   window.BushbyHubs = {
     normalise: normalise, address: address, setAddress: setAddress, signedIn: signedIn, forget: forget,
-    signIn: signIn, finishSignIn: finishSignIn, read: read, install: install
+    signIn: signIn, finishSignIn: finishSignIn, read: read, install: install, engine: engine
   };
 })();

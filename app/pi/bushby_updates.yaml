@@ -15,6 +15,14 @@
 #      script that failed to load. The result goes in the status ping ("After update: ..."); anything not
 #      back turns the home amber on the status board (and Healthchecks emails) until it is back, and the
 #      board holds the roll-out to other homes while the test home has a problem (9 Dec 2026).
+# 3D model engine (10 Dec 2026, Matt: engine updates for live homes run from the status page, Studio is only for
+# setting up; "make it safe so I don't accidentally press it"): script.bushby_update_engine, started from the status
+# app only after a press-and-hold confirm. It downloads engine-<version>.html from app.bushbysmarthomes.co.uk/app/engine/,
+# checks it against the md5 the app sends (from hub-files.json) and its own version stamp, then rebuilds home.html in
+# every model folder that has a parts.json (the home's own parts) from it. The engine before it stays on the hub
+# (www/bushby-engine/engine-prev.html, and home-prev.html beside each page), so "Go back" swaps them back. If a
+# page can't be built (a part missing) nothing changes. Open screens reload by themselves when home.html changes.
+# Refused while guests are staying. Each run is logged like other updates ("3D model engine 3.0.16").
 # input_text.bushby_update_progress shows what it is doing; the app reads it.
 # Version: change files_version below on every change, and the matching line in app/status/hub-files.json.
 # The status ping reports it, so the status board flags any hub running an old copy (9 Dec 2026).
@@ -34,7 +42,7 @@ template:
       - name: "Bushby updates package version"
         unique_id: bushby_updates_package_version
         icon: mdi:package-variant
-        state: "2026-12-09d"   # files_version
+        state: "2026-12-10a"   # files_version
   - triggers:
       - trigger: event
         event_type: bushby_update_installed
@@ -86,6 +94,89 @@ template:
           last_core: >-
             {{ state_attr('update.home_assistant_core_update', 'installed_version')
                or (this.attributes.last_core if this.attributes is defined and this.attributes.last_core is defined else '') }}
+
+shell_command:
+  # 3D model engine: python3 runs inside Home Assistant itself (no shell, no App needed). Arguments are passed
+  # separately, never through a shell, and the code checks them before using them.
+  bushby_engine: |-
+    python3 -c 'import sys, os, re, json, hashlib, shutil, glob, urllib.request
+    act, v, m = (sys.argv[1:] + ["", "", ""])[:3]
+    R = os.environ.get("BZ_ROOT", "/config")
+    D = R + "/www/bushby-engine"
+    SITE = os.environ.get("BZ_SITE", "https://app.bushbysmarthomes.co.uk/app/engine/")
+    E = D + "/engine.html"
+    P = D + "/engine-prev.html"
+    MARK = re.compile(r"/\*@@H:([a-zA-Z0-9_]+)@@\*/")
+    def done(t, code):
+        print(t)
+        sys.exit(code)
+    def md5(p):
+        return hashlib.md5(open(p, "rb").read()).hexdigest()
+    def put(path, data):
+        t = path + ".new"
+        open(t, "wb").write(data)
+        if hashlib.md5(open(t, "rb").read()).hexdigest() != hashlib.md5(data).hexdigest():
+            os.remove(t)
+            raise OSError("write check failed for " + path)
+        os.replace(t, path)
+    def build(eng):
+        homes = sorted(glob.glob(R + "/www/*/parts.json") + glob.glob(R + "/www/*/*/parts.json"))
+        pages = []
+        for pj in homes:
+            parts = json.load(open(pj, encoding="utf8"))
+            need = set(MARK.findall(eng))
+            miss = sorted(k for k in need if k not in parts)
+            if miss:
+                raise RuntimeError(os.path.basename(os.path.dirname(pj)) + " has no part " + ", ".join(miss))
+            pages.append((os.path.dirname(pj) + "/home.html", MARK.sub(lambda x: parts[x.group(1)], eng).encode("utf8")))
+        for home, data in pages:
+            if os.path.exists(home):
+                shutil.copyfile(home, home[:-9] + "home-prev.html")
+            put(home, data)
+        return len(pages)
+    os.makedirs(D, exist_ok=True)
+    if act == "update":
+        if not re.fullmatch(r"\d+(\.\d+)+", v) or not re.fullmatch(r"[0-9a-f]+", m) or len(m) != 32:
+            done("Stopped: the version or check number looks wrong. Nothing changed.", 2)
+        try:
+            data = urllib.request.urlopen(SITE + "engine-" + v + ".html", timeout=40).read()
+        except Exception as e:
+            done("Stopped: could not download engine " + v + " (" + str(e)[:80] + "). Nothing changed.", 3)
+        if hashlib.md5(data).hexdigest() != m or ("__bzEngine=\"" + v + "\"").encode() not in data:
+            done("Stopped: the download did not match engine " + v + ". Nothing changed.", 4)
+        old = open(E, "rb").read() if os.path.exists(E) else None
+        oldp = open(P, "rb").read() if os.path.exists(P) else None
+        try:
+            n = build(data.decode("utf8"))
+            if old is not None:
+                put(P, old)
+            put(E, data)
+        except Exception as e:
+            if old is not None:
+                try:
+                    build(old.decode("utf8"))
+                except Exception:
+                    pass
+            done("Stopped: " + str(e)[:120] + ". The model was left as it was.", 5)
+        done("Installed engine " + v + " on " + str(n) + " model page" + ("" if n == 1 else "s") + ".", 0)
+    elif act == "back":
+        if not os.path.exists(P):
+            done("Stopped: there is no earlier engine on this hub.", 2)
+        cur, prev = open(E, "rb").read(), open(P, "rb").read()
+        pv = re.search(rb"__bzEngine=\"([0-9.]+)\"", prev)
+        try:
+            n = build(prev.decode("utf8"))
+            put(E, prev)
+            put(P, cur)
+        except Exception as e:
+            try:
+                build(cur.decode("utf8"))
+            except Exception:
+                pass
+            done("Stopped: " + str(e)[:120] + ". The model was left as it was.", 5)
+        done("Back on engine " + (pv.group(1).decode() if pv else "(earlier)") + " on " + str(n) + " model page" + ("" if n == 1 else "s") + ".", 0)
+    else:
+        done("Stopped: unknown action.", 2)' {{ step | default('') }} {{ version | default('') }} {{ md5 | default('') }}
 
 script:
   bushby_install_updates:
@@ -183,6 +274,66 @@ script:
         target: { entity_id: automation.bushby_status_ping_to_the_status_board }
         continue_on_error: true
       - event: bushby_update_finished
+
+  bushby_update_engine:
+    alias: "Bushby: update the 3D model engine"
+    description: "Started from the Bushby Status app after a press-and-hold confirm. Downloads and checks the engine, rebuilds the model page from the home's own parts, keeps the one before so it can go back."
+    icon: mdi:cube-outline
+    mode: single
+    max_exceeded: silent
+    fields:
+      step:
+        name: Step
+        description: update (to the given version) or back (to the engine before).
+        required: true
+        selector:
+          select:
+            options: ["update", "back"]
+      version:
+        name: Version
+        description: The engine version, e.g. 3.0.16 (update only).
+        selector:
+          text:
+      md5:
+        name: Check number
+        description: The engine file's md5 from hub-files.json (update only).
+        selector:
+          text:
+    sequence:
+      - if: "{{ is_state('input_boolean.guests_staying', 'on') }}"   # homes without the switch skip this
+        then:
+          - action: input_text.set_value
+            target: { entity_id: input_text.bushby_update_progress }
+            data: { value: "3D model not changed {{ now().strftime('%d %b %H:%M') }}: guests are staying." }
+          - stop: Guests are staying
+      - action: input_text.set_value
+        target: { entity_id: input_text.bushby_update_progress }
+        data:
+          value: "{{ 'Updating the 3D model engine to ' ~ version if step == 'update' else 'Going back to the previous 3D model engine' }}"
+      - action: shell_command.bushby_engine
+        data:
+          step: "{{ step }}"
+          version: "{{ version | default('') }}"
+          md5: "{{ md5 | default('') }}"
+        response_variable: r
+        continue_on_error: true
+      - variables:
+          ok: "{{ r is defined and r is mapping and r.returncode is defined and r.returncode == 0 }}"
+          said: "{{ ((r.stdout | default('') | trim) if r is defined and r is mapping else '') or 'the hub gave no answer' }}"
+      - if: "{{ ok }}"
+        then:
+          - event: bushby_update_installed
+            event_data:
+              item: "{{ '3D model engine ' ~ version if step == 'update' else '3D model engine: went back (' ~ said ~ ')' }}"
+      - action: input_text.set_value
+        target: { entity_id: input_text.bushby_update_progress }
+        data:
+          value: >-
+            {{ (('Finished ' if ok else '3D model not changed ') ~ now().strftime('%d %b %H:%M') ~ ': ' ~ said
+               ~ (' Screens reload by themselves within a minute.' if ok else ''))[:255] }}
+      - action: automation.trigger
+        target: { entity_id: automation.bushby_status_ping_to_the_status_board }
+        continue_on_error: true
 
 automation:
   - id: bushby_updates_after_restart

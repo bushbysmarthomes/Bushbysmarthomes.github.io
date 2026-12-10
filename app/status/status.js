@@ -563,7 +563,7 @@
   function actId(h) { return "act-" + homeId(h); }
   function demoHub(name) {
     if (!DEMO || name !== "Copenhagen") return null;
-    return demoHub.info || (demoHub.info = { ready: true, running: false, guests: false, progress: "Finished 2 Dec 18:40: 3 of 3 installed",
+    return demoHub.info || (demoHub.info = { ready: true, running: false, guests: false, engine: true, engine_running: false, progress: "Finished 2 Dec 18:40: 3 of 3 installed",
       waiting: (parseBody(DEMO_BODIES.Copenhagen).updates.list).map(function (t, i) { return { id: "update.demo_" + i, label: t }; }) });
   }
   function hubAction(h, eligible) {
@@ -628,7 +628,7 @@
           hubInfo[name] = { at: Date.now(), info: Object.assign({}, prev, { progress: "Home Assistant is restarting to finish the update. This takes a few minutes…" }) };
         } else hubInfo[name] = { at: Date.now(), error: e && e.message === "signed out" ? "signed out" : "unreachable", detail: e && e.message };
       })
-      .then(function () { pollHub.busy[name] = false; redrawAct(h); });
+      .then(function () { pollHub.busy[name] = false; redrawAct(h); redrawEngine(h); });
   }
   function watchHub(h) {
     var name = h.check.name;
@@ -661,6 +661,135 @@
       d.progress = "Installing " + d.step + " of " + d.ids.length + ": " + (w ? w.label : "");
     }
     redrawAct(h);
+  }
+
+  /* ---------- 3D model engine updates (10 Dec 2026) ----------
+     Matt: engine updates for live homes run from this page; Studio only sets homes up, so it always uses the newest.
+     "Make it safe so I don't accidentally press it": a quiet link under the 3D model light opens a sheet, Cancel has
+     the focus, and the hub is only asked after a 2-second press and hold. Copenhagen first; another home only once
+     Copenhagen has run the new engine for 2 days, its model reports it, and nothing broke there. */
+  function vcmp(a, b) {
+    a = String(a).split(".").map(Number); b = String(b).split(".").map(Number);
+    for (var i = 0; i < Math.max(a.length, b.length); i++) { var d = (a[i] || 0) - (b[i] || 0); if (d) return d; }
+    return 0;
+  }
+  var HOLD_MS = 2000;
+  var engPolls = {};
+  function engId(h) { return "eng-" + homeId(h); }
+  function engineLog(h) {
+    var b = cachedBody(h);
+    return (b ? (parseBody(b).installed || []) : []).filter(function (e) { return /^3D model engine\b/.test(e.t); });
+  }
+  function engineGate(h, want) {
+    if (isCanary(h)) return { ok: true };
+    var c = canaryHome(), cname = c ? c.check.name : "the test home";
+    var hit = canaryLog().filter(function (e) { return e.t === "3D model engine " + want; })[0];
+    if (!hit) return { ok: false, why: "Update " + cname + " to engine " + want + " first." };
+    if (dayDiff(hit.date) < SOAK_DAYS) return { ok: false, why: cname + " has run engine " + want + " since " + fmtDay(hit.date) + ". Ready here on " + fmtDay(addDays(hit.date, SOAK_DAYS)) + "." };
+    if (c && (c.kind === "offline" || c.kind === "late")) return { ok: false, why: cname + " isn't reporting right now, so this waits." };
+    var cb = c && cachedBody(c), cp = cb ? parseBody(cb) : null;
+    if (!cp || !cp.model || !cp.model.engine || vcmp(cp.model.engine, want) < 0) return { ok: false, why: cname + "'s model hasn't reported engine " + want + " yet, so this waits." };
+    if (cp.afterUpdate && !cp.afterUpdate.ok) return { ok: false, why: "On hold: something stopped working at " + cname + " after its last update." };
+    return { ok: true, why: cname + " has run it since " + fmtDay(hit.date) + "." };
+  }
+  function engineAction(h, p) {
+    var name = h.check.name, H = window.BushbyHubs, hf = state.hubFiles || {};
+    var want = hf.engine, md5 = hf.engine_md5, have = p && p.model && p.model.engine;
+    var behind = !!(want && md5 && have && vcmp(have, want) < 0);
+    var recent = engineLog(h).filter(function (e) { return dayDiff(e.date) <= 14; })[0];
+    if (!behind && !recent) return null;
+    var box = el("div", { class: "eng-act", id: engId(h) });
+    var line = function (text, cls) { box.appendChild(el("p", { class: "act-line" + (cls ? " " + cls : ""), text: text })); };
+    var link = function (text, fn) { box.appendChild(el("button", { class: "btn quiet eng-link", type: "button", text: text, onclick: fn })); };
+    var demo = demoHub(name), info = demo ? { at: Date.now(), info: demo } : hubInfo[name];
+    if (!demo && (!H || !H.address(name))) { if (behind) line("To update it from here, add " + name + "'s hub under Settings, One-tap updates.", "muted"); return box; }
+    if (!demo && !H.signedIn(name)) { link("Sign in to " + name + " to update its 3D model", function () { H.signIn(name).catch(function () { openSettings(name); }); }); return box; }
+    if (!info || (!demo && Date.now() - info.at > 20000)) { pollHub(h); if (!info) { line("Checking " + name + "'s hub…", "muted"); return box; } }
+    if (info.error) { line(info.error === "signed out" ? "Signed out of " + name + "." : "Can't reach " + name + "'s hub right now.", "warn"); return box; }
+    var hub = info.info;
+    if (!hub.engine) { line("This hub hasn't got the 3D model update package yet (bushby_updates.yaml " + (hf.updates || "") + ").", "muted"); return box; }
+    if (hub.engine_running) { line(hub.progress || "Working…", "live"); watchEngine(h); return box; }
+    if (hub.guests) { line("Guests are staying, so the 3D model can't be changed until they leave.", "warn"); return box; }
+    if (behind) {
+      var g = engineGate(h, want);
+      if (g.ok) link("Update the 3D model to engine " + want + "…", function () { openEngineSheet(h, "update", have, want, md5); });
+      else line(g.why, "muted");
+    }
+    if (recent && !behind) link("Go back to the previous engine…", function () { openEngineSheet(h, "back", have, want, md5); });
+    if (hub.progress && /3D model|engine/i.test(hub.progress)) line("Last: " + hub.progress, "muted");
+    return box;
+  }
+  function redrawEngine(h) {
+    var old = document.getElementById(engId(h));
+    if (!old) return;
+    var b = cachedBody(h), nu = b === null ? null : engineAction(h, parseBody(b));
+    if (nu) old.replaceWith(nu); else old.remove();
+  }
+  function watchEngine(h) {
+    var name = h.check.name;
+    if (engPolls[name]) return;
+    engPolls[name] = setInterval(function () {
+      if (document.visibilityState !== "visible") return;
+      if (DEMO) { var d = demoHub(name); if (d && d.engine_running && Date.now() > d.engDone) { d.engine_running = false; d.progress = "Finished " + clock(Date.now()) + ": " + d.engSaid + " Screens reload by themselves within a minute."; } redrawEngine(h); }
+      else pollHub(h);
+      var i = DEMO ? { info: demoHub(name) } : hubInfo[name];
+      if (i && i.info && !i.info.engine_running) { clearInterval(engPolls[name]); delete engPolls[name]; if (!DEMO) setTimeout(refresh, 20000); }
+    }, 4000);
+  }
+  function startEngine(h, step, want, md5) {
+    var name = h.check.name, said = step === "update" ? "Updating the 3D model engine to " + want : "Going back to the previous 3D model engine";
+    if (DEMO) {
+      var d = demoHub(name); d.engine_running = true; d.progress = said; d.engDone = Date.now() + 6000;
+      d.engSaid = step === "update" ? "Installed engine " + want + " on 1 model page." : "Back on the earlier engine on 1 model page.";
+      redrawEngine(h); watchEngine(h); return;
+    }
+    hubInfo[name] = { at: Date.now(), info: Object.assign({}, (hubInfo[name] || {}).info, { engine_running: true, progress: said }) };
+    redrawEngine(h);
+    window.BushbyHubs.engine(name, step, want, md5).then(function () { setTimeout(function () { pollHub(h); watchEngine(h); }, 1500); },
+      function (e) { hubInfo[name] = { at: Date.now(), error: e && e.message === "signed out" ? "signed out" : "unreachable" }; redrawEngine(h); });
+  }
+  function openEngineSheet(h, step, have, want, md5) {
+    var name = h.check.name, up = step === "update", hf = state.hubFiles || {};
+    var facts = up ? [
+      "Engine " + have + " → " + want + ".",
+      hf.engine_notes ? "What's new: " + hf.engine_notes : null,
+      "The hub checks the download before using it and keeps engine " + have + ", so you can go back.",
+      "Open screens reload by themselves within a minute."
+    ] : [
+      "Puts back the engine the hub had before " + have + ".",
+      "Open screens reload by themselves within a minute."
+    ];
+    var close = el("button", { class: "btn quiet", type: "button", text: "Cancel" });
+    var label = up ? "Press and hold to update" : "Press and hold to go back";
+    var fill = el("span", { class: "hold-fill", "aria-hidden": "true" });
+    var txt = el("span", { class: "hold-txt", text: label });
+    var hold = el("button", { class: "btn primary hold", type: "button", "aria-describedby": "eng-hold-hint" }, [fill, txt]);
+    var d = el("dialog", { class: "eng-sheet", "aria-labelledby": "eng-title" }, [el("div", { class: "sheet" }, [
+      el("div", { class: "sheet-head" }, [el("h2", { id: "eng-title", text: up ? "Update " + name + "'s 3D model?" : "Go back to " + name + "'s previous 3D model?" })]),
+      el("ul", { class: "eng-facts" }, facts.filter(Boolean).map(function (t) { return el("li", { text: t }); })),
+      el("p", { class: "hint", id: "eng-hold-hint", text: "To stop a slip of the finger, keep pressing the button for 2 seconds. Let go early and nothing happens." }),
+      el("div", { class: "sheet-actions eng-btns" }, [close, hold])
+    ])]);
+    var t0 = 0, raf = 0, fired = false;
+    function reset() { t0 = 0; cancelAnimationFrame(raf); fill.style.width = "0%"; if (!fired) txt.textContent = label; }
+    function tick() {
+      if (!t0) return;
+      var k = Math.min(1, (Date.now() - t0) / HOLD_MS);
+      fill.style.width = (k * 100).toFixed(1) + "%";
+      if (k >= 1) { fired = true; t0 = 0; d.close(); startEngine(h, step, want, md5); return; }
+      raf = requestAnimationFrame(tick);
+    }
+    function begin(e) { if (fired || t0) return; if (e && e.preventDefault) e.preventDefault(); t0 = Date.now(); txt.textContent = "Keep holding…"; raf = requestAnimationFrame(tick); }
+    hold.addEventListener("pointerdown", function (e) { try { hold.setPointerCapture(e.pointerId); } catch (x) {} begin(e); });
+    ["pointerup", "pointercancel", "lostpointercapture", "blur"].forEach(function (ev) { hold.addEventListener(ev, reset); });
+    hold.addEventListener("keydown", function (e) { if ((e.key === " " || e.key === "Enter") && !e.repeat) begin(e); else if (e.key === " " || e.key === "Enter") e.preventDefault(); });
+    hold.addEventListener("keyup", function (e) { if (e.key === " " || e.key === "Enter") reset(); });
+    hold.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+    close.addEventListener("click", function () { d.close(); });
+    d.addEventListener("close", function () { reset(); d.remove(); });
+    document.body.appendChild(d);
+    d.showModal();
+    close.focus();
   }
 
   function sumCats(list, home, lead) {
@@ -781,7 +910,7 @@
   }
   function healthItems(h, p) {
     var now = Date.now(), c = h.check, items = [];
-    function add(s, label, value, more) { items.push({ s: s, label: label, value: value, more: more || null }); }
+    function add(s, label, value, more, act) { items.push({ s: s, label: label, value: value, more: more || null, act: act || null }); }
     // 1. the hub itself
     var seen = c.last_ping ? sinceText(c.last_ping, now) : null;
     add(h.kind === "offline" ? "bad" : h.kind === "late" ? "warn" : h.kind === "idle" ? "off" : "ok", "Hub online",
@@ -821,13 +950,14 @@
     var behind = filesBehind(p);
     if (behind) add(behind.length ? "warn" : "ok", "Bushby files", behind.length ? "Out of date" : "Up to date (" + p.files.status + ")", behind.length ? behind : null);
     else if (!p.files) add("off", "Bushby files", "Not reported");
-    // 10b. 3D model engine (10 Dec 2026): which engine the home's 3D model runs, against the newest in hub-files.json
+    // 10b. 3D model engine (10 Dec 2026): which engine the home's 3D model runs, against the newest in hub-files.json.
+    // Updating it is a guarded action under this light (engineAction): never one tap.
     if (p.model) {
       var wantE = state.hubFiles && state.hubFiles.engine, haveE = p.model.engine;
-      var vcmp = function (a, b) { a = String(a).split(".").map(Number); b = String(b).split(".").map(Number); for (var i = 0; i < Math.max(a.length, b.length); i++) { var d = (a[i] || 0) - (b[i] || 0); if (d) return d; } return 0; };
-      if (!haveE) add("off", "3D model", /not reported/i.test(p.model.text) ? "Not reported yet (opens the model once to report)" : cap(p.model.text));
-      else if (wantE && vcmp(haveE, wantE) < 0) add("warn", "3D model", "Engine " + haveE + " (newest " + wantE + ")", ["A newer engine is out. One-tap engine updates from this page are coming next."]);
-      else add("ok", "3D model", "Engine " + haveE + (wantE ? " (up to date)" : ""));
+      var ea = h.check && !h.readOnly ? engineAction(h, p) : null;
+      if (!haveE) add("off", "3D model", /not reported/i.test(p.model.text) ? "Not reported yet (opens the model once to report)" : cap(p.model.text), null, ea);
+      else if (wantE && vcmp(haveE, wantE) < 0) add("warn", "3D model", "Engine " + haveE + " (newest " + wantE + ")", null, ea);
+      else add("ok", "3D model", "Engine " + haveE + (wantE ? " (up to date)" : ""), null, ea);
     }
     // 11. Home Assistant version (information)
     if (p.version) {
@@ -850,7 +980,8 @@
         el("span", { class: "sr-only", text: LED_WORD[it.s] + ": " }),
         el("span", { class: "led-label", text: it.label }),
         val,
-        it.more && it.more.length ? el("ul", { class: "led-more" }, it.more.map(function (t) { return el("li", { text: t }); })) : null
+        it.more && it.more.length ? el("ul", { class: "led-more" }, it.more.map(function (t) { return el("li", { text: t }); })) : null,
+        it.act || null
       ]);
     }));
     return el("div", { class: "health" }, [el("p", { class: "led-sum " + (counts.bad ? "bad" : counts.warn ? "warn" : "ok"), text: sum }), ul]);
@@ -1123,7 +1254,7 @@
     "bsh-demo3": "Home Assistant 2026.11.0\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK",
     "bsh-demo4": "Home Assistant 2026.12.0\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (0): none",
     "bsh-demo6": "Home Assistant 2026.11.3\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (3): ESPHome Device Builder 2026.11.2, Kitchen temperature sensor Firmware 0x00001007, Home Assistant Core 2026.12.0",
-    "Copenhagen": "Home Assistant 2026.11.3\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nStorage: OK (92% free, 0% worn)\nHub temperature: 51 °C\nDevices watched (15)\nLowest battery: Bathroom temp / humidity (92%)\nBackup times: hub " + new Date(Date.now() - 11 * 3600e3).toISOString() + ", Google Drive " + new Date(Date.now() - 3 * 3600e3).toISOString() + "\nIntegrations running (29 of 30)\nIntegrations failed (0): none\nIntegrations retrying (1): 2020/2021 UHD Android TV\nBushby files: status 2026-12-09f, updates 2026-12-09d\nUpdates waiting (7): Alexa Media Player v5.24.1, Bambu Lab v2.4.1, File editor 6.3.1, HA-MCP — Manage Home Assistant with AI v9.4.0, Home Assistant Core 2026.12.1, OpenThread Border Router 3.5.0, Tailscale 0.31.1\nInstalled recently (2): ESPHome Device Builder 2026.11.2 (2026-12-05), File editor 6.3.0 (2026-11-20)"
+    "Copenhagen": "Home Assistant 2026.11.3\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nStorage: OK (92% free, 0% worn)\nHub temperature: 51 °C\nDevices watched (15)\nLowest battery: Bathroom temp / humidity (92%)\nBackup times: hub " + new Date(Date.now() - 11 * 3600e3).toISOString() + ", Google Drive " + new Date(Date.now() - 3 * 3600e3).toISOString() + "\nIntegrations running (29 of 30)\nIntegrations failed (0): none\nIntegrations retrying (1): 2020/2021 UHD Android TV\nBushby files: status 2026-12-09f, updates 2026-12-09d\n3D model: engine 3.0.15 · live private\nUpdates waiting (7): Alexa Media Player v5.24.1, Bambu Lab v2.4.1, File editor 6.3.1, HA-MCP — Manage Home Assistant with AI v9.4.0, Home Assistant Core 2026.12.1, OpenThread Border Router 3.5.0, Tailscale 0.31.1\nInstalled recently (2): ESPHome Device Builder 2026.11.2 (2026-12-05), File editor 6.3.0 (2026-11-20)"
   };
   var DEMO_LOC = {
     "bsh-demo1": "loc 53.5,-2.2", "bsh-demo2": "loc 51.5,-2.6", "bsh-demo3": "loc 45.8,4.8",
