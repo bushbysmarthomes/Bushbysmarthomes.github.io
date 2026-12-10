@@ -1,5 +1,6 @@
 {
-  "about": "The newest version of the Bushby files every hub should run (app/pi/bushby_status.yaml and app/pi/bushby_updates.yaml). Change the matching number here whenever one of those files changes.",
-  "status": "2026-12-10a",
-  "updates": "2026-12-09d"
+  "about": "The newest version of the Bushby files every hub should run (app/pi/bushby_status.yaml and app/pi/bushby_updates.yaml). Change the matching number here whenever one of those files changes. \"engine\" is the newest 3D model engine (Engine 3.0); a home whose model reports an older one is flagged.",
+  "status": "2026-12-10b",
+  "updates": "2026-12-09d",
+  "engine": "3.0.15"
 }

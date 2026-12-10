@@ -24,6 +24,9 @@
 #   - hub temperature (10 Dec 2026, Matt: "I want to see HUB temperatures on the status page all the time"): the
 #     hub's processor temperature (System Monitor) in every ping. Over 75 °C counts as a problem, so the home turns
 #     amber and only Matt is told. Customers are never told unless they switch on the optional alert in the app.
+#   - 3D model (10 Dec 2026, Engine 3.0): the engine version the home's 3D model runs. The model writes it to
+#     input_text.bushby_model_version (made by this file) each time it opens with a new version, so the board can
+#     flag a home that hasn't got the newest engine yet. Information only, never a problem by itself.
 #   - Bushby files (9 Dec 2026): which version of this file and of bushby_updates.yaml the hub runs, so the
 #     board can flag a hub with an old copy. Change files_version below on every change, and app/status/hub-files.json.
 # All fine  -> "ok" ping.  Anything wrong -> "fail" ping with the list.  No ping at all for 45 min -> board shows the hub as down.
@@ -41,6 +44,11 @@
 #      on the status board; the next normal ping clears it. (Worthing, 8 Dec 2026: its fail address had no /fail,
 #      so every problem showed as OK for days.)
 # Watches ZHA (Zigbee), Matter (incl. Thread) and Zigbee2MQTT devices; edit 'radios' below if a home uses something else.
+
+input_text:
+  bushby_model_version:
+    name: "Bushby 3D model version"
+    max: 100
 
 rest_command:
   bushby_status_ok:
@@ -67,7 +75,7 @@ automation:
       - platform: homeassistant
         event: start
     variables:
-      files_version: "2026-12-10a"   # this file's version: change it on every change (and app/status/hub-files.json)
+      files_version: "2026-12-10b"   # this file's version: change it on every change (and app/status/hub-files.json)
       battery_limit: 20
       hub_temp_limit: 75   # °C: above this at a ping, the hub counts as running hot
       radios: ['zha', 'matter', 'mqtt']   # device integrations to watch (ZHA Zigbee, Matter/Thread, Zigbee2MQTT)
@@ -205,6 +213,7 @@ automation:
         Updates waiting ({{ updates | count }}): {{ updates[:25] | join(', ') if updates else 'none' }}
         {% if after_update.at is defined %}After update ({{ after_update.at }}): {{ 'OK' if not after_update.bad else 'not working (' ~ after_update.bad | count ~ '): ' ~ after_update.bad[:15] | join(', ') }}
         {% endif %}Bushby files: status {{ files_version }}, updates {{ states('sensor.bushby_updates_package_version') if has_value('sensor.bushby_updates_package_version') else 'missing' }}
+        3D model: {{ states('input_text.bushby_model_version') if has_value('input_text.bushby_model_version') and states('input_text.bushby_model_version') | trim != '' else 'not reported' }}
         Installed recently ({{ installed | count }}): {{ installed[:25] | join(', ') if installed else 'none' }}
     action:
       - if:

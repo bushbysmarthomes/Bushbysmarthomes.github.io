@@ -121,6 +121,7 @@
       if ((m = /^Integrations failed \((\d+)\):\s*(.*)$/i.exec(t))) { out.intFailed = listOf(m[2]); return; }
       if ((m = /^Integrations retrying \((\d+)\):\s*(.*)$/i.exec(t))) { out.intRetry = listOf(m[2]); return; }
       if ((m = /^Bushby files:\s*status\s+(\S+),\s*updates\s+(\S+)$/i.exec(t))) { out.files = { status: m[1], updates: m[2] }; return; }
+      if ((m = /^3D model:\s*(.*)$/i.exec(t))) { var ev = /engine\s+(\d+(?:\.\d+)+)/i.exec(m[1]); out.model = { text: m[1].trim(), engine: ev ? ev[1] : null }; return; }  /* 10 Dec 2026: Engine 3.0 version */
       if ((m = /^Installed recently \((\d+)\):\s*(.*)$/i.exec(t))) {
         out.installed = listOf(m[2]).map(function (x) {
           var d = /^(.*) \((\d{4}-\d{2}-\d{2})\)$/.exec(x);
@@ -820,6 +821,14 @@
     var behind = filesBehind(p);
     if (behind) add(behind.length ? "warn" : "ok", "Bushby files", behind.length ? "Out of date" : "Up to date (" + p.files.status + ")", behind.length ? behind : null);
     else if (!p.files) add("off", "Bushby files", "Not reported");
+    // 10b. 3D model engine (10 Dec 2026): which engine the home's 3D model runs, against the newest in hub-files.json
+    if (p.model) {
+      var wantE = state.hubFiles && state.hubFiles.engine, haveE = p.model.engine;
+      var vcmp = function (a, b) { a = String(a).split(".").map(Number); b = String(b).split(".").map(Number); for (var i = 0; i < Math.max(a.length, b.length); i++) { var d = (a[i] || 0) - (b[i] || 0); if (d) return d; } return 0; };
+      if (!haveE) add("off", "3D model", /not reported/i.test(p.model.text) ? "Not reported yet (opens the model once to report)" : cap(p.model.text));
+      else if (wantE && vcmp(haveE, wantE) < 0) add("warn", "3D model", "Engine " + haveE + " (newest " + wantE + ")", ["Update it from Studio: step 6, Build live model from Engine 3.0, then Install on hub."]);
+      else add("ok", "3D model", "Engine " + haveE + (wantE ? " (up to date)" : ""));
+    }
     // 11. Home Assistant version (information)
     if (p.version) {
       var core = p.updates ? p.updates.list.filter(function (t) { return /^home assistant core\b/i.test(t); })[0] : null;
