@@ -696,7 +696,8 @@
     var name = h.check.name, H = window.BushbyHubs, hf = state.hubFiles || {};
     var want = hf.engine, md5 = hf.engine_md5, have = p && p.model && p.model.engine;
     var behind = !!(want && md5 && have && vcmp(have, want) < 0);
-    var recent = engineLog(h).filter(function (e) { return dayDiff(e.date) <= 14; })[0];
+    // "Go back" only once the hub has an earlier engine to go back to (its second engine install onwards)
+    var elog = engineLog(h), recent = elog.length >= 2 && dayDiff(elog[0].date) <= 14;
     if (!behind && !recent) return null;
     var box = el("div", { class: "eng-act", id: engId(h) });
     var line = function (text, cls) { box.appendChild(el("p", { class: "act-line" + (cls ? " " + cls : ""), text: text })); };
