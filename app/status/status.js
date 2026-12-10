@@ -682,6 +682,9 @@
   }
   function engineGate(h, want) {
     if (isCanary(h)) return { ok: true };
+    // 10 Dec 2026 (Matt): each customer needs an offline test version first. Studio builds this home's model with the
+    // new engine on the laptop; "Looks OK" there tags this home's check engine-ok-<version>. Locked until then.
+    if (tagsOf(h).indexOf("engine-ok-" + want) < 0) return { ok: false, why: "Locked until engine " + want + " is tested for " + h.check.name + " on the laptop: Studio, Engine tests, then Looks OK." };
     var c = canaryHome(), cname = c ? c.check.name : "the test home";
     var hit = canaryLog().filter(function (e) { return e.t === "3D model engine " + want; })[0];
     if (!hit) return { ok: false, why: "Update " + cname + " to engine " + want + " first." };
@@ -854,7 +857,7 @@
 
   function metaBits(h, withLink) {
     var bits = [];
-    var tags = tagsOf(h);
+    var tags = tagsOf(h).filter(function (t) { return !/^engine-ok-/.test(t); }); // engine sign-off tags stay out of sight
     if (state.keys.length > 1 || DEMO) { if (!sameWord(tags, h.project)) tags.unshift(h.project); }
     if (tags.length) bits.push(el("span", { class: "tags" }, tags.map(function (t) { return el("span", { class: "tag", text: t }); })));
     if (withLink && h.check.uuid && !DEMO) bits.push(el("a", {
