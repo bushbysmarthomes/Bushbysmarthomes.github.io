@@ -826,7 +826,7 @@
       var wantE = state.hubFiles && state.hubFiles.engine, haveE = p.model.engine;
       var vcmp = function (a, b) { a = String(a).split(".").map(Number); b = String(b).split(".").map(Number); for (var i = 0; i < Math.max(a.length, b.length); i++) { var d = (a[i] || 0) - (b[i] || 0); if (d) return d; } return 0; };
       if (!haveE) add("off", "3D model", /not reported/i.test(p.model.text) ? "Not reported yet (opens the model once to report)" : cap(p.model.text));
-      else if (wantE && vcmp(haveE, wantE) < 0) add("warn", "3D model", "Engine " + haveE + " (newest " + wantE + ")", ["Update it from Studio: step 6, Build live model from Engine 3.0, then Install on hub."]);
+      else if (wantE && vcmp(haveE, wantE) < 0) add("warn", "3D model", "Engine " + haveE + " (newest " + wantE + ")", ["A newer engine is out. One-tap engine updates from this page are coming next."]);
       else add("ok", "3D model", "Engine " + haveE + (wantE ? " (up to date)" : ""));
     }
     // 11. Home Assistant version (information)
