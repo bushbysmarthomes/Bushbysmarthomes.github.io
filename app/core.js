@@ -371,6 +371,65 @@
     store.set("alts", keep.length ? JSON.stringify(keep) : null);
   }
 
+  // ---------- first sign-in: choose your own password (11 Dec 2026) ----------
+  // At the bench Bushby sets a one-off starting password for the owner login and turns on
+  // input_boolean.bushby_starting_password. On the owner's first sign-in the app asks for a new password before
+  // anything else, changes it with Home Assistant's own change_password command (signed in as that person), then
+  // turns the flag off. Bushby never sees the new password. Homes without the flag are not affected.
+  const START_FLAG = "input_boolean.bushby_starting_password";
+  async function needsNewPassword(conn) {
+    try {
+      const states = await conn.sendMessagePromise({ type: "get_states" });
+      const f = (states || []).find((s) => s.entity_id === START_FLAG);
+      if (!f || f.state !== "on") return false;
+      const u = await HAWS.getUser(conn);
+      return !!(u && u.is_owner);
+    } catch (e) { return false; }
+  }
+  function askNewPassword(conn, problem) {
+    return new Promise((resolve) => {
+      const el = screen(`
+        <p><b>Choose your own password</b></p>
+        <p>You signed in with the starting password from Bushby Smart Homes. Please choose a new one that only you know.</p>
+        <label>Starting password
+          <input id="bh-old" type="password" autocomplete="current-password">
+        </label>
+        <label>New password
+          <input id="bh-new" type="password" autocomplete="new-password">
+        </label>
+        <label>New password again
+          <input id="bh-new2" type="password" autocomplete="new-password">
+        </label>
+        <small>At least 10 characters. A few random words together works well.</small>
+        ${problem ? `<div class="err">${esc(problem)}</div>` : ""}
+        <button id="bh-save" type="button">Save my new password</button>
+        <small>Bushby Smart Homes never sees your new password.</small>`);
+      const v = (id) => el.querySelector(id).value;
+      const save = async () => {
+        const oldp = v("#bh-old"), p1 = v("#bh-new"), p2 = v("#bh-new2");
+        let err = "";
+        if (!oldp) err = "Type the starting password you were sent.";
+        else if (p1.length < 10) err = "Your new password needs at least 10 characters.";
+        else if (p1 !== p2) err = "The two new passwords don't match.";
+        else if (p1 === oldp) err = "Choose a password that's different from the starting one.";
+        if (err) return resolve(await askNewPassword(conn, err));
+        loading("Saving your new password…");
+        try {
+          await conn.sendMessagePromise({ type: "config/auth_provider/homeassistant/change_password", current_password: oldp, new_password: p1 });
+        } catch (e) {
+          const bad = e && (e.code === "invalid_current_password" || e.code === "invalid_password" || /password/i.test(e.message || ""));
+          return resolve(await askNewPassword(conn, bad ? "The starting password isn't right. Check it and try again." : "Couldn't save it just now. Please try again."));
+        }
+        try { await conn.sendMessagePromise({ type: "call_service", domain: "input_boolean", service: "turn_off", target: { entity_id: START_FLAG } }); } catch (e) {}
+        loading("Password saved. Loading your 3D home…");
+        resolve(true);
+      };
+      el.querySelector("#bh-save").onclick = save;
+      el.querySelector("#bh-new2").onkeydown = (e) => { if (e.key === "Enter") save(); };
+      el.querySelector("#bh-old").focus();
+    });
+  }
+
   // ---------- start ----------
   async function start() {
     const query = new URLSearchParams(location.search);
@@ -421,6 +480,9 @@
     if (store.get("url") !== base) store.set("url", base);
     learnAddresses(conn, base, known);
     conn.addEventListener("reconnect-error", (c, err) => { if (err === HAWS.ERR_INVALID_AUTH) { saveTokens(null); location.reload(); } });
+
+    // First sign-in: the owner must replace the starting password Bushby set at the bench (11 Dec 2026).
+    if (await needsNewPassword(conn)) { const done = await askNewPassword(conn); if (!done) return; }
 
     // Find the 3D model. Its folder has a hard-to-guess name that only the signed-in home knows (from its 3D Home sidebar page).
     loading("Loading your 3D home…");
