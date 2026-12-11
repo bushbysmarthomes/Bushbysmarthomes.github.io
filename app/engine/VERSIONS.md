@@ -24,4 +24,5 @@ Every change gets a new number, chosen by these rules and nothing else. The corn
 - 3.2.0 (11 Dec 2026): MINOR, changes you can see: pins never sit on top of each other (one waits until there is room) and the white fade behind the top bar is back, lighter and shorter.
 - 3.3.0 (11 Dec 2026): MINOR, new feature: Menu > Signal in customer previews (heat map of the hub signal from the home's own walls and device spots, same rule as Studio's Signal plan). Not shown on live homes.
 - 3.4.0 (11 Dec 2026): MINOR, changes you can see: tall furniture comes down the same way as the walls, with a clean vertical cut at the line (3.1.1's bend made cupboards look like they were melting).
-- Homes: Copenhagen b (b22 live), Katharine k (k4 released).
+- 3.5.0 (11 Dec 2026): MINOR, new options and changes you can see: home setting heating:false; Climate uses Matter and other radio thermometers and matches areas by word; music pins show the track; TV "ambilight" glow.
+- Homes: Copenhagen b (b23 live), Katharine k (k4 released).

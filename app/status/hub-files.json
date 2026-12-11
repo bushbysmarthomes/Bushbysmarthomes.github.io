@@ -2,7 +2,7 @@
   "about": "The newest version of the Bushby files every hub should run (app/pi/bushby_status.yaml and app/pi/bushby_updates.yaml). Change the matching number here whenever one of those files changes. \"engine\" is the newest 3D model engine (Engine 3.0); a home whose model reports an older one is flagged. \"engine_md5\" is the check number of app/engine/engine-<engine>.txt, which the hub checks before using it; \"engine_notes\" is shown in the update sheet.",
   "status": "2026-12-10b",
   "updates": "2026-12-10b",
-  "engine": "3.4.0",
-  "engine_md5": "8fbe36b0f99a26ea6ce19cd4292c8cd8",
-  "engine_notes": "3.4.0: tall furniture comes down like the walls: a clean vertical cut at the line, the part past it lowered, the cut face in wall-end grey; nothing slopes or melts. Includes 3.3.0 (Signal view)."
+  "engine": "3.5.0",
+  "engine_md5": "340ff3ce9f1fefe14781e4cb95c8e6e8",
+  "engine_notes": "3.5.0: home setting heating:false (no Heating button or page); room thermometers on Matter and other radios count on Climate; an area like \"Lounge\" finds \"Kitchen & lounge\"; music pins show what is playing; TVs linked with \"ambilight\" glow in shifting colours while on."
 }
