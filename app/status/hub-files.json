@@ -2,7 +2,7 @@
   "about": "The newest version of the Bushby files every hub should run (app/pi/bushby_status.yaml and app/pi/bushby_updates.yaml). Change the matching number here whenever one of those files changes. \"engine\" is the newest 3D model engine (Engine 3.0); a home whose model reports an older one is flagged. \"engine_md5\" is the check number of app/engine/engine-<engine>.txt, which the hub checks before using it; \"engine_notes\" is shown in the update sheet.",
   "status": "2026-12-10b",
   "updates": "2026-12-10b",
-  "engine": "3.1.1",
-  "engine_md5": "a5a4d7b02e7e7bbab7137b3d4ea73c58",
-  "engine_notes": "Fix to 3.1.0: tall furniture now bends down smoothly as one closed shape as you turn the model, so you never see inside a cupboard (no 10 cm steps any more; models go back to the plain processing). Wall-hung pieces hide whole once well past the cut."
+  "engine": "3.2.0",
+  "engine_md5": "75893496d2c8ea216c7a65e828f5d2aa",
+  "engine_notes": "3.2.0: pins no longer overlap or push each other about (a pin waits until there is room; values count as part of the pin); the white fade behind the top bar is back, lighter and shorter, with the logo navy day and night."
 }
