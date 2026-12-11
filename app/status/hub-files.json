@@ -1,8 +1,8 @@
 {
-  "about": "The newest version of the Bushby files every hub should run (app/pi/bushby_status.yaml and app/pi/bushby_updates.yaml). Change the matching number here whenever one of those files changes. \"engine\" is the newest 3D model engine (Engine 3.0); a home whose model reports an older one is flagged. \"engine_md5\" is the check number of app/engine/engine-<engine>.txt, which the hub checks before using it; \"engine_notes\" is shown in the update sheet.",
-  "status": "2026-12-10b",
-  "updates": "2026-12-10b",
-  "engine": "3.6.0",
-  "engine_md5": "89a9cb28b76d77f08db72d3b5e6bcf2a",
-  "engine_notes": "3.6.0: \"Loading your home\" card with download progress until the house is ready (pins hidden meanwhile); Try again if it fails."
+ "about": "The newest version of the Bushby files every hub should run (app/pi/bushby_status.yaml and app/pi/bushby_updates.yaml). Change the matching number here whenever one of those files changes. \"engine\" is the newest 3D model engine (Engine 3.0); a home whose model reports an older one is flagged. \"engine_md5\" is the check number of app/engine/engine-<engine>.txt, which the hub checks before using it; \"engine_notes\" is shown in the update sheet.",
+ "status": "2026-12-10b",
+ "updates": "2026-12-10b",
+ "engine": "3.7.0",
+ "engine_md5": "a7d008c59daee5ff3f6253cce45edcb1",
+ "engine_notes": "3.7.0: homes with a first floor get Ground / First / Both buttons; a home with no price source (price src \"none\", e.g. Ireland) has no Electricity price page."
 }
