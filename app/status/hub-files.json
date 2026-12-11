@@ -2,7 +2,7 @@
   "about": "The newest version of the Bushby files every hub should run (app/pi/bushby_status.yaml and app/pi/bushby_updates.yaml). Change the matching number here whenever one of those files changes. \"engine\" is the newest 3D model engine (Engine 3.0); a home whose model reports an older one is flagged. \"engine_md5\" is the check number of app/engine/engine-<engine>.txt, which the hub checks before using it; \"engine_notes\" is shown in the update sheet.",
   "status": "2026-12-10b",
   "updates": "2026-12-10b",
-  "engine": "3.5.1",
-  "engine_md5": "b1f87163bbab387a082de053bd1540aa",
-  "engine_notes": "3.5.1: Ambilight is a colour wash on the wall behind the TV (as the old Copenhagen model), hidden while that wall is lowered; a parts-only change no longer makes phones download the whole house again (model fv); quicker start on phones."
+  "engine": "3.6.0",
+  "engine_md5": "89a9cb28b76d77f08db72d3b5e6bcf2a",
+  "engine_notes": "3.6.0: \"Loading your home\" card with download progress until the house is ready (pins hidden meanwhile); Try again if it fails."
 }

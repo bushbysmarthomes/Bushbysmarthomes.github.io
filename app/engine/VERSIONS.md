@@ -26,4 +26,5 @@ Every change gets a new number, chosen by these rules and nothing else. The corn
 - 3.4.0 (11 Dec 2026): MINOR, changes you can see: tall furniture comes down the same way as the walls, with a clean vertical cut at the line (3.1.1's bend made cupboards look like they were melting).
 - 3.5.0 (11 Dec 2026): MINOR, new options and changes you can see: home setting heating:false; Climate uses Matter and other radio thermometers and matches areas by word; music pins show the track; TV "ambilight" glow.
 - 3.5.1 (11 Dec 2026): PATCH: Ambilight painted on the wall behind the TV again; model files keep their own version (fv) so a parts change does not re-download the house; quicker start.
-- Homes: Copenhagen b (b24 live), Katharine k (k4 released).
+- 3.6.0 (11 Dec 2026): MINOR, change you can see: a "Loading your home" card with progress while the house downloads.
+- Homes: Copenhagen b (b25 live), Katharine k (k4 released).
