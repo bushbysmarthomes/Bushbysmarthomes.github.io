@@ -49,7 +49,12 @@
   .bh-card pre{text-align:left;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:12.5px;overflow:auto;margin:0}
   .bh-spin{width:34px;height:34px;border:3px solid var(--line);border-top-color:var(--teal);border-radius:50%;margin:0 auto;animation:bhs 1s linear infinite}
   @keyframes bhs{to{transform:rotate(360deg)}}
-  .bh-gear{margin-right:6px}`;
+  .bh-gear{margin-right:6px}
+  .bh-pw{position:relative;display:block}
+  .bh-pw input{width:100%;box-sizing:border-box;padding-right:52px}
+  .bh-card button.bh-eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:44px;height:44px;padding:0;display:grid;place-items:center;background:transparent;color:var(--muted);border-radius:10px}
+  .bh-card button.bh-eye[aria-pressed="true"]{color:var(--teal)}
+  .bh-card button:disabled{opacity:.6;cursor:default}`;
   const st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
   const ICON = new URL("icons/icon-192-v2.png", document.currentScript ? document.currentScript.src : location.href).href;
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -386,45 +391,57 @@
       return !!(u && u.is_owner);
     } catch (e) { return false; }
   }
-  function askNewPassword(conn, problem) {
+  const EYE = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 5c5 0 9 4.5 10 7-1 2.5-5 7-10 7S3 14.5 2 12c1-2.5 5-7 10-7zm0 2.5A4.5 4.5 0 1 0 12 16.5 4.5 4.5 0 0 0 12 7.5zm0 2a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z"/></svg>';
+  const EYE_OFF = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M3.3 2.3 2 3.6l3.3 3.3C3.7 8.3 2.6 10.1 2 12c1 2.5 5 7 10 7 1.9 0 3.6-.6 5.1-1.5l3.3 3.3 1.3-1.3L3.3 2.3zM12 16.5A4.5 4.5 0 0 1 7.6 11l1.6 1.6a2.5 2.5 0 0 0 2.2 2.2l1.6 1.6c-.3.1-.7.1-1 .1zM12 5c5 0 9 4.5 10 7-.5 1.2-1.6 2.9-3.2 4.3l-2.4-2.4c.1-.3.1-.6.1-.9A4.5 4.5 0 0 0 12 7.5c-.3 0-.6 0-.9.1L9 5.5C10 5.2 11 5 12 5z"/></svg>';
+  const pwBox = (id, label, ac) => `<label>${label}
+          <span class="bh-pw"><input id="${id}" type="password" autocomplete="${ac}" autocapitalize="none" autocorrect="off" spellcheck="false"><button type="button" class="bh-eye" data-for="${id}" aria-label="Show password" aria-pressed="false">${EYE}</button></span>
+        </label>`;
+  function askNewPassword(conn) {
     return new Promise((resolve) => {
       const el = screen(`
         <p><b>Choose your own password</b></p>
-        <p>You signed in with the starting password from Bushby Smart Homes. Please choose a new one that only you know.</p>
-        <label>Starting password
-          <input id="bh-old" type="password" autocomplete="current-password">
-        </label>
-        <label>New password
-          <input id="bh-new" type="password" autocomplete="new-password">
-        </label>
-        <label>New password again
-          <input id="bh-new2" type="password" autocomplete="new-password">
-        </label>
-        <small>At least 10 characters. A few random words together works well.</small>
-        ${problem ? `<div class="err">${esc(problem)}</div>` : ""}
+        <p>You signed in with the password Bushby Smart Homes sent you. Please choose a new one that only you know.</p>
+        ${pwBox("bh-old", "Password you were sent", "current-password")}
+        ${pwBox("bh-new", "New password", "new-password")}
+        ${pwBox("bh-new2", "New password again", "new-password")}
+        <small>At least 10 characters. A few random words together works well. Tap the eye to see what you've typed.</small>
+        <div class="err" id="bh-pwerr" role="alert"></div>
         <button id="bh-save" type="button">Save my new password</button>
-        <small>Bushby Smart Homes never sees your new password.</small>`);
+        <button id="bh-later" class="ghost" type="button">Not now</button>
+        <small>Bushby Smart Homes never sees your new password. Lost the one you were sent? Email <a href="mailto:hello@bushbysmarthomes.co.uk" style="color:var(--teal)">hello@bushbysmarthomes.co.uk</a>.</small>`);
       const v = (id) => el.querySelector(id).value;
+      const showErr = (m) => { el.querySelector("#bh-pwerr").textContent = m; };
+      el.querySelectorAll(".bh-eye").forEach((b) => {
+        b.onclick = () => {
+          const i = el.querySelector("#" + b.dataset.for), show = i.type === "password";
+          i.type = show ? "text" : "password"; b.innerHTML = show ? EYE_OFF : EYE;
+          b.setAttribute("aria-pressed", show ? "true" : "false"); b.setAttribute("aria-label", show ? "Hide password" : "Show password");
+          i.focus();
+        };
+      });
       const save = async () => {
         const oldp = v("#bh-old"), p1 = v("#bh-new"), p2 = v("#bh-new2");
         let err = "";
-        if (!oldp) err = "Type the starting password you were sent.";
+        if (!oldp) err = "Type the password you were sent.";
         else if (p1.length < 10) err = "Your new password needs at least 10 characters.";
         else if (p1 !== p2) err = "The two new passwords don't match.";
-        else if (p1 === oldp) err = "Choose a password that's different from the starting one.";
-        if (err) return resolve(await askNewPassword(conn, err));
-        loading("Saving your new password…");
+        else if (p1 === oldp) err = "Choose a password that's different from the one you were sent.";
+        if (err) return showErr(err);
+        const btn = el.querySelector("#bh-save"); btn.disabled = true; btn.textContent = "Saving…"; showErr("");
         try {
           await conn.sendMessagePromise({ type: "config/auth_provider/homeassistant/change_password", current_password: oldp, new_password: p1 });
         } catch (e) {
+          btn.disabled = false; btn.textContent = "Save my new password";
           const bad = e && (e.code === "invalid_current_password" || e.code === "invalid_password" || /password/i.test(e.message || ""));
-          return resolve(await askNewPassword(conn, bad ? "The starting password isn't right. Check it and try again." : "Couldn't save it just now. Please try again."));
+          return showErr(bad ? "The password you were sent isn't right. Check it and try again." : "Couldn't save it just now. Please try again.");
         }
         try { await conn.sendMessagePromise({ type: "call_service", domain: "input_boolean", service: "turn_off", target: { entity_id: START_FLAG } }); } catch (e) {}
         loading("Password saved. Loading your 3D home…");
         resolve(true);
       };
       el.querySelector("#bh-save").onclick = save;
+      // "Not now" never locks anyone out of their home: the model loads, and the screen comes back next time the app opens.
+      el.querySelector("#bh-later").onclick = () => { loading("Loading your 3D home…"); resolve(true); };
       el.querySelector("#bh-new2").onkeydown = (e) => { if (e.key === "Enter") save(); };
       el.querySelector("#bh-old").focus();
     });
