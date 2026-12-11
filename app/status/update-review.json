@@ -1,27 +1,41 @@
 {
   "_about": "Bushby update review. The status board matches each waiting update by its exact text (name and version, as the hub reports it) and shows the category and note. 'home' limits an entry to one check name. Categories: safe = safe to install, check = check first (do it when you can watch it, with a backup), wait = don't install yet. Anything not listed shows as 'Not reviewed yet'. Updated by Claude (weekly update check, or on request).",
-  "reviewed": "2026-12-09",
+  "reviewed": "2026-12-11",
   "items": [
     {
-      "match": "Home Assistant Core 2026.12.1",
-      "category": "check",
-      "note": "The .1 fix release we waited for. Full backup first: multi-output Zigbee devices and Matter multi-socket plugs get renamed, so check the 3D model and status board after. Then HA-MCP 9.4.0."
+      "match": "Home Assistant Core 2026.12.2",
+      "home": "Copenhagen",
+      "category": "safe",
+      "note": "Critical security fix on top of 2026.12.1, which is already running here. No breaking changes. Full backup first, install after the Apps."
     },
     {
-      "match": "HA-MCP — Manage Home Assistant with AI v9.4.0",
+      "match": "Home Assistant Core 2026.12.2",
+      "home": "Worthing",
+      "category": "check",
+      "note": "Critical security fix, but Worthing jumps from 2026.11. Full backup first; Zigbee and Matter devices may be renamed, so check the 3D model and status board. No guests until 24 Dec."
+    },
+    {
+      "match": "HA-MCP — Manage Home Assistant with AI v9.5.0",
+      "home": "Copenhagen",
+      "category": "check",
+      "note": "Released 10 Dec; release notes not readable yet. Needs Core 2026.12.1, which is met. Install after Core, then check Claude can still reach the hub."
+    },
+    {
+      "match": "HA-MCP — Manage Home Assistant with AI v9.5.0",
+      "home": "Worthing",
       "category": "wait",
-      "note": "Needs Home Assistant 2026.12. Install only after Core 2026.12 is in and working. This is Claude's connection to the hub."
+      "note": "Needs Home Assistant 2026.12.1 or newer. Install only after Core 2026.12.2 is in and working. This is Claude's connection to the hub."
+    },
+    {
+      "match": "ESPHome Device Builder 2026.11.3",
+      "category": "safe",
+      "note": "Security fix release of the builder app. It changes nothing on devices until one is rebuilt."
     },
     {
       "match": "Tailscale 0.31.1",
       "home": "Worthing",
       "category": "check",
       "note": "Small update (one option renamed, moved over automatically). But Tailscale is Worthing's remote access: do it when someone is on site, in case it doesn't come back."
-    },
-    {
-      "match": "ESPHome Device Builder 2026.11.2",
-      "category": "safe",
-      "note": "Patch release of the builder app. It changes nothing on devices until one is rebuilt."
     },
     {
       "match": "Kitchen temperature sensor Firmware 0x00001007",
