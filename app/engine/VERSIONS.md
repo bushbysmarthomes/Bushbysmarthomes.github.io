@@ -22,4 +22,5 @@ Every change gets a new number, chosen by these rules and nothing else. The corn
 - 3.1.0 (11 Dec 2026): first version under these rules (furniture lowering in 10 cm steps, version label).
 - 3.1.1 (11 Dec 2026): PATCH, fix to 3.1.0: furniture bends down smoothly as one closed shape; you no longer see inside cupboards.
 - 3.2.0 (11 Dec 2026): MINOR, changes you can see: pins never sit on top of each other (one waits until there is room) and the white fade behind the top bar is back, lighter and shorter.
+- 3.3.0 (11 Dec 2026): MINOR, new feature: Menu > Signal in customer previews (heat map of the hub signal from the home's own walls and device spots, same rule as Studio's Signal plan). Not shown on live homes.
 - Homes: Copenhagen b (b22 live), Katharine k (k4 released).
