@@ -139,7 +139,16 @@ html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:
  .btn,.seg button{height:40px;font-size:13px}.seg button{height:38px}
  .legend{z-index:7;background:#fff;top:calc(var(--barH,76px) + 2px)}
 }
-</style><style>#nl-badge-frame{display:none!important}</style></head><body>
+</style><style>#nl-badge-frame{display:none!important}
+/* 8 Dec 2026: room labels and pins as on the live Worthing model */
+.lbl.hid{visibility:hidden!important}
+.lbl{color:#0B1F33!important;text-shadow:none!important;background:rgba(255,255,255,.86);padding:2px 8px;border-radius:99px;font-size:12px;font-weight:800;letter-spacing:.02em;text-transform:none}
+.lbl.sel{background:#08807C;color:#fff!important}
+.dev{border-style:solid}
+/* doors and leak sensors: navy pin, white ring and icon, as in the live model's key */
+.dev.cat-water,.dev.cat-secure{background:#0B1F33;border-color:rgba(255,255,255,.9);color:#fff}
+.dev.cat-water svg,.dev.cat-secure svg{stroke:#fff}
+</style></head><body>
 <div id="stage" aria-label="3D model of a home"></div>
 <header class="bar">
   <style>.bar .hlogo{height:38px;width:auto;display:block}.bar h1 .hsub{display:block;font:600 11px var(--body);letter-spacing:.12em;color:var(--muted);margin-top:5px}@media (max-width:900px){.bar .hlogo{height:30px}.bar h1 .hsub{display:none}}@media (max-width:560px){.bar h1{display:block;flex:0 0 100%}.bar .hlogo{height:24px}}</style><h1><img class="hlogo" alt="Bushby Smart Homes" src="data:image/png;base64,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"></h1>
@@ -4055,7 +4064,7 @@ const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,unif
  fragmentShader:`uniform vec3 top,hor,sunDir,sunCol;varying vec3 vW;void main(){vec3 d=normalize(vW);float h=clamp(d.y,0.,1.);vec3 c=mix(hor,top,pow(h,0.55));float s=max(dot(d,normalize(sunDir)),0.);c+=sunCol*(pow(s,180.)*1.2+pow(s,6.)*0.2);gl_FragColor=vec4(c,1.);}`});
 const sky=new THREE.Mesh(new THREE.SphereGeometry(180,40,24),skyMat);scene.add(sky);
 scene.fog=new THREE.Fog(0xcfe3f3,70,230);
-function sunNow(d){const rad=Math.PI/180,lat=50.83*rad,lon=-0.38;const n=d/86400000+2440587.5-2451545;const L=(280.46+0.9856474*n)%360,g=((357.528+0.9856003*n)%360)*rad;
+function sunNow(d){const rad=Math.PI/180,lat=51*rad,lon=-0.4;const n=d/86400000+2440587.5-2451545;const L=(280.46+0.9856474*n)%360,g=((357.528+0.9856003*n)%360)*rad;
  const lam=(L+1.915*Math.sin(g)+0.02*Math.sin(2*g))*rad,eps=23.439*rad;const ra=Math.atan2(Math.cos(eps)*Math.sin(lam),Math.cos(lam)),dec=Math.asin(Math.sin(eps)*Math.sin(lam));
  const gmst=((18.697374558+24.06570982441908*n)%24+24)%24;const H=(gmst*15+lon)*rad-ra;
  const alt=Math.asin(Math.sin(lat)*Math.sin(dec)+Math.cos(lat)*Math.cos(dec)*Math.cos(H));const az=Math.atan2(Math.sin(H),Math.cos(H)*Math.sin(lat)-Math.tan(dec)*Math.cos(lat))+Math.PI;
@@ -4261,7 +4270,7 @@ box(0,545,300,682,304,0.88,quartz);                                             
 box(0,592,200,658,258,0.012,dark,0.921);                                         // hob
 [[605,214],[635,214],[605,242],[635,242]].forEach(([x,y])=>box(0,x,y,x+10,y+10,0.004,new THREE.MeshStandardMaterial({color:0x2c3136}),0.934));
 box(0,585,192,665,267,0.35,white,2.05);                                          // ceiling extractor box over the hob
-box(0,690,92,722,110,0.14,new THREE.MeshStandardMaterial({color:0x2a2d33,roughness:.7}),0.92); // Echo Show on its wooden stand by the window
+box(0,690,92,722,110,0.14,new THREE.MeshStandardMaterial({color:0x2a2d33,roughness:.7}),0.92); // smart display on its wooden stand by the window
 box(0,686,90,726,114,0.02,oak,0.9);
 const stoolM=new THREE.MeshStandardMaterial({color:0xc39a6b,roughness:.8});
 [135,195,255].forEach(y=>{box(0,510,y,540,y+30,0.04,stoolM,0.72);box(0,523,y+13,527,y+17,0.72,dark);}); // three stools on the dining side
@@ -4443,6 +4452,7 @@ const tileMat=new THREE.MeshStandardMaterial({color:0xffffff,map:TILES,roughness
  const gz=zb-0.06;[[xa+0.04,xa+0.34],[xb-0.34,xb-0.04]].forEach(([p,q])=>prism([[za,0],[gz,0],[za,rise*(gz-za)/(zb-za)]],p,q,brickExt)); // brick gable ends, both sides
  const fa=new THREE.Mesh(new THREE.BoxGeometry(xb-xa+0.04,0.16,0.03),frameMat);fa.position.set((xa+xb)/2,y0+0.07,zb+0.016);add(1,fa);}
 [[50,51.5,335,60],[50,51.5,58,458]].forEach(([a,b,c,d])=>F1(a,b,c,d,0.25,roofMat));
+
 {const cop=new THREE.MeshStandardMaterial({color:0xcbbda0,roughness:1}),h=0.3+SLAB,yBase=-SLAB;[[898,570,910,960],[675,948,898,960]].forEach(([x0,y0,x1,y1])=>{const [ax,az]=M([x0,y0]),[bx,bz]=M([x1,y1]),w=Math.abs(bx-ax),d=Math.abs(bz-az),g=new THREE.BoxGeometry(w,h,d);
   uvWorld(g,0,d,h,0,WALL_H);uvWorld(g,4,d,h,0,WALL_H);uvWorld(g,16,w,h,0,WALL_H);uvWorld(g,20,w,h,0,WALL_H);uvWorld(g,8,w,d,0,0);
   const m=new THREE.Mesh(g,brickExt);m.position.set((ax+bx)/2,yBase+h/2,(az+bz)/2);m.castShadow=m.receiveShadow=true;add(1,m);});
@@ -4577,7 +4587,7 @@ const nb=new THREE.MeshStandardMaterial({color:0xffffff,map:brickTex([18,30,40],
 // annex: flat roof like every single-storey part (it shows with the top floor, so the ground-floor view still looks in)
 {const [ax,az]=M([615.5,-627.5]),[bx,bz]=M([906.5,-82.5]);const sh=new THREE.Shape();sh.moveTo(ax,az);sh.lineTo(bx,az);sh.lineTo(bx,bz);sh.lineTo(ax,bz);sh.lineTo(ax,az);
  const g=new THREE.ExtrudeGeometry(sh,{depth:0.2,bevelEnabled:false});g.rotateX(Math.PI/2);const m=new THREE.Mesh(g,roofMat);m.position.y=-(LVL[1]-WALL_H)+0.2;m.castShadow=m.receiveShadow=true;add(1,m);}
-const homeLight=new THREE.PointLight(0xffe6c4,0,24,1);homeLight.position.set(0,6,1);scene.add(homeLight);
+const homeLight=new THREE.PointLight(0xffe6c4,0,24,1);homeLight.position.set(0,6,1);scene.add(homeLight);window.__homeLight=homeLight;
 applySky();setInterval(applySky,60000);
 
 // ---------- labels, rooms bar, floors ----------
@@ -4586,8 +4596,9 @@ const labels=$("labels");
 // Built for a holiday let: catch the expensive problems (water, open doors, cold/damp, parties) and remote check-in, and nothing
 // that stops working for guests if the hub is down (relays keep the wall switches working; the lock keeps its own codes).
 // No indoor cameras or microphones. Letters match the intake questionnaire (A-N). Positions in drawing cm; f = floor.
-const CATS={lights:{c:"#F2C14E",n:"Lights"},secure:{c:"#c77dff",n:"Doors"},water:{c:"#4da3ff",n:"Leaks"},climate:{c:"#ff8a4d",n:"Temperature & damp"},
- hub:{c:"#3ec47a",n:"Hub & internet"},outdoor:{c:"#7ee0c3",n:"Outside & hot tub"}};
+// 8 Dec 2026: pin colours match the live Worthing model (navy for doors and water, dark teal for the rest)
+const CATS={lights:{c:"#08807C",n:"Lights"},secure:{c:"#0B1F33",n:"Door sensor"},water:{c:"#0B1F33",n:"Leak sensor"},climate:{c:"#08807C",n:"Heating & temperature"},
+ hub:{c:"#08807C",n:"Smart home"},outdoor:{c:"#08807C",n:"Outside"}};
 // Guest view (15 Nov 2026): no packages, options, makes or models. Each pin shows its type, room and what it does for the stay.
 function guestDev(d){const n=d.name;
  if(n.startsWith("Smart radiator valve"))return ["Radiator valve","Set this room on Quick access, or turn the dial on the radiator."];
@@ -4635,12 +4646,12 @@ const PLAN=[
  {k:"D",f:1,x:600,y:930,h:1.7,cat:"climate",ic:"temp",tier:"core",name:"Temp & humidity, bathroom",model:"",why:"Spots mould risk (humidity staying high) and reminds guests to run the fan."},
  {k:"D",f:0,x:290,y:497,h:1.5,cat:"climate",ic:"temp",tier:"core",name:"Temp & humidity, living room",model:"",why:"Whole-house reference: tells you if the boiler has stopped or the heating's left on high, and lets you warm the house before arrivals."},
  {k:"D",f:0,x:885,y:-350,h:1.5,cat:"climate",ic:"temp",tier:"core",name:"Temp & humidity, annex",model:"",why:"Converted garages run colder and damper than the house: frost and damp warning."},
- // --- things you've already asked for ---
+ // --- extras ---
  {k:"",f:0,x:190,y:-130,h:0.95,cat:"outdoor",ic:"tub",tier:"yours",name:"Hot tub",model:"",why:"Water temperature, heater and pumps in the hub; heat it up before a check-in and drop to economy when empty."},
- {k:"",f:0,x:78,y:880,h:0.45,cat:"hub",ic:"hub",tier:"yours",name:"Smart home hub",model:"",why:"Runs everything locally; monitored from Denmark over Tailscale. Set up on site, as you planned. Central enough for to reach the kitchen and upstairs; mains-powered devices (relays, plugs) will relay the signal to the annex and the back."},
- // smart radiator valves (Matt, 2 Nov): one on every radiator seen in the photos, at the valve end; , same as Copenhagen
- ...[["Hall",0,395,655,"hall"],["Kitchen & dining (vertical)",0,640,400,"kitchen"],["Office",0,679,836,"study"],["Office, inside wall",0,679,698,"study"],["WC",0,640,1086,"wc"],
-     ["Living room (position guessed: under the bay)",0,215,968,"living"],["Bathroom towel rail",1,467,780,"bath"],["Bedroom 1",1,250,478,"bed1"],["Bedroom 2",1,538,103,"bed2"],["Bedroom 3",1,813,101,"bed3"]].map(([n,f,x,y,room])=>(
+ {k:"",f:0,x:78,y:880,h:0.45,cat:"hub",ic:"hub",tier:"yours",name:"Smart home hub",model:"",why:"Runs everything in the home. Central enough to reach the kitchen and upstairs; mains-powered devices (relays, plugs) pass the signal on to the annex and the back."},
+ // smart radiator valves (Matt, 2 Nov): one on every radiator seen in the photos, at the valve end
+ ...[["Hall",0,395,655,"hall"],["Kitchen & dining (vertical)",0,640,400,"kitchen"],["Kitchen by the TV",0,95,180,"kitchen"],["Office",0,679,836,"study"],["Office, inside wall",0,679,698,"study"],["WC",0,640,1086,"wc"],
+     ["Living room",0,215,968,"living"],["Bathroom towel rail",1,467,780,"bath"],["Bedroom 1",1,250,478,"bed1"],["Bedroom 2",1,538,103,"bed2"],["Bedroom 3",1,813,101,"bed3"]].map(([n,f,x,y,room])=>(
   {k:"I",f,x,y,h:0.22,cat:"climate",ic:"rad",tier:"yours",room,name:"Smart radiator valve, "+n,model:"",
    why:"Warms the room before check-in, eco between stays, frost protection when empty, and turns off when a door or window sensor shows it's open. Guests can still turn the dial."})),
  {k:"G",f:0,x:800,y:-604,h:0.3,cat:"climate",ic:"plug",tier:"yours",room:"annex",name:"Smart plug, annex electric heater",model:"",
@@ -4660,7 +4671,7 @@ legend.querySelectorAll("[data-cat]").forEach(b=>b.onclick=()=>{catOn[b.dataset.
 let showPlan=true;
 PLAN.forEach(d=>{d.room=d.room||roomAt(d.f,d.f?d.x+FX:d.x,d.y)||(d.cat==="outdoor"?"terrace":null);
  if(d.name==="Front door sensor"||d.name==="Smart keypad lock"||d.name==="Porch camera")d.room="entrance";if(d.name.includes("Light relay, hall")||d.name==="Motion sensor, hall")d.room="hall";
- const b=document.createElement("button");b.type="button";b.className="dev "+d.tier;b.style.setProperty("--c",CATS[d.cat].c);b.innerHTML=IC[d.ic];
+ const b=document.createElement("button");b.type="button";b.className="dev "+d.tier+" cat-"+d.cat;b.style.setProperty("--c",CATS[d.cat].c);b.innerHTML=IC[d.ic];
  b.setAttribute("aria-label",guestDev(d)[0]);b.onclick=e=>{e.stopPropagation();showDev(d);};labels.appendChild(b);d.el=b;
  const [x,z]=M([d.f?d.x+FX:d.x,d.y]);d.p=new THREE.Vector3(x,LVL[d.f]+d.h,z);});
 function showDev(d){const s=$("sheet");s.className="sheet";const r=ROOMS.find(x=>x.id===d.room);
@@ -4769,9 +4780,15 @@ window.__view=(f,id)=>{setFloor(f);if(id)select(id);if(camGoal){camera.position.
 window.__goal=()=>!!camGoal;window.__camPos=()=>camera.position.toArray().map(v=>+v.toFixed(2));
 window.__cam=(p,t)=>{camGoal=null;camera.position.set(...p);controls.target.set(...t);};
 let lastInput=performance.now(),lastFrame=0;["pointerdown","pointermove","wheel","touchstart","keydown"].forEach(ev=>addEventListener(ev,()=>{lastInput=performance.now();},{passive:true}));
+/* 8 Dec 2026 (shake fix, one pass): when the website steers the house (window.__drive), the page draws each picture in one go:
+   camera, walls, room names, pins, then the picture. This loop then stays out of the way, so two loops never take turns
+   moving the camera and room names never lag a frame behind the house. */
 function loop(ts){requestAnimationFrame(loop);
+ if(window.__drivenAt&&performance.now()-window.__drivenAt<300)return;
  const idle=performance.now()-lastInput,busy=camGoal||idle<20000;const gap=busy?0:idle<180000?33:95;if(ts-lastFrame<gap)return;lastFrame=ts;
  if(camGoal){const k=reduce?1:0.08;camera.position.lerp(camGoal.p,k);controls.target.lerp(camGoal.t,k);if(camera.position.distanceTo(camGoal.p)<0.02){camera.position.copy(camGoal.p);controls.target.copy(camGoal.t);camGoal=null;}}
+ frame(false);}
+function frame(driven,beforeDraw){
  // walls on the camera's side sink to a low kerb so you can see in (same as the flat Home). On the first-floor view the ground
  // floor's walls all drop to the kerb; on the both-floors view only the top floor opens up.
  {const dx=camera.position.x-controls.target.x,dz=camera.position.z-controls.target.z,dh=Math.hypot(dx,dz),dist=camera.position.distanceTo(controls.target);
@@ -4783,12 +4800,20 @@ function loop(ts){requestAnimationFrame(loop);
    else if(floor===2&&w.f===0)want=1;
    else{const d=(w.m.position.x-controls.target.x)*ux+(w.m.position.z-controls.target.z)*uz;want=(!overhead&&d>(sel?0.35:1.2)-(w.fit?0.3:0))?0.1:1;}
    const s=w.m.scale.y+(want-w.m.scale.y)*k;w.m.scale.y=s;w.m.position.y=w.y0*s+w.h*s/2;});}
- controls.update();
+ if(driven){controls.enabled=false;camera.lookAt(controls.target);camera.updateMatrixWorld();}else controls.update();
  ROOMS.forEach(r=>place(r.lbl,r.cv.clone().setY(r.cv.y+0.05),floor===2?r.f===1:r.f===floor));
  PLAN.forEach(d=>{const u=anyAuto&&!!d.auto,on=showPlan&&(catOn[d.cat]||u)&&(floor===2?(d.f===1||!(d.cov===undefined?(d.cov=indoors(0,d.p.x*100+CX,d.p.z*100+CY)):d.cov)):d.f===floor);place(d.el,d.p,on);d.el.classList.toggle("dim",on&&!!sel&&d.room!==sel);d.el.classList.toggle("hl",on&&u);d.el.classList.toggle("mute",on&&anyAuto&&!u);});
  {const dn=camera.position.distanceTo(controls.target),nn=Math.min(15,Math.max(window.__nearMin||0.5,dn*0.25));if(Math.abs(nn-camera.near)>0.02){camera.near=nn;camera.updateProjectionMatrix();}}
+ if(beforeDraw)beforeDraw();
+ /* 8 Dec 2026 (Matt: 'lags as you scroll'): while the website is moving the house, draw at normal sharpness (1×) and hold the
+    shadows still; a quarter of a second after it stops, the full-sharpness picture and shadows come back. */
+ if(driven){const now=performance.now(),cp=camera.position,lp=frame.lp||(frame.lp=cp.clone());
+  if(lp.distanceToSquared(cp)>1e-6||Math.abs((frame.lt||0)-controls.target.x)>1e-4)frame.lastMove=now;lp.copy(cp);frame.lt=controls.target.x;
+  const moving=now-(frame.lastMove||0)<250,full=Math.min(window.devicePixelRatio||1,2),want=full;   /* 9 Dec 2026 (Matt: blurry while moving): always full sharpness; slow computers get the picture tour instead */
+  if(renderer.getPixelRatio()!==want){renderer.setPixelRatio(want);renderer.setSize(stage.clientWidth,stage.clientHeight,false);}
+  renderer.shadowMap.autoUpdate=false;if(!moving&&!frame.shOk){renderer.shadowMap.needsUpdate=true;frame.shOk=true;}if(moving)frame.shOk=false;}   /* shadows are redrawn once the house stops, not while it moves */
  renderer.render(scene,camera);}
-window.__M={THREE,scene,camera,controls,ROOMS,PLAN,CATS,catOn,setFloor,applySky,SKY,stage,renderer,M,LVL,FLOORS,WALLS};window.__bushbyModel={PLAN,ROOMS}; // shared with the Welcome screen (heating rooms)
+window.__M={THREE,scene,camera,controls,ROOMS,PLAN,CATS,catOn,setFloor,frame,applySky,SKY,stage,renderer,M,LVL,FLOORS,WALLS};window.__bushbyModel={PLAN,ROOMS}; // shared with the Welcome screen (heating rooms)
 Math.random=_rnd;
 if(window.__hook)window.__hook({scene,WALLS,FLOORS,SKY,floorMat,roomMesh});
 setFloor(0);loop(0);
@@ -4817,7 +4842,7 @@ window.__nearMin=2; /* the camera here never comes closer than about 9 m; the ne
 (function(){
   var M=window.__M;if(!M)return;var T=M.THREE,cam=M.camera,floorNow=-1,nightWas=-1,catKey=null,lastKick=0;
   var HEATED={living:[21,21,1],kitchen:[20,20,1],hall:[18,17,0],study:[18,16,0],wc:[18,16,0]};
-  var WARM=new T.Color(1,0.74,0.52),COOL=new T.Color(0.62,0.80,1.0),LAMP=new T.Color(2.0,1.65,1.1),LIT=['bed1','landing','bed3','living','kitchen','hall','bed2'],WHITE=new T.Color(1,1,1),c=new T.Color();
+  var WARM=new T.Color(1,0.74,0.52),COOL=new T.Color(0.62,0.80,1.0),LAMP=new T.Color(2.6,2.15,1.45),LIT=['bed1','landing','bed3','living','kitchen','hall','bed2'],WHITE=new T.Color(1,1,1),c=new T.Color();
   M.ROOMS.forEach(function(r){r.__name=r.lbl.textContent;});
   // leak: puddle and ripples on the floor in front of the kitchen sink
   var lp=new T.Vector3(2.92,0.06,-3.22);
@@ -4857,7 +4882,7 @@ window.__nearMin=2; /* the camera here never comes closer than about 9 m; the ne
   var ON={};
   // the home page tells us where the free space is (s.cy: its middle, as a share of the screen height) so the house sits in it
   // on any screen: phone, fold, tablet. Wide screens keep the house to the right of the card.
-  var CY=0.42,OFS='';
+  var CY=0.42,OFS='',onlyKey=null;
   function offset(){var w=M.stage.clientWidth,h=M.stage.clientHeight,k;
     if(w<900){k='y'+Math.round(h*(0.5-CY));if(k!==OFS){OFS=k;cam.setViewOffset(w,h,0,Math.round(h*(0.5-CY)),w,h);cam.updateProjectionMatrix();}}
     else{k='x'+w;if(k!==OFS){OFS=k;cam.setViewOffset(w,h,-Math.round(w*0.19),0,w,h);cam.updateProjectionMatrix();}}}
@@ -4895,20 +4920,84 @@ window.__nearMin=2; /* the camera here never comes closer than about 9 m; the ne
   var TRY=[0,-22,22,-40,40,-58,58];
   function declutter(){if(!labelsEl||labelsEl.style.opacity==='0')return;var pins=[],L=[],i,j,k;
     var ch=labelsEl.children;for(i=0;i<ch.length;i++){var e=ch[i];if(e.style.display==='none')continue;var cl=e.classList;
+      if(cl.contains('hid'))continue;
       if(cl.contains('dev')){if(cl.contains('off'))continue;var r=e.getBoundingClientRect();if(r.width)pins.push([r.left-3,r.top-3,r.right+3,r.bottom+3]);}
       else if(cl.contains('lbl'))L.push(e);}
+    (window.__avoid||[]).forEach(function(a){pins.push(a);});  /* areas the page covers, such as an alert card (8 Dec 2026) */
     var placed=[];
-    for(i=0;i<L.length;i++){var e2=L[i],r2=e2.getBoundingClientRect();if(!r2.width)continue;var cur=e2.__dy||0,x0=r2.left,x1=r2.right,y0=r2.top-cur,y1=r2.bottom-cur,best=0;
-      for(k=0;k<TRY.length;k++){var t=TRY[k],a=y0+t,b=y1+t,hit=false;
+    for(i=0;i<L.length;i++){var e2=L[i],r2=e2.getBoundingClientRect();if(!r2.width)continue;var cur=e2.__dy||0,x0=r2.left,x1=r2.right,y0=r2.top-cur,y1=r2.bottom-cur,best=0,clear=false;
+      /* 8 Dec 2026 (shake fix): a label keeps the spot it already has while that spot is still clear, so it never flips between two spots */
+      var ORD=e2.__to===undefined?TRY:[e2.__to].concat(TRY.filter(function(v){return v!==e2.__to;}));
+      for(k=0;k<ORD.length;k++){var t=ORD[k],a=y0+t,b=y1+t,hit=false;
         for(j=0;j<pins.length&&!hit;j++){var p=pins[j];if(x0<p[2]&&x1>p[0]&&a<p[3]&&b>p[1])hit=true;}
-        for(j=0;j<placed.length&&!hit;j++){var q=placed[j];if(x0<q[2]&&x1>q[0]&&a<q[3]+2&&b>q[1]-2)hit=true;}
-        if(!hit){best=t;break;}}
+        for(j=0;j<placed.length&&!hit;j++){var q=placed[j];if(x0<q[2]+4&&x1>q[0]-4&&a<q[3]+6&&b>q[1]-6)hit=true;/* 8 Dec 2026 (review 9): a clear gap between labels */}
+        if(!hit){best=t;clear=true;break;}}
+      /* 8 Dec 2026 (review 7): a label with no clear spot fades out instead of overlapping another label or a pin; it comes back once there is room */
+      /* shake fix: a label only fades out or back in after 10 frames in a row, so it can't blink */
+      e2.__n=(clear===(e2.style.opacity!=='0'))?0:(e2.__n||0)+1;var op=e2.style.opacity==='0'?'0':'1';if(e2.__n>=10){op=clear?'1':'0';e2.__n=0;}
+      if(e2.style.opacity!==op){e2.style.transition='opacity .25s';e2.style.opacity=op;}if(op==='0'){continue;}if(!clear){placed.push([x0,y0+(e2.__to||0),x1,y1+(e2.__to||0)]);continue;}
       var to=e2.__to===undefined?best:e2.__to;if(Math.abs(best-to)>0.5)to=best;e2.__to=to;
       var nd=cur+(to-cur)*0.25;if(Math.abs(to-nd)<0.3)nd=to;if(nd!==cur){e2.__dy=nd;e2.style.marginTop=nd.toFixed(1)+'px';}
       placed.push([x0,y0+to,x1,y1+to]);}}
   window.__ready=true;
+  /* main roof (8 Dec 2026, Matt): tiled hipped roofs over the two-storey parts, only on the website's outside views (state.roof).
+     Front block over bedroom 1 and the bathroom; back block over bedrooms 2 and 3. 35° pitch, 30 cm overhang.
+     v2 (Matt: 'make it nicer'): tile courses run level along every slope, round ridge and hip tiles, white fascia and soffit,
+     grey gutters, and the brick chimney stack from the chimney breast on the party wall, with two clay pots.
+     Built once, after the pre-lit model has swapped its pieces in, so it never upsets that swap. */
+  function buildRoof(){var G=new T.Group();G.visible=false;M.FLOORS[1].add(G);window.__roof=G;
+    function canvasTex(draw,w,h){var c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);var t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;t.encoding=T.sRGBEncoding;t.anisotropy=8;return t;}
+    var rnd=(function(){var q=7;return function(){q=(q*16807)%2147483647;return q/2147483647;};})();
+    // plain clay tiles, dark smooth grey like the porch: 8 courses × 10 tiles per picture; each course shades darker at its foot
+    // same tiles as the porch roof (Matt, 9 Dec 2026: the roof must match the porch): #34373b ground, tiles hsl(215,6%,24-31%), dark course lines
+    var tileTex=canvasTex(function(g,W,H){var ch=H/8,tw=W/10;g.fillStyle='#34373b';g.fillRect(0,0,W,H);
+      for(var r=0;r<8;r++){var off=(r%2)*tw/2;for(var k=-1;k<11;k++){g.fillStyle='hsl(215,6%,'+(24+rnd()*7)+'%)';g.fillRect(k*tw+off+2,r*ch+4,tw-4,ch-4);}
+        g.fillStyle='rgba(0,0,0,.35)';g.fillRect(0,r*ch,W,4);}},512,512);tileTex.encoding=T.LinearEncoding;
+    var TW=0.265*10,TH=0.19*8;   // one picture covers 10 tiles of 26.5 cm and 8 courses of 19 cm
+    var tileMat=new T.MeshStandardMaterial({color:0x17191d,map:tileTex,roughness:.9,side:T.DoubleSide});   // darkened to read the same as the pre-lit porch roof on screen
+    var capMat=new T.MeshStandardMaterial({color:0x1f2226,roughness:.85});
+    var white=new T.MeshStandardMaterial({color:0xf4f3ef,roughness:.6}),soffit=new T.MeshStandardMaterial({color:0xe9e8e3,roughness:.9,side:T.DoubleSide});
+    var gutterMat=new T.MeshStandardMaterial({color:0x4a4e53,roughness:.5,metalness:.1});
+    var brickTx=canvasTex(function(g,W,H){g.fillStyle='#b9ab97';g.fillRect(0,0,W,H);var bh=H/8,bw=W/4;
+      for(var r=0;r<8;r++){var off=(r%2)*bw/2;for(var k=-1;k<5;k++){var l=34+rnd()*10;g.fillStyle='hsl('+(10+rnd()*8)+',45%,'+l+'%)';g.fillRect(k*bw+off+2,r*bh+2,bw-4,bh-4);}}},256,256);
+    var brick=new T.MeshStandardMaterial({color:0xffffff,map:brickTx,roughness:.95}),pot=new T.MeshStandardMaterial({color:0xa65a3a,roughness:.85});
+    var PA=35*Math.PI/180,PITCH=Math.tan(PA),OV=0.3,Y=2.42,FXd=-12,mp=function(x,y){return [(x-470)/100,(y-500)/100];};
+    function add(m){m.castShadow=true;m.receiveShadow=true;G.add(m);return m;}
+    // one roof face: e0,e1 the eave edge (low), then the top points; tiles run along the eave
+    function face(P,UV,pts){var e0=pts[0],e1=pts[1],ex=e1[0]-e0[0],ez=e1[1]-e0[1],L=Math.hypot(ex,ez);ex/=L;ez/=L;var nx=-ez,nz=ex;
+      var cx=0,cz=0;pts.forEach(function(p){cx+=p[0];cz+=p[1];});cx/=pts.length;cz/=pts.length;if((cx-e0[0])*nx+(cz-e0[1])*nz<0){nx=-nx;nz=-nz;}
+      function V(p){P.push(p[0],p[2],p[1]);var u=((p[0]-e0[0])*ex+(p[1]-e0[1])*ez)/TW,v=((p[0]-e0[0])*nx+(p[1]-e0[1])*nz)/Math.cos(PA)/TH;UV.push(u,v);}
+      for(var i=1;i+1<pts.length;i++){V(pts[0]);V(pts[i]);V(pts[i+1]);}}
+    function cap(a,b,r){var d=new T.Vector3(b[0]-a[0],b[2]-a[2],b[1]-a[1]),L=d.length(),m=new T.Mesh(new T.CylinderGeometry(r,r,L+0.04,10,1),capMat);
+      m.position.set((a[0]+b[0])/2,(a[2]+b[2])/2+r*0.35,(a[1]+b[1])/2);m.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d.normalize());add(m);}
+    function hip(x0,y0,x1,y1){var A0=mp(x0+FXd,y0),B0=mp(x1+FXd,y1),ax=A0[0]-OV,az=A0[1]-OV,bx=B0[0]+OV,bz=B0[1]+OV,w=bx-ax,d=bz-az,h=Math.min(w,d)/2*PITCH,cx=(ax+bx)/2,cz=(az+bz)/2,r1,r2;
+      if(w>=d){r1=[ax+d/2,cz];r2=[bx-d/2,cz];}else{r1=[cx,az+w/2];r2=[cx,bz-w/2];}
+      var A=[ax,az,Y],B=[bx,az,Y],C=[bx,bz,Y],D=[ax,bz,Y],R1=[r1[0],r1[1],Y+h],R2=[r2[0],r2[1],Y+h],P=[],UV=[];
+      if(w>=d){face(P,UV,[A,B,R2,R1]);face(P,UV,[B,C,R2]);face(P,UV,[C,D,R1,R2]);face(P,UV,[D,A,R1]);}
+      else{face(P,UV,[A,B,R1]);face(P,UV,[B,C,R2,R1]);face(P,UV,[C,D,R2]);face(P,UV,[D,A,R1,R2]);}
+      var g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setAttribute('uv',new T.Float32BufferAttribute(UV,2));g.computeVertexNormals();add(new T.Mesh(g,tileMat));
+      // round ridge and hip tiles
+      cap(R1,R2,0.075);[[A,w>=d?R1:R1],[B,w>=d?R2:R1],[C,R2],[D,w>=d?R1:R2]].forEach(function(q){cap(q[0],q[1],0.06);});
+      // white fascia board, soffit underneath, gutter along each eave
+      var fd=0.2,ft=0.03;[[ax,az,bx,az],[bx,az,bx,bz],[bx,bz,ax,bz],[ax,bz,ax,az]].forEach(function(e){var L=Math.hypot(e[2]-e[0],e[3]-e[1]),mx=(e[0]+e[2])/2,mz=(e[1]+e[3])/2,horiz=Math.abs(e[3]-e[1])<1e-6;
+        var f=add(new T.Mesh(new T.BoxGeometry(horiz?L+ft*2:ft,fd,horiz?ft:L+ft*2),white));var ox=horiz?0:(e[0]<cx?-ft/2:ft/2),oz=horiz?(e[1]<cz?-ft/2:ft/2):0;f.position.set(mx+ox,Y-fd/2+0.02,mz+oz);
+        var gu=add(new T.Mesh(new T.CylinderGeometry(0.055,0.055,L,8,1,false,0,Math.PI),gutterMat));gu.rotation.set(horiz?0:Math.PI/2,0,horiz?Math.PI/2:0);
+        if(!horiz)gu.rotation.set(Math.PI/2,0,0);
+        gu.position.set(mx+ox*2+(horiz?0:(e[0]<cx?-0.05:0.05)),Y-fd+0.04,mz+oz*2+(horiz?(e[1]<cz?-0.05:0.05):0));
+        if(horiz){gu.rotation.set(0,0,Math.PI/2);gu.rotateY(Math.PI);}});
+      var so=add(new T.Mesh(new T.PlaneGeometry(w,d),soffit));so.rotation.x=-Math.PI/2;so.position.set(cx,Y-fd+0.025,cz);so.castShadow=false;
+      return {h:h};}
+    hip(45,455,670,955);hip(335,67,905,570);
+    // chimney stack: on the party wall over the chimney breast (drawing x 57-110, y 620-690), up past the front ridge
+    var C0=mp(45+FXd,622),C1=mp(118+FXd,688),cw=C1[0]-C0[0],cd=C1[1]-C0[1],top=Y+(C1[0]-mp(45+FXd,0)[0]+OV)*PITCH+0.75;   // 75 cm clear of the slope where it comes through
+    var st=add(new T.Mesh(new T.BoxGeometry(cw,top-Y+0.3,cd),brick));st.position.set((C0[0]+C1[0])/2,Y-0.3+(top-Y+0.3)/2,(C0[1]+C1[1])/2);
+    var cp=add(new T.Mesh(new T.BoxGeometry(cw+0.1,0.1,cd+0.1),white));cp.position.set(st.position.x,top+0.05,st.position.z);
+    [-0.17,0.17].forEach(function(o){var pt=add(new T.Mesh(new T.CylinderGeometry(0.09,0.12,0.38,14),pot));pt.position.set(st.position.x,top+0.29,st.position.z+o*(cd/0.66));});
+  }
   window.__drive=function(s){
     window.__cam(s.p,s.t);if(s.cy&&Math.abs(s.cy-CY)>0.001){CY=s.cy;}offset();
+    /* 8 Dec 2026 (shake fix): a page can show just a few room names (s.only), so small pictures aren't crowded with names jumping around */
+    var ok=(s.only||[]).join();if(ok!==onlyKey){onlyKey=ok;M.ROOMS.forEach(function(r){r.lbl.classList.toggle('hid',!!s.only&&s.only.indexOf(r.id)<0);});}
     var now=performance.now();floorStep(s.floor,now);
     window.__wallsUp=Math.max(FT.hold,s.wallsUp||0);if(labelsEl&&!FT.phase){var o2=window.__wallsUp>0.5?'0':'1';if(labelsEl.style.opacity!==o2)labelsEl.style.opacity=o2;}
     var dOpen=ez(((s.door||0)-0.45)/0.4);door(dOpen);doorPing(dOpen);
@@ -4925,17 +5014,30 @@ window.__nearMin=2; /* the camera here never comes closer than about 9 m; the ne
         ON[r.id]=on;c.lerp(LAMP,N*on);use=on>0;}
       for(var q=0;q<fbs.length;q++){var u=fbs[q].userData;if(use)u.tint=(u.tint||new T.Color()).copy(c);else u.tint=null;}
       if(!H)return;var temp=Math.round(H[0]+(H[1]-H[0])*s.heat+(12-(H[0]+(H[1]-H[0])*s.heat))*s.away),key=show?temp+(s.away>0.5?'c':(H[2]?'w':'')):'';
-      if(r.__k!==key){r.__k=key;r.lbl.innerHTML=r.__name+(show?'<b>'+temp+'°</b>':'');r.lbl.className='lbl'+(show?(s.away>0.5?' cool':(H[2]?' warm':'')):'');}});
+      if(r.__k!==key){r.__k=key;r.lbl.innerHTML=r.__name+(show?'<b>'+temp+'°</b>':'');r.lbl.className='lbl'+(show?(s.away>0.5?' cool':(H[2]?' warm':'')):'')+(s.only&&s.only.indexOf(r.id)<0?' hid':'');}});
     for(var n=0;n<LIGHTS.length;n++){var L=LIGHTS[n],lv=(L.room?N:(lt>0.02&&s.night<0.02?Math.max(0,Math.min(1,(lt*1.6-0.66)/0.35))*N:N))*(L.room?(ON[L.room]===undefined?1:ON[L.room]):1)*(L.f===1&&s.floor<1?0:1),vis=lv>0.01;
       if(vis&&!L.set){L.set=true;L.pool.position.y=floorY(L.pool.position.x,L.pool.position.z,L.y0)+0.03;}
-      if(L.sp){L.sp.visible=vis;L.sm.opacity=lv*(L.win?0.5:0.9);}if(L.pool){L.pool.visible=vis;L.pm.opacity=lv*(L.out?0.9:(L.sp?1:0.55));}}
-    declutter();
+      if(L.sp){L.sp.visible=vis;L.sm.opacity=lv*(L.win?0.5:0.9);}if(L.pool){L.pool.visible=vis;L.pm.opacity=lv*(L.out?0.9:(L.sp?1:0.85));}}
+    // 9 Dec 2026 (Matt: 'still quite dark inside'): when the lights are on at dusk, a warm light fills the rooms as well as the lamp glows
+    var HL=window.__homeLight;if(HL){var ls=0,lc=0;if(N>0.02)for(var id in ON){ls+=ON[id];lc++;}var lf=lc?ls/lc:0;HL.intensity=Math.max(1.2*((M.SKY&&M.SKY.night)||0),5.5*N*lf);}
+    // main roof on the outside views (8 Dec 2026): it settles down onto the walls as the view opens
+    var rf=ez(s.roof||0);if(rf>0.01&&!window.__roof&&window.__prelit)buildRoof();
+    if(window.__roof){window.__roof.visible=rf>0.01;window.__roof.position.y=(1-rf)*1.5;}
+    // declutter now runs inside the one-pass draw at the end, after the names are placed for this picture
     // upstairs view (20 Nov 2026): the leak shows at the bathroom leak sensor, not down in the kitchen
     var upL=(FT.cur!==null?FT.cur:s.floor)===1,lpN=upL?lpUp:lp;if(puddle.position.x!==lpN.x||puddle.position.y!==lpN.y){puddle.position.copy(lpN);rings.forEach(function(r){r.position.set(lpN.x,lpN.y-0.02,lpN.z);});}
     var time=performance.now()/1000;puddle.scale.setScalar(Math.max(s.leak,0.001));water.opacity=0.7*s.leak;
     rings.forEach(function(r,n){var ph=(time*0.55+n/3)%1;r.scale.setScalar(0.6+ph*2.2);r.material.opacity=s.leak*(1-ph)*0.85;});
     var now=performance.now();if(now-lastKick>4000){lastKick=now;dispatchEvent(new Event('keydown'));}
+    window.__drivenAt=now;M.frame(true,declutter);
   };
 })();
+</script>
+<script>/* 9 Dec 2026: lets the home page steer this model by message when it is shown in a separate frame (the claude.ai preview), where it cannot reach __drive directly */
+(function(){if(window.parent===window)return;
+function ready(){try{parent.postMessage({bushby:'ready'},'*');}catch(e){}}
+addEventListener('message',function(e){var d=e.data;if(e.source!==window.parent||!d||typeof d!=='object')return;
+ if(d.bushby==='ping'){if(window.__drive)ready();}
+ else if(d.bushby==='drive'&&window.__drive){window.__avoid=Array.isArray(d.avoid)?d.avoid:[];try{window.__drive(d.state);}catch(x){}try{parent.postMessage({bushby:'drawn'},'*');}catch(x){}}});})();
 </script>
 </body></html>

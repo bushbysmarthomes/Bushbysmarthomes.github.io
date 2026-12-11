@@ -10,18 +10,37 @@
 <style>
   @font-face{font-family:"Nunito Sans";src:url(../fonts/nunito-sans-latin-wght.woff2) format("woff2");font-weight:200 1000;font-display:swap}
   .home{display:block;border-radius:8px}
+  /* 28 Nov 2026: the host's free-plan badge sits bottom right and covered the main button on phones. Lift the button bar clear of it. Remove after the move to Cloudflare. */
+  body .nav{padding-bottom:calc(78px + env(safe-area-inset-bottom))} body{padding-bottom:150px}
+  /* privacy line and legal links (20 Nov 2026) */
+  .pnote a,.sfoot a{color:var(--teal);text-underline-offset:3px}
+  .sfoot{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:48px;padding-top:16px;border-top:1px solid var(--rule);font-size:14px;color:var(--muted)}
+  .sfoot a{overflow-wrap:anywhere;display:inline-block;padding:12px 0}
+  .sfoot{align-items:center}
+  .sfoot .mail{flex-basis:100%;text-align:left}
+  .sfoot a{min-width:44px;text-align:center}
   /* Bushby light brand: dark teal #08807C, light teal #4FD1C0 (highlights only), navy #0B1F33 on a light background */
   :root{
-    --bg:#FBFDFC; --card:#FFFFFF; --ink:#0B1F33; --muted:#4A6072; --rule:#CFE7E4; --tint:#EAF5F3;
+    --bg:#FBFDFC; --card:#FFFFFF; --ink:#0B1F33; --muted:#4A6072; --rule:#CFE7E4; --edge:#8FB9B4; --tint:#EAF5F3;
     --teal:#08807C; --teal-dk:#066B67; --light:#4FD1C0; --err:#B3261E;
     --ease:cubic-bezier(.16,1,.3,1);
   }
   *{box-sizing:border-box}
   ::selection{background:#BFEDE6;color:var(--ink)}
   html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Nunito Sans",system-ui,sans-serif;-webkit-font-smoothing:antialiased;caret-color:var(--teal)}
-  .wrap{max-width:560px;margin:0 auto;padding:20px 20px 132px;min-height:100vh}
+  .wrap{max-width:560px;margin:0 auto;padding:20px 20px 150px;min-height:100vh}
   header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:14px}
   .logo{height:46px;width:auto;display:block;margin-left:-4px}
+  /* 8 Dec 2026 (review 13) */
+  .hc{display:flex;flex-direction:column;align-items:flex-end;gap:2px;min-width:0;flex:0 1 auto}.logo{flex:none}
+  .step-count{white-space:nowrap}  /* 9 Dec 2026: on a phone with large text the step count and kit tag stay inside the screen */
+  .kit-tag{font-size:12px;font-weight:800;color:#066B67;background:#EAF5F3;border-radius:99px;padding:2px 9px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kit-tag[hidden]{display:none}
+  .sumry{margin:22px 0 6px;border:1px solid #CFE7E4;border-radius:14px;background:#fff;padding:6px 16px}
+  .sumry h3{font-size:16px;margin:10px 0 4px}
+  .sumry dl{margin:0}.sumry .r{display:grid;grid-template-columns:110px 1fr auto;gap:10px;align-items:start;padding:10px 0;border-top:1px solid #EAF5F3}.sumry .r:first-of-type{border-top:0}
+  .sumry dt{font-size:13px;font-weight:800;color:var(--muted)}.sumry dd{margin:0;font-size:14.5px;color:#0B1F33}
+  .sumry .chg{background:none;border:0;padding:0 2px;min-height:44px;min-width:44px;margin-top:-12px;color:#066B67;font:inherit;font-weight:800;font-size:14px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+  @media (max-width:420px){.sumry .r{grid-template-columns:1fr auto}.sumry dt{grid-column:1/-1}}
   .step-count{font-size:13px;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums}
   .bar{height:4px;border-radius:99px;background:var(--tint);margin:0 0 30px;overflow:hidden}
   .bar i{display:block;height:100%;width:0;border-radius:99px;background:var(--teal);transition:width .45s var(--ease)}
@@ -36,14 +55,14 @@
   label.f{display:block;font-size:14px;font-weight:600;margin:22px 0 8px}
   label.f small{color:var(--muted);font-weight:400}
   input[type=text],input[type=email],input[type=tel],textarea{
-    width:100%;padding:14px;border:1px solid var(--rule);border-radius:12px;background:var(--card);
+    width:100%;padding:14px;border:1px solid var(--edge);border-radius:12px;background:var(--card);
     font:inherit;color:var(--ink);outline:none;transition:border-color .15s,box-shadow .15s}
   input::placeholder,textarea::placeholder{color:#5B7385}
-  input:focus,textarea:focus{border-color:var(--teal);box-shadow:0 0 0 3px #BFEDE6}
+  input:focus,textarea:focus{border-color:var(--teal);box-shadow:none;outline:2px solid var(--teal);outline-offset:2px}
   textarea{min-height:100px;resize:vertical}
   .opts{display:grid;gap:10px}
   .opts.two{grid-template-columns:1fr 1fr}
-  .opt{display:flex;gap:12px;align-items:center;padding:14px;border:1px solid var(--rule);border-radius:14px;
+  .opt{display:flex;gap:12px;align-items:center;padding:14px;border:1px solid var(--edge);border-radius:14px;
     background:var(--card);cursor:pointer;user-select:none;transition:border-color .15s,background .15s,box-shadow .15s}
   .opt:hover{border-color:#9FD6CF}
   .opt input{position:absolute;opacity:0;pointer-events:none}
@@ -51,13 +70,16 @@
   .opt .ic svg,.ico svg{width:22px;height:22px;stroke:var(--teal);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
   .opt .t{font-weight:600}
   .opt .d{font-size:13px;color:var(--muted)}
+  .opt .rec{display:inline-block;margin-left:6px;font-size:12px;font-weight:800;color:#fff;background:#08807C;border-radius:99px;padding:2px 8px;vertical-align:2px}.opt .rec[hidden]{display:none}
   .opt .tick{margin-left:auto;width:24px;height:24px;border-radius:50%;border:1.5px solid var(--rule);flex:none;display:grid;place-items:center}
+  [data-group]:not([data-single]) .opt .tick{border-radius:7px}
+  .opt.inkit{opacity:.75;cursor:default}.opt.inkit .tick{visibility:hidden}.opt.inkit .t::after{content:' \2713';color:var(--teal)}
   .opt .tick svg{width:14px;height:14px;stroke:#fff;fill:none;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;opacity:0}
   .opt.sel{border-color:var(--teal);background:var(--tint);box-shadow:0 2px 10px rgba(11,31,51,.08)}
     .opt.sel .tick{background:var(--teal);border-color:var(--teal)}.opt.sel .tick svg{opacity:1}
-  .opt:focus-visible,.chip:focus-visible,.drop:focus-visible,button:focus-visible{outline:3px solid var(--light);outline-offset:2px}
+  .opt:focus-visible,.chip:focus-visible,.drop:focus-visible,button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
   .chips{display:flex;flex-wrap:wrap;gap:8px}
-  .chip{padding:10px 16px;border:1px solid var(--rule);border-radius:999px;background:var(--card);cursor:pointer;font-weight:600;font-size:15px;transition:background .15s,border-color .15s,color .15s}
+  .chip{min-width:44px;text-align:center;padding:10px 16px;border:1px solid var(--edge);border-radius:999px;background:var(--card);cursor:pointer;font-weight:600;font-size:15px;transition:background .15s,border-color .15s,color .15s}
   .chip:hover{border-color:#9FD6CF}
   .chip.sel{background:var(--teal);color:#fff;border-color:var(--teal)}
   .promise{display:flex;gap:12px;margin-top:22px;padding:14px 16px;border-radius:14px;background:var(--tint);border:1px solid var(--rule);font-size:14px;color:var(--ink)}
@@ -65,7 +87,7 @@
   .promise b{display:block;margin-bottom:2px}
   .drop{border:1.5px dashed #9FD6CF;border-radius:14px;padding:18px;text-align:center;background:var(--card);cursor:pointer;transition:background .15s}
   .drop:hover{background:var(--tint)}
-  .drop b{display:block;margin-bottom:2px;color:var(--teal)}
+  .drop b{display:block;margin-bottom:2px;color:#066B67}
   .drop span{font-size:13px;color:var(--muted)}
   .thumbs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}
   .thumbs div{position:relative;height:80px;border-radius:10px;overflow:hidden;background:var(--tint);font-size:12px;font-weight:600;
@@ -74,8 +96,17 @@
   .thumbs button{position:absolute;top:4px;right:4px;width:24px;height:24px;border-radius:50%;border:0;background:#0B1F33;cursor:pointer;display:grid;place-items:center;padding:0}
   .thumbs button svg{width:12px;height:12px;stroke:#fff;stroke-width:2.5;stroke-linecap:round}
   .note{font-size:13px;color:var(--muted);margin-top:12px}
+  .ferr,.err{scroll-margin-bottom:160px;scroll-margin-top:90px}
   .err{color:var(--err);font-size:14px;font-weight:600;margin-top:14px;min-height:1em}
-  .nav{position:fixed;left:0;right:0;bottom:0;background:linear-gradient(rgba(251,253,252,0),var(--bg) 32%);padding:26px 20px calc(18px + env(safe-area-inset-bottom))}
+  .ferr{color:var(--err);font-size:14px;font-weight:600;margin:8px 0 0;display:flex;gap:6px;align-items:flex-start}
+  .ferr::before{content:"!";flex:none;display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--err);color:#fff;font-size:12px;font-weight:800;margin-top:1px}
+  input[aria-invalid="true"],textarea[aria-invalid="true"]{border-color:var(--err)!important;box-shadow:0 0 0 3px rgba(179,38,30,.14)}
+  [data-group].bad{outline:2px solid var(--err);outline-offset:6px;border-radius:12px}
+  .kitnote{background:var(--tint);border-left:3px solid var(--teal);border-radius:8px;padding:10px 12px;font-size:15px;margin:-6px 0 18px}
+  .saved{font-size:13px;color:var(--muted);margin:-18px 0 18px;min-height:1em}
+  .restore{background:var(--tint);border:1px solid var(--rule);border-radius:12px;padding:12px 14px;font-size:14px;margin:0 0 18px;display:none}
+  .restore button{font:700 14px "Nunito Sans",sans-serif;color:var(--teal-dk);background:none;border:0;padding:10px 4px;margin-left:4px;cursor:pointer;text-decoration:underline;min-height:44px}
+  .nav{position:fixed;left:0;right:0;bottom:0;background:linear-gradient(rgba(251,253,252,0),var(--bg) 22px);border-top:0;padding:26px 20px calc(18px + env(safe-area-inset-bottom))}
   .nav .in{max-width:560px;margin:0 auto;display:flex;gap:10px}
   button.btn{flex:1;padding:16px;border-radius:14px;border:0;font:700 16px "Nunito Sans",sans-serif;cursor:pointer;transition:background .15s,transform .1s}
   button.btn:active{transform:scale(.985)}
@@ -95,6 +126,26 @@
   .done .big.wait svg{animation:spin 1.4s linear infinite}
   @keyframes spin{to{transform:rotate(360deg)}}
   .preview{background:var(--tint);border:1px solid var(--rule);border-radius:12px;padding:10px 12px;font-size:13px;font-weight:600;color:var(--teal-dk);margin-bottom:16px;display:none}
+  @media (min-width:700px) and (min-height:700px){
+    .wrap{padding-bottom:40px}
+    .nav{position:static;background:none;padding:28px 0 6px}
+    .nav .in{max-width:none}
+  }
+
+/* 9 Dec 2026 (Matt): extra devices on top of a package, with + and − */
+.qh{font-size:18px;margin:26px 0 4px}
+.qlist{display:grid;gap:8px;margin:10px 0 6px}
+.qrow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px 8px 16px;border:1.5px solid #CFE0DE;border-radius:14px;background:#fff}
+.qrow.has{border-color:#08807C;background:#EEF6F5}
+.qn{display:flex;flex-direction:column;font-size:16px;color:#0B1F33;line-height:1.3}.qn small{font-size:14px;color:#5A6B78}
+.qs{display:flex;align-items:center;gap:6px;flex:none}
+.qb{width:44px;height:44px;border-radius:12px;border:1.5px solid #CFE0DE;background:#fff;color:#08807C;font:600 22px/1 inherit;cursor:pointer}
+.qb:disabled{opacity:.35;cursor:default}.qb:focus-visible{outline:3px solid #4FD1C0;outline-offset:2px}
+.qv{min-width:28px;text-align:center;font-weight:700;font-size:17px;color:#0B1F33}
+.qtot{font-weight:600;color:#08807C;margin:4px 0 0}
+
+/* 9 Dec 2026 (Matt): discount code for promotions, checked by hand before the quote */
+.disc{margin-top:22px}.disc input{text-transform:uppercase;letter-spacing:.04em}
 </style>
 </head>
 <body>
@@ -103,26 +154,27 @@
     <a class="home" href="../" aria-label="Bushby Smart Homes home page"><svg class="logo" role="img" aria-label="Bushby Smart Homes" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 110" ><g transform="translate(6,12)"><g fill="none" stroke="#0b1f33" stroke-width="5" stroke-linecap="square" stroke-linejoin="miter"><path d="M8 46 L40 16 L72 46"/><path d="M20 46 V70 H60 V46"/></g><path d="M33.28 47.78 A9.5 9.5 0 0 1 46.72 47.78" fill="none" stroke="#08807c" stroke-width="3.4" stroke-linecap="round"/><path d="M28.69 43.19 A16 16 0 0 1 51.31 43.19" fill="none" stroke="#08807c" stroke-width="3.4" stroke-linecap="round"/><circle cx="40" cy="54.5" r="3.4" fill="#08807c"/></g>
 <path d="M106.384765625 60.0H119.94140625C127.224609375 60.0 131.15625 56.326171875 131.15625 50.9765625C131.15625 46.421875 128.1484375 43.671875 124.23828125 43.306640625V43.263671875C127.76171875 42.3828125 129.974609375 39.912109375 129.974609375 36.216796875C129.974609375 31.296875 126.107421875 27.98828125 119.2109375 27.98828125H106.384765625ZM112.8515625 54.80078125V46.271484375H119.125C122.455078125 46.271484375 124.41015625 47.947265625 124.41015625 50.611328125C124.41015625 53.275390625 122.412109375 54.80078125 119.017578125 54.80078125ZM112.8515625 41.287109375V33.1875H118.716796875C121.6171875 33.1875 123.400390625 34.755859375 123.400390625 37.248046875C123.400390625 39.71875 121.6171875 41.287109375 118.716796875 41.287109375Z M148.849609375 60.515625C156.841796875 60.515625 162.041015625 55.767578125 162.041015625 48.849609375V27.98828125H155.57421875V48.3125C155.57421875 52.09375 152.931640625 54.80078125 148.849609375 54.80078125C144.7890625 54.80078125 142.146484375 52.072265625 142.146484375 48.3125V27.98828125H135.6796875V48.849609375C135.6796875 55.7890625 140.857421875 60.515625 148.849609375 60.515625Z M179.841796875 60.515625C187.7265625 60.515625 192.5390625 56.712890625 192.5390625 50.546875C192.5390625 45.734375 189.509765625 42.919921875 182.677734375 41.48046875L179.60546875 40.814453125C175.673828125 39.955078125 174.083984375 38.859375 174.083984375 36.8828125C174.083984375 34.541015625 176.3828125 32.908203125 179.6484375 32.908203125C183.0859375 32.908203125 185.341796875 34.77734375 185.578125 37.806640625H191.765625C191.572265625 31.361328125 186.99609375 27.47265625 179.626953125 27.47265625C172.34375 27.47265625 167.466796875 31.3828125 167.466796875 37.205078125C167.466796875 41.78125 170.5390625 44.724609375 176.876953125 46.099609375L180.25 46.830078125C184.310546875 47.7109375 185.986328125 48.9140625 185.986328125 50.9765625C185.986328125 53.46875 183.55859375 55.080078125 179.884765625 55.080078125C175.78125 55.080078125 173.310546875 53.017578125 173.224609375 49.494140625H166.84375C166.84375 56.455078125 171.634765625 60.515625 179.841796875 60.515625Z M197.427734375 60.0H204.044921875V46.5078125H217.64453125V60.0H224.240234375V27.98828125H217.64453125V40.8359375H204.044921875V27.98828125H197.427734375Z M230.03125 60.0H243.587890625C250.87109375 60.0 254.802734375 56.326171875 254.802734375 50.9765625C254.802734375 46.421875 251.794921875 43.671875 247.884765625 43.306640625V43.263671875C251.408203125 42.3828125 253.62109375 39.912109375 253.62109375 36.216796875C253.62109375 31.296875 249.75390625 27.98828125 242.857421875 27.98828125H230.03125ZM236.498046875 54.80078125V46.271484375H242.771484375C246.1015625 46.271484375 248.056640625 47.947265625 248.056640625 50.611328125C248.056640625 53.275390625 246.05859375 54.80078125 242.6640625 54.80078125ZM236.498046875 41.287109375V33.1875H242.36328125C245.263671875 33.1875 247.046875 34.755859375 247.046875 37.248046875C247.046875 39.71875 245.263671875 41.287109375 242.36328125 41.287109375Z M269.05859375 60.0H275.50390625V48.033203125L287.169921875 27.98828125H279.62890625L274.365234375 37.591796875C273.65625 38.880859375 272.96875 40.169921875 272.32421875 41.458984375C271.63671875 40.169921875 270.94921875 38.880859375 270.21875 37.591796875L264.783203125 27.98828125H257.19921875L269.05859375 48.033203125Z" fill="#0b1f33"/>
 <path d="M110.208251953125 86.177001953125C112.686279296875 86.177001953125 114.116455078125 84.874267578125 114.116455078125 83.0830078125C114.116455078125 81.178466796875 112.42431640625 80.456298828125 111.0791015625 80.109375L110.052490234375 79.84033203125C109.245361328125 79.6279296875 108.155029296875 79.252685546875 108.155029296875 78.25439453125C108.155029296875 77.3623046875 108.962158203125 76.7109375 110.24365234375 76.7109375C111.440185546875 76.7109375 112.296875 77.26318359375 112.403076171875 78.22607421875H113.974853515625C113.92529296875 76.548095703125 112.445556640625 75.30908203125 110.279052734375 75.30908203125C108.155029296875 75.30908203125 106.540771484375 76.519775390625 106.540771484375 78.346435546875C106.540771484375 79.790771484375 107.560302734375 80.67578125 109.287841796875 81.135986328125L110.519775390625 81.475830078125C111.652587890625 81.7802734375 112.5234375 82.141357421875 112.5234375 83.061767578125C112.5234375 84.081298828125 111.539306640625 84.760986328125 110.201171875 84.760986328125C108.9833984375 84.760986328125 107.9638671875 84.222900390625 107.871826171875 83.06884765625H106.25048828125C106.349609375 84.99462890625 107.83642578125 86.177001953125 110.208251953125 86.177001953125Z M123.38515625 86.0H124.95693359375V80.32177734375C124.95693359375 79.5146484375 124.921533203125 78.162353515625 124.893212890625 77.057861328125C125.29677734375 78.360595703125 125.714501953125 79.6845703125 125.955224609375 80.32177734375L128.14296875 86.0H129.523583984375L131.6830078125 80.32177734375C131.92373046875 79.663330078125 132.3626953125 78.303955078125 132.737939453125 77.0224609375C132.71669921875 78.19775390625 132.681298828125 79.54296875 132.681298828125 80.32177734375V86.0H134.2884765625V75.45068359375H131.89541015625L129.62978515625 81.504150390625C129.424462890625 82.084716796875 129.09169921875 83.260009765625 128.843896484375 84.20166015625C128.603173828125 83.23876953125 128.27041015625 82.070556640625 128.065087890625 81.504150390625L125.7640625 75.45068359375H123.38515625Z M143.160693359375 86.0H144.90947265625L145.851123046875 83.217529296875H150.000048828125L150.97001953125 86.0H152.718798828125L148.895556640625 75.45068359375H146.913134765625ZM146.311328125 81.872314453125 146.898974609375 80.130615234375C147.1609375 79.323486328125 147.48662109375 78.22607421875 147.897265625 76.718017578125C148.314990234375 78.2119140625 148.63359375 79.2880859375 148.916796875 80.130615234375L149.52568359375 81.872314453125Z M161.59809570312498 86.0H163.21235351562498V82.013916015625H165.36469726562498C165.39301757812498 82.013916015625 165.42841796874998 82.013916015625 165.45673828124998 82.013916015625L167.59492187499998 86.0H169.42866210937498L167.10639648437498 81.73779296875C168.38789062499998 81.25634765625 169.03217773437498 80.18017578125 169.03217773437498 78.76416015625C169.03217773437498 76.817138671875 167.82148437499998 75.45068359375 165.37885742187498 75.45068359375H161.59809570312498ZM163.21235351562498 80.63330078125V76.831298828125H165.19477539062498C166.75239257812498 76.831298828125 167.39667968749998 77.57470703125 167.39667968749998 78.76416015625C167.39667968749998 79.946533203125 166.75239257812498 80.63330078125 165.20893554687498 80.63330078125Z M177.81235351562498 76.83837890625H181.10458984374998V86.0H182.72592773437498V76.83837890625H186.00400390624998V75.45068359375H177.81235351562498Z M206.37514648437497 86.0H207.98940429687497V81.298828125H213.21450195312497V86.0H214.83583984374997V75.45068359375H213.21450195312497V79.9111328125H207.98940429687497V75.45068359375H206.37514648437497Z M228.91899414062496 86.1416015625C231.65190429687496 86.1416015625 233.66972656249996 84.1025390625 233.66972656249996 80.732421875C233.66972656249996 77.34814453125 231.65190429687496 75.30908203125 228.91899414062496 75.30908203125C226.17900390624996 75.30908203125 224.15410156249996 77.34814453125 224.15410156249996 80.732421875C224.15410156249996 84.1025390625 226.17900390624996 86.1416015625 228.91899414062496 86.1416015625ZM228.91899414062496 84.6689453125C227.10649414062496 84.6689453125 225.75419921874996 83.28125 225.75419921874996 80.732421875C225.75419921874996 78.176513671875 227.10649414062496 76.78173828125 228.91899414062496 76.78173828125C230.71733398437496 76.78173828125 232.06962890624996 78.16943359375 232.06962890624996 80.732421875C232.06962890624996 83.28125 230.71733398437496 84.6689453125 228.91899414062496 84.6689453125Z M242.98798828124995 86.0H244.55976562499995V80.32177734375C244.55976562499995 79.5146484375 244.52436523437495 78.162353515625 244.49604492187495 77.057861328125C244.89960937499995 78.360595703125 245.31733398437495 79.6845703125 245.55805664062495 80.32177734375L247.74580078124995 86.0H249.12641601562495L251.28583984374995 80.32177734375C251.52656249999995 79.663330078125 251.96552734374995 78.303955078125 252.34077148437495 77.0224609375C252.31953124999995 78.19775390625 252.28413085937495 79.54296875 252.28413085937495 80.32177734375V86.0H253.89130859374995V75.45068359375H251.49824218749995L249.23261718749995 81.504150390625C249.02729492187495 82.084716796875 248.69453124999995 83.260009765625 248.44672851562495 84.20166015625C248.20600585937495 83.23876953125 247.87324218749995 82.070556640625 247.66791992187495 81.504150390625L245.36689453124995 75.45068359375H242.98798828124995Z M263.570654296875 86.0H270.254248046875V84.6123046875H265.184912109375V81.362548828125H269.857763671875V79.98193359375H265.184912109375V76.83837890625H270.211767578125V75.45068359375H263.570654296875Z M283.20458984375 86.177001953125C285.6826171875 86.177001953125 287.11279296875 84.874267578125 287.11279296875 83.0830078125C287.11279296875 81.178466796875 285.420654296875 80.456298828125 284.075439453125 80.109375L283.048828125 79.84033203125C282.24169921875 79.6279296875 281.1513671875 79.252685546875 281.1513671875 78.25439453125C281.1513671875 77.3623046875 281.95849609375 76.7109375 283.239990234375 76.7109375C284.4365234375 76.7109375 285.293212890625 77.26318359375 285.3994140625 78.22607421875H286.97119140625C286.921630859375 76.548095703125 285.44189453125 75.30908203125 283.275390625 75.30908203125C281.1513671875 75.30908203125 279.537109375 76.519775390625 279.537109375 78.346435546875C279.537109375 79.790771484375 280.556640625 80.67578125 282.2841796875 81.135986328125L283.51611328125 81.475830078125C284.64892578125 81.7802734375 285.519775390625 82.141357421875 285.519775390625 83.061767578125C285.519775390625 84.081298828125 284.53564453125 84.760986328125 283.197509765625 84.760986328125C281.979736328125 84.760986328125 280.960205078125 84.222900390625 280.8681640625 83.06884765625H279.246826171875C279.345947265625 84.99462890625 280.832763671875 86.177001953125 283.20458984375 86.177001953125Z" fill="#08807c"/></svg></a>
-    <div class="step-count" id="count" aria-live="polite"></div>
+    <div class="hc"><div class="step-count" id="count" aria-live="polite"></div><div class="kit-tag" id="kittag" hidden></div></div>
   </header>
   <div class="bar" role="progressbar" aria-label="Progress"><i id="bar"></i></div>
+  <div class="restore" id="restore" role="status">Welcome back. We kept your answers from last time.<button type="button" id="restart">Start again</button></div>
   <div class="preview" id="previewNote">Preview only: answers aren't sent from this copy.</div>
 
   <!-- Welcome -->
   <section class="step on" data-step="welcome">
     <h1>See what your home <em>could do.</em></h1>
-    <p class="lead">A few minutes, mostly taps. Tell us what you'd like, send a floor plan, and we'll build you a free 3D model of your own home showing exactly what's possible.</p>
+    <p class="lead">About five minutes, mostly taps. Tell us what you'd like, send a floor plan, and we'll build you a free 3D preview of your own home showing exactly what's possible. Matt replies personally within one working day.</p>
     <ol class="how">
-      <li><span class="n">1</span><div><strong>You tell us</strong><span>What you'd like your home to do.</span></div></li>
-      <li><span class="n">2</span><div><strong>We build your model</strong><span>A 3D preview of your home with everything in it.</span></div></li>
-      <li><span class="n">3</span><div><strong>You decide</strong><span>No cost and nothing to commit to.</span></div></li>
+      <li><span class="n">1</span><div><strong>Tell us about your home</strong><span>What you'd like it to do, a floor plan and a few photos.</span></div></li>
+      <li><span class="n">2</span><div><strong>See it in 3D</strong><span>A 3D preview of your home with every device placed, and a clear quote.</span></div></li>
+      <li><span class="n">3</span><div><strong>You decide</strong><span>No cost and nothing to commit to. If you go ahead, your kit arrives ready to fit.</span></div></li>
     </ol>
   </section>
 
   <!-- Contact -->
   <section class="step" data-step="contact">
     <h2>First, who are you?</h2>
-    <p class="lead">So we know who to send your model to.</p>
+    <p class="lead">So we know who to send your preview to.</p>
     <label class="f" for="name">Your name</label>
     <input type="text" id="name" autocomplete="name">
     <label class="f" for="email">Email</label>
@@ -138,10 +190,10 @@
     <h2>Your home</h2>
     <p class="lead">Roughly is fine.</p>
     <div class="opts two" data-group="homeType" data-single>
-      <label class="opt" tabindex="0"><input type="checkbox" value="Flat"><span class="ic" data-ic="flat"></span><span class="t">Flat</span></label>
-      <label class="opt" tabindex="0"><input type="checkbox" value="House"><span class="ic" data-ic="house"></span><span class="t">House</span></label>
-      <label class="opt" tabindex="0"><input type="checkbox" value="Bungalow"><span class="ic" data-ic="bungalow"></span><span class="t">Bungalow</span></label>
-      <label class="opt" tabindex="0"><input type="checkbox" value="Other"><span class="ic" data-ic="other"></span><span class="t">Other</span></label>
+      <label class="opt" tabindex="0"><input type="checkbox" value="Flat"><span class="ic" data-ic="flat"></span><span class="t">Flat</span><span class="tick"></span></label>
+      <label class="opt" tabindex="0"><input type="checkbox" value="House"><span class="ic" data-ic="house"></span><span class="t">House</span><span class="tick"></span></label>
+      <label class="opt" tabindex="0"><input type="checkbox" value="Bungalow"><span class="ic" data-ic="bungalow"></span><span class="t">Bungalow</span><span class="tick"></span></label>
+      <label class="opt" tabindex="0"><input type="checkbox" value="Other"><span class="ic" data-ic="other"></span><span class="t">Other</span><span class="tick"></span></label>
     </div>
     <label class="f">How is it used?</label>
     <div class="chips" data-group="homeUse" data-single>
@@ -190,23 +242,50 @@
     <p class="note">Single appliances means seeing what something like a heater or washing machine really costs to run.</p>
   </section>
 
+  <!-- Package (8 Dec 2026) -->
+  <section class="step" data-step="package">
+    <h2>Would a package suit you?</h2>
+    <p class="lead">Packages cost less than buying the same devices one by one. You can add extra devices to any package at their normal prices. Skip if you're not sure.</p>
+    <div class="opts" data-group="package" data-single>
+      <label class="opt" tabindex="0"><input type="checkbox" value="Warm Home"><span class="ic" data-ic="therm"></span><span><span class="t">Warm Home · £743.99</span><br><span class="d">6 radiator heads, 3 temperature sensors, an energy monitor and 3 plugs</span></span><span class="tick"></span></label>
+      <label class="opt" tabindex="0"><input type="checkbox" value="Safe Home"><span class="ic" data-ic="shield"></span><span><span class="t">Safe Home · £598.99</span><br><span class="d">6 door and window sensors, 2 motion, 2 leak, 1 temperature sensor and 3 plugs</span></span><span class="tick"></span></label>
+      <label class="opt" tabindex="0"><input type="checkbox" value="Holiday Let"><span class="ic" data-ic="hello"></span><span><span class="t">Holiday Let · £942.99</span><br><span class="d">4 radiator heads, 4 door and window, 3 leak, 3 temperature, 1 motion sensor, 3 plugs and the wall tablet</span></span><span class="tick"></span></label>
+      <label class="opt" tabindex="0"><input type="checkbox" value="Complete Home"><span class="ic" data-ic="house"></span><span><span class="t">Complete Home · £836.99</span><br><span class="d">6 radiator heads, 4 door and window, 3 temperature, 2 leak, 1 motion sensor, an energy monitor and 3 plugs</span></span><span class="tick"></span></label>
+      <label class="opt" tabindex="0"><input type="checkbox" value="Build my own kit"><span class="ic" data-ic="hand"></span><span><span class="t">Build my own kit</span><br><span class="d">Choose each device yourself, from £599.87</span></span><span class="tick"></span></label>
+      <label class="opt" tabindex="0"><input type="checkbox" value="Not sure, help me choose"><span class="ic" data-ic="help"></span><span><span class="t">Not sure yet</span><br><span class="d">We'll suggest one with your free 3D preview</span></span><span class="tick"></span></label>
+    </div>
+    <p class="note">Every package includes the hub, set-up, testing and your live 3D model. It also includes 3 months of the monthly service free if you choose it, then £14.99 a month. You can stop any time.</p>
+  </section>
+
   <!-- Extras -->
   <section class="step" data-step="extras">
     <h2>Anything else you'd like included?</h2>
-    <p class="lead">Optional extras. Skip if none.</p>
+    <p class="lead">Optional. Skip if none.</p>
     <div class="opts two" data-group="extras">
-      <label class="opt" tabindex="0"><input type="checkbox" value="Cameras"><span class="ic" data-ic="camera"></span><span class="t">Cameras</span></label>
-      <label class="opt" tabindex="0"><input type="checkbox" value="Video doorbell"><span class="ic" data-ic="bell"></span><span class="t">Doorbell</span></label>
-      <label class="opt" tabindex="0"><input type="checkbox" value="Smart lock"><span class="ic" data-ic="lock"></span><span class="t">Smart lock</span></label>
-      <label class="opt" tabindex="0"><input type="checkbox" value="EV charger"><span class="ic" data-ic="car"></span><span class="t">EV charger</span></label>
-      <label class="opt" tabindex="0"><input type="checkbox" value="TV and speakers"><span class="ic" data-ic="tv"></span><span class="t">TV &amp; speakers</span></label>
-      <label class="opt" tabindex="0"><input type="checkbox" value="Garden lighting"><span class="ic" data-ic="tree"></span><span class="t">Garden lights</span></label>
-      <label class="opt" tabindex="0"><input type="checkbox" value="Blinds or curtains"><span class="ic" data-ic="blinds"></span><span class="t">Blinds</span></label>
-      <label class="opt" tabindex="0"><input type="checkbox" value="Wall dashboard"><span class="ic" data-ic="tablet"></span><span class="t">Wall screen</span></label>
+      <label class="opt" tabindex="0"><input type="checkbox" value="Wall dashboard"><span class="ic" data-ic="tablet"></span><span><span class="t">Wall tablet</span><br><span class="d">£249.99</span></span><span class="tick"></span></label>
+      <label class="opt" tabindex="0"><input type="checkbox" value="Noise-level sensor"><span class="ic" data-ic="sound"></span><span><span class="t">Noise level</span><br><span class="d">£29.99 · measures volume only</span></span><span class="tick"></span></label>
+      <label class="opt" tabindex="0"><input type="checkbox" value="Smoke alarm with phone alerts"><span class="ic" data-ic="smoke"></span><span><span class="t">Smoke alerts</span><br><span class="d">£74.99</span></span><span class="tick"></span></label>
     </div>
+    <h3 class="qh">Add more devices</h3>
+    <p class="note">On top of your package or kit, at their normal prices. Leave at 0 if you're not sure: we'll suggest more with your 3D preview.</p>
+    <div class="qlist" id="qlist">
+<div class="qrow" data-dev="Smart radiator head"><span class="qn">Smart radiator head<small>£39.99 each</small></span><span class="qs"><button type="button" class="qb" data-d="-1" aria-label="One fewer smart radiator head">−</button><output class="qv" aria-live="polite">0</output><button type="button" class="qb" data-d="1" aria-label="One more smart radiator head">+</button></span></div>
+<div class="qrow" data-dev="Door and window sensor"><span class="qn">Door and window sensor<small>£14.99 each</small></span><span class="qs"><button type="button" class="qb" data-d="-1" aria-label="One fewer door and window sensor">−</button><output class="qv" aria-live="polite">0</output><button type="button" class="qb" data-d="1" aria-label="One more door and window sensor">+</button></span></div>
+<div class="qrow" data-dev="Temperature and humidity sensor"><span class="qn">Temperature and humidity sensor<small>£14.99 each</small></span><span class="qs"><button type="button" class="qb" data-d="-1" aria-label="One fewer temperature and humidity sensor">−</button><output class="qv" aria-live="polite">0</output><button type="button" class="qb" data-d="1" aria-label="One more temperature and humidity sensor">+</button></span></div>
+<div class="qrow" data-dev="Leak sensor"><span class="qn">Leak sensor<small>£14.99 each</small></span><span class="qs"><button type="button" class="qb" data-d="-1" aria-label="One fewer leak sensor">−</button><output class="qv" aria-live="polite">0</output><button type="button" class="qb" data-d="1" aria-label="One more leak sensor">+</button></span></div>
+<div class="qrow" data-dev="Motion sensor"><span class="qn">Motion sensor<small>£19.99 each</small></span><span class="qs"><button type="button" class="qb" data-d="-1" aria-label="One fewer motion sensor">−</button><output class="qv" aria-live="polite">0</output><button type="button" class="qb" data-d="1" aria-label="One more motion sensor">+</button></span></div>
+<div class="qrow" data-dev="Energy smart plug"><span class="qn">Energy smart plug<small>£19.99 each</small></span><span class="qs"><button type="button" class="qb" data-d="-1" aria-label="One fewer energy smart plug">−</button><output class="qv" aria-live="polite">0</output><button type="button" class="qb" data-d="1" aria-label="One more energy smart plug">+</button></span></div>
+<div class="qrow" data-dev="Smart bulb"><span class="qn">Smart bulb<small>£19.99 each</small></span><span class="qs"><button type="button" class="qb" data-d="-1" aria-label="One fewer smart bulb">−</button><output class="qv" aria-live="polite">0</output><button type="button" class="qb" data-d="1" aria-label="One more smart bulb">+</button></span></div>
+<div class="qrow" data-dev="Air quality sensor"><span class="qn">Air quality sensor<small>£59.99 each</small></span><span class="qs"><button type="button" class="qb" data-d="-1" aria-label="One fewer air quality sensor">−</button><output class="qv" aria-live="polite">0</output><button type="button" class="qb" data-d="1" aria-label="One more air quality sensor">+</button></span></div>
+<div class="qrow" data-dev="Whole-house energy monitor"><span class="qn">Whole-house energy monitor<small>£59.99 each</small></span><span class="qs"><button type="button" class="qb" data-d="-1" aria-label="One fewer whole-house energy monitor">−</button><output class="qv" aria-live="polite">0</output><button type="button" class="qb" data-d="1" aria-label="One more whole-house energy monitor">+</button></span></div>
+    </div>
+    <p class="qtot" id="qtot" hidden></p>
+    <label class="f" for="extraOther">Something else in mind? <small>(optional)</small></label>
+    <input type="text" id="extraOther" placeholder="E.g. a video doorbell, a smart lock, garden lights">
+    <p class="note">Tell us and we'll price it with your quote.</p>
     <label class="f">Do you use a voice assistant?</label>
     <div class="chips" data-group="voice">
-      <span class="chip" tabindex="0">Alexa</span><span class="chip" tabindex="0">Google</span><span class="chip" tabindex="0">Siri</span><span class="chip" tabindex="0">None</span>
+      <span class="chip" tabindex="0">A smart speaker</span><span class="chip" tabindex="0">My phone's assistant</span><span class="chip" tabindex="0">None</span>
     </div>
   </section>
 
@@ -240,8 +319,8 @@
     <p class="note">The square sockets on the back for a network cable. If they're all used, a small adapter sorts it.</p>
     <label class="f">How would you like support after it's set up?</label>
     <div class="opts" data-group="supportLevel" data-single>
-      <label class="opt" tabindex="0"><input type="checkbox" value="On request"><span class="ic" data-ic="hand"></span><span><span class="t">On request</span><br><span class="d">We only connect when you switch us on</span></span><span class="tick"></span></label>
-      <label class="opt" tabindex="0"><input type="checkbox" value="Remote care"><span class="ic" data-ic="shield"></span><span><span class="t">Remote care</span><br><span class="d">We can fix things straight away. You can switch us off any time</span></span><span class="tick"></span></label>
+      <label class="opt" tabindex="0"><input type="checkbox" value="On request"><span class="ic" data-ic="hand"></span><span><span class="t">Only when I ask</span><br><span class="d">We only connect when you switch us on. No phone alerts</span></span><span class="tick"></span></label>
+      <label class="opt" tabindex="0"><input type="checkbox" value="Remote care"><span class="ic" data-ic="shield"></span><span><span class="t">Optional monthly service</span> <span class="rec" hidden>Recommended for holiday lets</span><br><span class="d">£14.99 a month. Phone alerts need this. We watch your hub and fix things quickly. You can switch us off any time</span></span><span class="tick"></span></label>
       <label class="opt" tabindex="0"><input type="checkbox" value="Not sure yet"><span class="ic" data-ic="help"></span><span><span class="t">Not sure yet</span></span><span class="tick"></span></label>
     </div>
     <div class="promise"><span class="ico" data-ic="lock"></span><div><b>Either way, your network stays yours.</b>We only ever reach the smart home hub, never your other devices, and we never need your Wi-Fi password or router login.</div></div>
@@ -250,8 +329,8 @@
   <!-- Photos -->
   <section class="step" data-step="photos">
     <h2>Your floor plan and rooms</h2>
-    <p class="lead">This is what we build your 3D model from. A photo of a plan, an estate agent listing, or a hand sketch all work.</p>
-    <label class="f">Floor plan</label>
+    <p class="lead">This is what we build your 3D preview from. A photo of a plan, an estate agent listing, or a hand sketch all work.</p>
+    <label class="f">Floor plan <small>(up to 4 files)</small></label>
     <div class="drop" data-pick="plan" tabindex="0" role="button"><b>Add floor plan</b><span>Photo, screenshot or PDF</span></div>
     <input type="file" id="planInput" accept="image/*,application/pdf" multiple hidden>
     <div class="thumbs" id="planThumbs"></div>
@@ -260,18 +339,26 @@
     <input type="file" id="roomsInput" accept="image/*" multiple hidden>
     <div class="thumbs" id="roomsThumbs"></div>
     <p class="note">No floor plan to hand? Carry on, and we'll ask for it later.</p>
-  </section>
-
-  <!-- Final -->
-  <section class="step" data-step="final">
-    <h2>Last bit</h2>
     <label class="f">When are you thinking?</label>
     <div class="chips" data-group="timing" data-single>
       <span class="chip" tabindex="0">As soon as possible</span><span class="chip" tabindex="0">In 1 to 3 months</span><span class="chip" tabindex="0">Later this year</span><span class="chip" tabindex="0">Just curious</span>
     </div>
     <label class="f" for="notes">Anything else we should know? <small>(optional)</small></label>
     <textarea id="notes" placeholder="E.g. we have a dog, the bathroom always gets damp…"></textarea>
-    <p class="note">We'll only use your details to build and send your preview. Your photos are stored privately and never shared.</p>
+    <p class="note pnote">We'll use your answers and photos only to prepare your preview and quote. See our <a href="../privacy/">privacy notice</a>.</p>
+  </section>
+
+  <!-- Final -->
+  <section class="step" data-step="final">
+    <h2>Check your answers</h2>
+    <p class="lead">Look over what you told us. Tap Change to fix anything, then send it.</p>
+    <div class="sumry" id="sumry" aria-label="Check your answers"></div>
+    <div class="disc">
+      <label class="f" for="discount">Discount code <small>(optional)</small></label>
+      <input id="discount" name="discount" type="text" maxlength="30" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="E.g. WINTER25">
+      <p class="note">If you have a code, enter it here. We'll check it and take it off your quote.</p>
+    </div>
+    <p class="note pnote">We'll use your answers and photos only to prepare your preview and quote. See our <a href="../privacy/">privacy notice</a>.</p>
     <div class="err" id="err"></div>
   </section>
 
@@ -279,16 +366,17 @@
   <section class="step" data-step="done">
     <div class="done">
       <div class="big wait" id="doneIcon"></div>
-      <h1 id="doneTitle">Sending…</h1>
+      <h2 id="doneTitle">Sending…</h2>
       <p class="lead" id="doneText" style="margin:0 auto 22px">Uploading your photos. Please keep this page open.</p>
     </div>
   </section>
+<div class="nav"><div class="in">
+    <button class="btn ghost" id="back" type="button">Back</button>
+    <button class="btn primary" id="next" type="button">Let's start</button>
+  </div></div>
+  <footer class="sfoot"><a href="../terms/">Terms</a><span aria-hidden="true">·</span><a href="../privacy/">Privacy</a><span aria-hidden="true">·</span><a href="../security-notice/">Security notice</a><a class="mail" href="mailto:hello@bushbysmarthomes.co.uk">hello@bushbysmarthomes.co.uk</a></footer>
 </div>
 
-<div class="nav"><div class="in">
-  <button class="btn ghost" id="back" type="button">Back</button>
-  <button class="btn primary" id="next" type="button">Let's start</button>
-</div></div>
 
 <script>
 (function(){
@@ -321,6 +409,8 @@
     tv:'<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/>',
     tree:'<path d="M12 22v-6"/><path d="M12 2l6 8h-3l4 6H5l4-6H6z"/>',
     blinds:'<path d="M4 3h16M5 3v12M19 3v12"/><path d="M5 7h14M5 11h14M5 15h14"/><path d="M12 15v4"/>',
+    sound:'<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/>',
+    smoke:'<path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/><path d="M9 12l2 2 4-4"/>',
     tablet:'<rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="M12 16h.01"/>',
     hello:'<path d="M3 11l9-8 9 8"/><path d="M5 10v11h14V10"/><path d="M9 14c1.5 2 4.5 2 6 0"/>',
     out:'<path d="M14 4H6v16h8"/><path d="M11 12h10M17 8l4 4-4 4"/>',
@@ -337,21 +427,26 @@
   var steps = Array.prototype.slice.call(document.querySelectorAll('.step'));
   var i = 0, sending = false;
   var files = {plan:[], rooms:[]};
-  var MAX = {plan:4, rooms:12};
+  var MAX = {plan:4, rooms:12}, KIT='';
   var $ = function(id){return document.getElementById(id)};
 
   // Option cards and chips (click, Enter or Space)
   document.querySelectorAll('[data-group]').forEach(function(g){
     var single = g.hasAttribute('data-single');
+    var cap=g.previousElementSibling; while(cap && !cap.matches('label.f,h2')) cap=cap.previousElementSibling;  /* review 13: each group is named for screen readers */
+    g.setAttribute('role', single ? 'radiogroup' : 'group'); if(cap) g.setAttribute('aria-label', cap.textContent.replace(/\s*\(optional\)\s*/,'').trim());
     g.querySelectorAll('.opt,.chip').forEach(function(el){
       el.setAttribute('role', single ? 'radio' : 'checkbox'); el.setAttribute('aria-checked','false');
       var toggle=function(e){
         e.preventDefault();
+        if(el.classList.contains('inkit')) return;
         var on = !el.classList.contains('sel');
         if(single) g.querySelectorAll('.sel').forEach(function(s){s.classList.remove('sel');s.setAttribute('aria-checked','false')});
+        else if(on){ var none=/^(None|Not needed)$/.test(el.textContent.trim()); g.querySelectorAll('.sel').forEach(function(s){ if(none || /^(None|Not needed)$/.test(s.textContent.trim())){ s.classList.remove('sel'); s.setAttribute('aria-checked','false'); } }); }  /* review 14: "None" can't sit beside other answers */
         var now = single ? true : on;
         el.classList.toggle('sel', now); el.setAttribute('aria-checked', String(now));
         var e2=steps[i].querySelector('.err'); if(e2) e2.textContent='';
+        clearBad(g); save(); counter();
       };
       el.addEventListener('click', toggle);
       el.addEventListener('keydown', function(e){ if(e.key==='Enter'||e.key===' ') toggle(e); });
@@ -375,10 +470,10 @@
       var list=Array.prototype.slice.call(e.target.files||[]);
       e.target.value='';
       list.forEach(function(f){
-        if(files[kind].length>=MAX[kind]) return;
+        if(files[kind].length>=MAX[kind]){ var w=$(kind+'Thumbs'); if(w && !w.nextElementSibling.classList.contains('maxnote')){ var m=document.createElement('p'); m.className='note maxnote'; m.setAttribute('role','status'); m.textContent='That is the most we can take here ('+MAX[kind]+'). Email us any more.'; w.insertAdjacentElement('afterend',m);} return; }
         var item={name:f.name, type:f.type, ready:null};
         files[kind].push(item);
-        item.ready = prep(f).then(function(r){ item.data=r.data; item.type=r.type; item.thumb=r.thumb; draw(kind); return item; })
+        item.ready = prep(f).then(function(r){ item.data=r.data; item.type=r.type; item.thumb=r.thumb; draw(kind); saveFiles(); return item; })
           .catch(function(){ files[kind].splice(files[kind].indexOf(item),1); draw(kind); });
         draw(kind);
       });
@@ -410,7 +505,7 @@
       if(it.thumb){var im=document.createElement('img'); im.src=it.thumb; im.alt=''; d.appendChild(im);}
       else d.textContent = it.type==='application/pdf' ? 'PDF' : '…';
       var x=document.createElement('button'); x.type='button'; x.innerHTML=svg('x'); x.setAttribute('aria-label','Remove');
-      x.onclick=function(){files[kind].splice(idx,1);draw(kind)};
+      x.onclick=function(){files[kind].splice(idx,1);draw(kind);saveFiles()};
       d.appendChild(x); box.appendChild(d);
     });
   }
@@ -421,43 +516,101 @@
     var p=w.split('='); return picked(p[0]).indexOf(p[1])>-1;
   }
   function flow(){ return steps.filter(function(s){ return s.dataset.step!=='done' && active(s); }); }
+  function counter(){
+    if(steps[i].dataset.step==='done') return;
+    // 8 Dec 2026 (review 11): a total from step 1. Until "How is it used?" is answered, the guests step counts only if the kit is a Holiday Let
+    var known=picked('homeUse').length>0, let=known ? picked('homeUse').indexOf('Holiday let')>-1 : /Holiday Let/.test(KIT);
+    var base=steps.filter(function(s){ var w=s.getAttribute('data-when'); if(w&&w.indexOf('homeUse=')===0) return let; return s.dataset.step!=='done' && active(s); });
+    var total=base.length-1, pos=base.indexOf(steps[i]);
+    $('count').textContent = (pos>0) ? ('Step '+pos+' of '+total) : '';
+  }
+  var BACK2SUM=false;
+  function tidyKit(k){ return k.split(', ').map(function(x){ return x.replace(/^(\d+) x (.)/,function(m,n,c){ return n+' \u00d7 '+c.toLowerCase(); }); }).join(', '); }
+  function hasTablet(){ return picked('package').indexOf('Holiday Let')>-1 || /Holiday Let package|wall tablet/i.test(KIT); }
+  function extrasNoDup(){ return picked('extras').filter(function(x){ return !(x==='Wall dashboard' && hasTablet()); }); }  /* review 13: the tablet is never counted twice */
+  function kitTag(){ var t=$('kittag'); if(!t) return; var pk=picked('package').join(''); var m=KIT.match(/^([A-Za-z ]+) package/); var v=pk ? pk : (m ? m[1] : (KIT ? 'Your own kit' : '')); t.hidden=!v || steps[i].dataset.step==='welcome' || steps[i].dataset.step==='done'; t.textContent=v ? 'Your kit: '+v : ''; }
+  function renderSum(){
+    var box=$('sumry'); if(!box) return;
+    var esc=function(t){ var d=document.createElement('div'); d.textContent=t; return d.innerHTML; };
+    var j=function(a){ return a.filter(Boolean).join(', '); };
+    var on=function(n){ var e=document.querySelector('[data-step="'+n+'"]'); return e && active(e); };
+    var nf=files.plan.length, nr=files.rooms.length;
+    var rows=[
+      ['Contact','contact', j([$('name').value.trim(), $('email').value.trim()])],
+      ['Your kit','package', j([picked('package').join(''), KIT ? tidyKit(KIT).replace(/^[A-Za-z ]+ package,? ?/,'') : ''])],
+      ['Home','home', j([picked('homeType').join(''), picked('homeUse').join(''), picked('bedrooms').length ? picked('bedrooms').join('')+' bedrooms' : '', picked('floors').length ? picked('floors').join('')+(picked('floors').join('')==='1'?' floor':' floors') : ''])],
+      ['Heating','heating', j(picked('heating'))],
+      ['What you want','wants', j(picked('wants').concat(picked('energy').filter(function(x){return x!=='Not needed';}).map(function(x){ return 'Energy: '+x.toLowerCase(); })))],
+      ['Extras','extras', j(extrasNoDup().map(function(x){ return x==='Wall dashboard' ? 'Wall tablet' : x; }).concat(qty(),$('extraOther').value.trim() ? ['Something else: '+$('extraOther').value.trim()] : [],picked('voice').filter(function(x){return x!=='None';}).map(function(x){ return 'Voice: '+x.toLowerCase(); })))]
+    ];
+    if(on('letting')) rows.push(['Your guests','letting', j(picked('guest').concat(picked('calendar').length ? ['Online calendar: '+picked('calendar').join('').toLowerCase()] : []))]);
+    rows.push(['Support','support', j(picked('supportLevel').map(function(x){ return x==='Remote care' ? 'Monthly service' : x==='On request' ? 'Only when I ask' : x; }).concat($('router').value.trim() ? ['Router: '+$('router').value.trim()] : [], picked('port').length ? ['Spare socket: '+picked('port').join('').toLowerCase()] : []))]);
+    rows.push(['Plan and photos','photos', (nf||nr) ? j([nf ? nf+' floor plan file'+(nf>1?'s':'') : 'No floor plan yet', nr ? nr+' room photo'+(nr>1?'s':'') : '']) : 'None added yet. We\'ll ask for them later']);
+    rows.push(['Timing and notes','photos', j([picked('timing').join(''), $('notes').value.trim() ? '\u201c'+$('notes').value.trim().slice(0,120)+($('notes').value.trim().length>120?'\u2026':'')+'\u201d' : ''])]);
+    box.innerHTML='<dl>'+rows.map(function(r){ return '<div class="r"><dt>'+r[0]+'</dt><dd>'+(esc(r[2])||'None chosen')+'</dd><button type="button" class="chg" data-to="'+r[1]+'" aria-label="Change '+r[0].toLowerCase()+'">Change</button></div>'; }).join('')+'</dl>';
+    box.querySelectorAll('.chg').forEach(function(b){ b.onclick=function(){ BACK2SUM=true; show(steps.indexOf(document.querySelector('[data-step="'+b.getAttribute('data-to')+'"]'))); }; });
+  }
+  function tabletTile(){ var t=document.querySelector('[data-group="extras"] input[value="Wall dashboard"]'); if(!t) return; var o=t.closest('.opt'), inKit=hasTablet(); o.style.display=''; o.classList.toggle('inkit',inKit); o.setAttribute('aria-disabled',inKit?'true':'false'); if(inKit){ o.classList.remove('sel'); o.setAttribute('aria-checked','false'); } var d=o.querySelector('.d'); if(d) d.textContent=inKit ? 'Already in your Holiday Let kit' : '\u00a3249.99'; }
+  function recSvc(){ var r=document.querySelector('[data-group="supportLevel"] .rec'); if(r) r.hidden=picked('homeUse').indexOf('Holiday let')<0; }
   function show(n){
     steps[i].classList.remove('on'); i=n; steps[i].classList.add('on');
     var f=flow(), pos=f.indexOf(steps[i]), total=f.length-1; // welcome not counted
     var isDone=steps[i].dataset.step==='done';
-    $('count').textContent = (pos>0) ? ('Step '+pos+' of '+total) : '';
+    counter(); recSvc(); kitTag(); tabletTile(); if(steps[i].dataset.step==='final') renderSum();
     $('bar').style.width = isDone ? '100%' : (Math.max(pos,0)/(f.length)*100)+'%';
     $('back').style.display = (i===0||isDone) ? 'none':'block';
     $('next').style.display = isDone ? 'none':'block';
-    $('next').textContent = i===0 ? "Let's start" : (steps[i].dataset.step==='final' ? 'Send' : 'Next');
+    $('next').textContent = i===0 ? "Let's start" : (steps[i].dataset.step==='final' ? 'Send' : (BACK2SUM ? 'Back to your answers' : 'Next'));
     window.scrollTo(0,0);
+    if(!isDone) save();
   }
   function go(dir){
+    var rb=$('restore'); if(rb) rb.style.display='none';
     var f=flow(), pos=f.indexOf(steps[i]), t=f[pos+dir];
     if(t) show(steps.indexOf(t));
   }
   function check(){
-    var s=steps[i].dataset.step, msg='';
+    // 8 Dec 2026 (review 13): every problem on the step is shown at once; the first one gets the focus
+    var s=steps[i].dataset.step, errs=[];
+    var grp=function(n){ return document.querySelector('[data-group="'+n+'"]'); };
     if(s==='contact'){
-      if(!$('name').value.trim()) msg='Please add your name.';
-      else if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test($('email').value.trim())) msg='Please check your email address.';
+      if(!$('name').value.trim()) errs.push([$('name'),'Please add your name.']);
+      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test($('email').value.trim())) errs.push([$('email'),'Please check your email address, for example name@example.com.']);
     }
-    if(s==='home' && !picked('homeType').length) msg='Please pick a home type.';
-    else if(s==='home' && !picked('homeUse').length) msg='Please pick how the home is used.';
-    if(s==='heating' && !picked('heating').length) msg='Please pick one (or "Not sure").';
-    if(s==='wants' && !picked('wants').length && !picked('energy').filter(function(x){return x!=='Not needed'}).length) msg='Please tick at least one.';
-    if(msg){ alertIn(msg); return false; }
-    return true;
+    if(s==='home' && !picked('homeType').length) errs.push([grp('homeType'),'Please pick a home type.']);
+    if(s==='home' && !picked('homeUse').length) errs.push([grp('homeUse'),'Please pick how the home is used.']);
+    if(s==='heating' && !picked('heating').length) errs.push([grp('heating'),'Please pick one (or "Not sure").']);
+    if(s==='wants' && !picked('wants').length && !picked('energy').filter(function(x){return x!=='Not needed'}).length) errs.push([grp('wants'),'Please tick at least one.']);
+    errs.slice().reverse().forEach(function(e,k){ fieldErr(e[0],e[1],k!==errs.length-1); });
+    return !errs.length;
+  }
+  function clearBad(el){
+    if(!el) return;
+    el.classList.remove('bad'); el.removeAttribute('aria-invalid');
+    var n=el.nextElementSibling; if(n && n.classList.contains('ferr')) n.remove();
+  }
+  function fieldErr(el,msg,quiet){
+    if(!el){ return alertIn(msg); }
+    clearBad(el);
+    var m=document.createElement('p'); m.className='ferr'; m.setAttribute('role','alert');
+    m.id='ferr-'+(el.id||el.getAttribute('data-group')); m.textContent=msg;
+    el.insertAdjacentElement('afterend',m);
+    if(el.matches('input,textarea')){ el.setAttribute('aria-invalid','true'); el.setAttribute('aria-describedby',m.id); if(!quiet) el.focus({preventScroll:true}); }
+    else el.classList.add('bad');
+    if(quiet) return;
+    (el.previousElementSibling && el.previousElementSibling.matches('label.f') ? el.previousElementSibling : el).scrollIntoView({behavior:'smooth',block:'center'});  /* review 12: keeps the step counter in view */
+    setTimeout(function(){ m.scrollIntoView({behavior:'smooth',block:'nearest'}); },350);  /* keep the message clear of the Back/Next bar */
   }
   function alertIn(msg){
     var e=steps[i].querySelector('.err');
     if(!e){ e=document.createElement('div'); e.className='err'; e.setAttribute('role','alert'); steps[i].appendChild(e); }
-    e.textContent=msg;
+    e.textContent=msg; e.scrollIntoView({behavior:'smooth',block:'nearest'});
   }
   $('next').onclick=function(){
     if(sending) return;
     if(!check()) return;
     if(steps[i].dataset.step==='final') return send();
+    if(BACK2SUM){ BACK2SUM=false; return show(steps.indexOf(document.querySelector('[data-step="final"]'))); }
     go(1);
   };
   $('back').onclick=function(){ if(i>0 && !sending) go(-1); };
@@ -485,10 +638,12 @@
     var answers={
       name:$('name').value.trim(), email:$('email').value.trim(), town:$('town').value.trim(), phone:$('phone').value.trim(),
       homeType:picked('homeType').join(''), homeUse:picked('homeUse').join(''), bedrooms:picked('bedrooms').join(''), floors:picked('floors').join(''),
-      heating:picked('heating').join(''), wants:picked('wants'), energy:picked('energy').join(''), extras:picked('extras'), voice:picked('voice'),
+      heating:picked('heating').join(''), wants:picked('wants'), energy:picked('energy').join(''), extras:extrasNoDup().concat(qty(),$('extraOther') && $('extraOther').value.trim() ? ['Other: '+$('extraOther').value.trim()] : []), voice:picked('voice'),
       guest:lettingOn?picked('guest'):[], calendar:lettingOn?picked('calendar').join(''):'',
       router:$('router').value.trim(), port:picked('port').join(''), supportLevel:picked('supportLevel').join(''),
-      timing:picked('timing').join(''), notes:$('notes').value.trim(),
+      timing:picked('timing').join(''), package:picked('package').join(''),
+      discountCode:$('discount').value.trim().toUpperCase(),
+      notes:($('discount').value.trim() ? 'Discount code: '+$('discount').value.trim().toUpperCase()+'\n' : '')+(picked('package').length ? 'Package: '+picked('package').join('')+'\n' : '')+(KIT ? 'Kit from the price page: '+KIT+'\n' : '')+$('notes').value.trim(),
       planCount:files.plan.length, roomCount:files.rooms.length
     };
     show(steps.length-1);
@@ -515,11 +670,12 @@
       var fin=function(t){ return call('finishSurvey', token, sent, all.length).catch(function(e){ if(t>1) return new Promise(function(r){setTimeout(r,2000)}).then(function(){return fin(t-1)}); throw e; }); };
       return fin(3);
     }).then(function(){
+      forget();
       var first=answers.name.split(' ')[0];
-      if(failed) done('check','Thank you, '+first+'!', sent+' of '+all.length+' photos arrived. We\'ll email you to collect the rest, then build your 3D model.');
+      if(failed) done('check','Thank you, '+first+'!', sent+' of '+all.length+' photos arrived. We\'ll email you to collect the rest, then build your 3D preview.');
       else done('check','Thank you, '+first+'!', files.plan.length
-        ? "We've got everything. We'll build your 3D model and email it to you, usually within a few days."
-        : "We've got your answers. We'll email you shortly to ask for a floor plan, then build your 3D model.");
+        ? "We've got everything. We'll build your 3D preview and email it to you, usually within a few days."
+        : "We've got your answers. We'll email you shortly to ask for a floor plan, then build your 3D preview.");
     }).catch(function(){
       done('warn','Something went wrong', token
         ? "Your answers arrived, but some photos didn't upload. Don't worry, we'll email you to collect them."
@@ -527,7 +683,94 @@
       if(!token){ sending=false; $('next').disabled=false; setTimeout(function(){show(steps.indexOf(document.querySelector('[data-step="final"]')))},2500); }
     });
   }
+  // Keep answers on this device until they're sent, so a reload or a trip to the photo library loses nothing
+  var KEY='bsh-survey-v1', DB='bsh-survey', dirty=false, restoring=true;  // stays true until restore() has read the saved copy
+  var TEXT=['name','email','town','phone','router','notes','extraOther','discount'];
+
+  // 9 Dec 2026 (Matt): extra devices with + and −; prices from the Tracker (Prices tab, 9 Dec 2026)
+  var QMAX=20;
+  function qty(){ var o=[]; document.querySelectorAll('.qrow').forEach(function(r){ var n=+r.querySelector('.qv').textContent; if(n) o.push(n+' \u00d7 '+r.getAttribute('data-dev')); }); return o; }
+  function qtyTotal(){ var t=0; document.querySelectorAll('.qrow').forEach(function(r){ var n=+r.querySelector('.qv').textContent, p=parseFloat(r.querySelector('small').textContent.replace(/[^0-9.]/g,'')); t+=n*p; }); return t; }
+  function qDraw(r,n){ r.querySelector('.qv').textContent=n; r.classList.toggle('has',n>0); r.querySelector('[data-d="-1"]').disabled=n<=0; r.querySelector('[data-d="1"]').disabled=n>=QMAX;
+    var t=qtyTotal(), el=$('qtot'); if(el){ el.hidden=!t; el.textContent='Extra devices: \u00a3'+t.toFixed(2); } }
+  document.querySelectorAll('.qrow').forEach(function(r){ qDraw(r,0); r.querySelectorAll('.qb').forEach(function(b){ b.addEventListener('click',function(){ var n=Math.max(0,Math.min(QMAX,+r.querySelector('.qv').textContent+(+b.getAttribute('data-d')))); qDraw(r,n); save(); }); }); });
+  function save(){
+    if(restoring) return;
+    var st={t:Date.now(), step:i, text:{}, groups:{}};
+    TEXT.forEach(function(id){ var el=$(id); if(el) st.text[id]=el.value; });
+    document.querySelectorAll('[data-group]').forEach(function(g){
+      var all=g.querySelectorAll('.opt,.chip'), on=[];
+      all.forEach(function(el,k){ if(el.classList.contains('sel')) on.push(k); });
+      st.groups[g.getAttribute('data-group')]=on;
+    });
+    st.qty={}; document.querySelectorAll('.qrow').forEach(function(r){ var n=+r.querySelector('.qv').textContent; if(n) st.qty[r.getAttribute('data-dev')]=n; });
+    dirty = i>0 || TEXT.some(function(id){ return st.text[id]; });
+    try{ localStorage.setItem(KEY, JSON.stringify(st)); }catch(e){}
+  }
+  function idb(){
+    return new Promise(function(res,rej){
+      if(!window.indexedDB) return rej();
+      var r=indexedDB.open(DB,1);
+      r.onupgradeneeded=function(){ r.result.createObjectStore('files'); };
+      r.onsuccess=function(){ res(r.result); }; r.onerror=function(){ rej(r.error); };
+    });
+  }
+  function saveFiles(){
+    if(restoring) return;
+    var data={}; ['plan','rooms'].forEach(function(k){ data[k]=files[k].filter(function(it){return it.data}).map(function(it){ return {name:it.name,type:it.type,data:it.data,thumb:it.thumb}; }); });
+    idb().then(function(db){ var tx=db.transaction('files','readwrite'); tx.objectStore('files').put(data,'all'); }).catch(function(){});
+    dirty=true;
+  }
+  function forget(){
+    try{ localStorage.removeItem(KEY); }catch(e){}
+    idb().then(function(db){ db.transaction('files','readwrite').objectStore('files').delete('all'); }).catch(function(){});
+    dirty=false;
+  }
+  function restore(){
+    var st=null; try{ st=JSON.parse(localStorage.getItem(KEY)||'null'); }catch(e){}
+    if(!st || Date.now()-st.t > 14*864e5){ restoring=false; forget(); return; }
+    TEXT.forEach(function(id){ if($(id) && st.text[id]!=null) $(id).value=st.text[id]; });
+    Object.keys(st.groups||{}).forEach(function(n){
+      var g=document.querySelector('[data-group="'+n+'"]'); if(!g) return;
+      var all=g.querySelectorAll('.opt,.chip');
+      (st.groups[n]||[]).forEach(function(k){ if(all[k]){ all[k].classList.add('sel'); all[k].setAttribute('aria-checked','true'); } });
+    });
+    Object.keys(st.qty||{}).forEach(function(d){ var r=document.querySelector('.qrow[data-dev="'+d+'"]'); if(r) qDraw(r,Math.min(QMAX,+st.qty[d]||0)); });
+    idb().then(function(db){
+      return new Promise(function(res){ var r=db.transaction('files').objectStore('files').get('all'); r.onsuccess=function(){res(r.result)}; r.onerror=function(){res(null)}; });
+    }).then(function(data){
+      if(!data) return;
+      ['plan','rooms'].forEach(function(k){ files[k]=(data[k]||[]).map(function(it){ it.ready=Promise.resolve(it); return it; }); draw(k); });
+    }).catch(function(){});
+    var target=steps[st.step]; restoring=false;
+    if(target && target.dataset.step!=='done' && active(target) && st.step>0){ show(st.step); $('restore').style.display='block'; }
+    dirty=true;
+  }
+  TEXT.forEach(function(id){ var el=$(id); if(el) el.addEventListener('input',function(){ clearBad(el); save(); }); });
+  $('restart').onclick=function(){ if(!confirm('Start again? Your answers and photos on this device will be cleared.')) return; forget(); location.reload(); };
+  window.addEventListener('beforeunload',function(e){
+    if(dirty && !sending && (files.plan.length || files.rooms.length)){ e.preventDefault(); e.returnValue=''; }
+  });
   show(0);
+  restore();
+  // a kit built on the price page arrives as ?kit=… and starts the notes (8 Dec 2026)
+  try{
+    var kit=new URLSearchParams(location.search).get('kit');
+    if(kit && $('notes')){
+      KIT=kit.slice(0,400);  /* added to the notes when the survey is sent, so the customer's own box stays theirs (8 Dec 2026, review 7) */
+      var kb=document.createElement('p'); kb.className='kitnote'; kb.textContent='Your kit from the price page: '+kit.slice(0,400).split(', ').map(function(x){ return x.replace(/^(\d+) x (.)/,function(m,n,c){ return n+' \u00d7 '+c.toLowerCase(); }); }).join(', ')+'. We\'ll start your preview from this.';
+      var w=document.querySelector('.step[data-step="welcome"] p.lead'); if(w) w.insertAdjacentElement('afterend',kb); kitTag();
+      // a package chosen on the price page is ticked here too, unless they already picked one
+      var pg=document.querySelector('[data-group="package"]');
+      if(pg){  /* 8 Dec 2026 (review 11): the kit just chosen on the price page wins over an older saved answer */
+        pg.querySelectorAll('.sel').forEach(function(o){ o.classList.remove('sel'); o.setAttribute('aria-checked','false'); });
+        var pick=null;
+        pg.querySelectorAll('.opt').forEach(function(o){ var v=o.querySelector('input').value; if(kit.indexOf(v+' package')===0) pick=o; });
+        if(!pick && kit.indexOf(' package')<0) pg.querySelectorAll('.opt').forEach(function(o){ if(o.querySelector('input').value==='Build my own kit') pick=o; });
+        if(pick){ pick.classList.add('sel'); pick.setAttribute('aria-checked','true'); save(); }
+      }
+    }
+  }catch(e){}
 })();
 </script>
 </body>
