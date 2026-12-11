@@ -19,5 +19,6 @@ Every change gets a new number, chosen by these rules and nothing else. The corn
 
 ## History
 - 3.0.1 to 3.0.19: before these rules, every engine change raised the last number. They keep those numbers.
-- 3.1.0 (11 Dec 2026): first version under these rules.
-- Homes: Copenhagen b (b20 live), Katharine k (k2 released).
+- 3.1.0 (11 Dec 2026): first version under these rules (furniture lowering in 10 cm steps, version label).
+- 3.1.1 (11 Dec 2026): PATCH, fix to 3.1.0: furniture bends down smoothly as one closed shape; you no longer see inside cupboards.
+- Homes: Copenhagen b (b22 live), Katharine k (k4 released).
