@@ -1,0 +1,23 @@
+# Bushby 3D model: version rules (set 11 Dec 2026, Matt: "Make a system and stick to it")
+
+Every change gets a new number, chosen by these rules and nothing else. The corner label shows both numbers: **V<engine> · <model>**, e.g. `V3.1.0 · k3`. The tablet reports the same text to Home Assistant.
+
+## Engine version: MAJOR.MINOR.PATCH (window.__bzEngine)
+- **MAJOR**: a new engine generation. Raise it only when homes' parts must be rebuilt for the new engine to work. MINOR and PATCH go back to 0.
+- **MINOR**: a change you can see or use. Something looks or behaves differently, or there's a new feature (e.g. furniture lowering with the walls, a new page, a new kind of pin). PATCH goes back to 0.
+- **PATCH**: a fix or small adjustment with no new behaviour (a wrong colour, a label that overlaps, a crash).
+- One version per published engine. Never re-publish a changed engine under an old number.
+- Every new engine is published as app/engine/engine-<version>.txt, set in hub-files.json, copied to the laptop master, and logged in README.txt with its version, what changed and why.
+
+## Model version, per home (house.json model part `v`)
+- A letter for the home plus a number: Copenhagen **b**, Katharine **k**. A new home gets the next free letter, recorded here.
+- Raise it by one every time that home's model files change: a re-bake, re-processing or a changed atlas. It also makes phones and tablets fetch the new files instead of cached ones.
+- Model numbers never go back and are never re-used.
+
+## Release folders
+- Named by date and time (`Release\YYYY-MM-DD HHMM`), with MD5.txt inside. README.txt and the Notion Homes row name the engine and model version in each.
+
+## History
+- 3.0.1 to 3.0.19: before these rules, every engine change raised the last number. They keep those numbers.
+- 3.1.0 (11 Dec 2026): first version under these rules.
+- Homes: Copenhagen b (b20 live), Katharine k (k2 released).
