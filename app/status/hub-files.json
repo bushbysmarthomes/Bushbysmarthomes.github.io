@@ -2,7 +2,7 @@
  "about": "The newest version of the Bushby files every hub should run (app/pi/bushby_status.yaml and app/pi/bushby_updates.yaml). Change the matching number here whenever one of those files changes. \"engine\" is the newest 3D model engine (Engine 3.0); a home whose model reports an older one is flagged. \"engine_md5\" is the check number of app/engine/engine-<engine>.txt, which the hub checks before using it; \"engine_notes\" is shown in the update sheet.",
  "status": "2026-12-10b",
  "updates": "2026-12-10b",
- "engine": "3.8.1",
- "engine_md5": "432a5b68879abcb65564398f4f7aff4c",
- "engine_notes": "3.8.1: very dark wall pixels take their own paint, not light grey (white blobs on dark walls); a bulb inside a hidden pendant shade hides too (floating white dots)."
+ "engine": "3.8.2",
+ "engine_md5": "74f69a50d34771b551160e8e5b17ccbd",
+ "engine_notes": "3.8.2: in the evening only near-black pixels count as dark, so lit stair treads and walls no longer show speckles. Includes 3.8.1: dark walls keep their paint; bulbs in hidden pendants hide."
 }
