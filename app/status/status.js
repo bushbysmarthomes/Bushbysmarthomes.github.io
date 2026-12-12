@@ -1461,11 +1461,13 @@
     state.keys = (load(STORE_KEYS, []) || []).filter(function (k) { return k && typeof k.key === "string"; });
     state.view = load(STORE_VIEW, "board") === "dash" ? "dash" : "board";
     document.querySelectorAll("#views [data-view]").forEach(function (b) { b.addEventListener("click", function () { setView(b.getAttribute("data-view")); }); });
-    if (window.BushbyDash) window.BushbyDash.attach({
+    var dashHooks = {
       el: el, homes: function () { return state.homes.filter(function (h) { return state.project === "all" || h.project === state.project; }); },
       cachedBody: cachedBody, parseBody: parseBody, filesBehind: filesBehind, vcmp: vcmp, api: api,
       hubFiles: function () { return state.hubFiles; }, demo: function () { return DEMO; }, loaded: function () { return !!state.loadedAt; }
-    });
+    };
+    if (window.BushbyDash) window.BushbyDash.attach(dashHooks);
+    if (window.BushbyHistory) window.BushbyHistory.attach(dashHooks);
     forget("bushby-status:filter"); // older versions remembered a filter; it could hide homes
     $("refresh").addEventListener("click", refresh);
     $("updates-jump").addEventListener("click", openUpdates);

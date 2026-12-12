@@ -121,7 +121,28 @@
     return rest(home, "POST", "/api/services/script/turn_on", { entity_id: "script.bushby_update_files", variables: v });
   }
 
+  // History (13 Dec 2026): read-only. A template call for the list of things to chart, the recorder's hourly or
+  // 5-minute statistics over the websocket, and raw history (REST) for the few entities that change rarely.
+  function template(home, tpl) {
+    return rest(home, "POST", "/api/template", { template: tpl }, true);
+  }
+  function statistics(home, ids, startISO, period) {
+    return auth(home).then(function (a) {
+      if (!window.HAWS.createConnection) throw new Error("no websocket");
+      return window.HAWS.createConnection({ auth: a }).then(function (conn) {
+        var done = function (v) { try { conn.close(); } catch (e) { /* ignore */ } return v; };
+        return conn.sendMessagePromise({ type: "recorder/statistics_during_period", start_time: startISO, statistic_ids: ids, period: period, types: ["min", "max", "mean"] })
+          .then(done, function (e) { done(); throw new Error((e && e.message) || "statistics failed"); });
+      }, function () { throw new Error("no connection"); });
+    });
+  }
+  function historyOf(home, ids, startISO) {
+    if (!ids.length) return Promise.resolve([]);
+    return rest(home, "GET", "/api/history/period/" + encodeURIComponent(startISO) + "?filter_entity_id=" + encodeURIComponent(ids.join(",")) + "&minimal_response&no_attributes");
+  }
+
   window.BushbyHubs = {
+    template: template, statistics: statistics, historyOf: historyOf,
     normalise: normalise, address: address, setAddress: setAddress, signedIn: signedIn, forget: forget,
     signIn: signIn, finishSignIn: finishSignIn, read: read, install: install, engine: engine, files: files
   };

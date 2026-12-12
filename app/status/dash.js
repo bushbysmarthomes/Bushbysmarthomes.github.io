@@ -111,20 +111,18 @@
       upd += r.p.updates ? r.p.updates.n : 0;
     });
     var need = n.attention + n.late + n.offline;
-    var tiles = el("div", { class: "kpis" }, [
-      kpi("Homes", R.length, null),
-      kpi("All good", n.ok, n.ok === R.length && R.length ? "ok" : null),
-      kpi("Need you", need, need ? (n.offline ? "down" : "warn") : "ok"),
-      kpi("Devices watched", devices, null, reported < R.length ? "from " + plural(reported, "home", "homes") : null),
-      kpi("Devices offline", offline, offline ? "warn" : "ok"),
-      kpi("Updates waiting", upd, null)
+    var facts = el("p", { class: "facts" }, [
+      el("b", { text: plural(R.length, "home", "homes") }), need ? " · " : "", need ? el("b", { class: n.offline ? "t-down" : "t-warn", text: need + " need you" }) : null,
+      " · " + plural(devices, "device", "devices") + " watched" + (reported < R.length ? " (from " + reported + " reports)" : ""),
+      offline ? " · " : "", offline ? el("b", { class: "t-warn", text: offline + " offline" }) : null,
+      " · " + plural(upd, "update", "updates") + " waiting"
     ]);
     // one stacked bar: every home, coloured by its state (2px gaps), with a legend that names and counts each state
     var total = R.length || 1, x = 0, W = 1000, segs = [];
     KINDS.forEach(function (s) {
       if (!n[s.k]) return;
       var w = n[s.k] / total * W;
-      var r = svg("rect", { x: (x + 1).toFixed(1), y: 0, width: Math.max(1, w - 2).toFixed(1), height: 18, rx: 4, class: "fill-" + s.cls });
+      var r = svg("rect", { x: (x + 1).toFixed(1), y: 0, width: Math.max(1, w - 2).toFixed(1), height: 18, class: "fill-" + s.cls });
       segs.push(tipOn(r, s.label + ": " + plural(n[s.k], "home", "homes")));
       x += w;
     });
@@ -132,7 +130,7 @@
     var legend = el("ul", { class: "dlegend" }, KINDS.filter(function (s) { return n[s.k]; }).map(function (s) {
       return el("li", null, [el("span", { class: "sw fill-" + s.cls }), s.label + " ", el("b", { text: String(n[s.k]) })]);
     }));
-    return card("Fleet", "Every home on the board, live", [tiles, bar, legend],
+    return card("All homes", null, [facts, bar, legend],
       { head: ["State", "Homes"], rows: KINDS.filter(function (s) { return n[s.k]; }).map(function (s) { return [s.label, n[s.k]]; }) }, { wide: true });
   }
   function kpi(label, value, tone, note) {
@@ -184,7 +182,8 @@
     var by = {}; ISSUES.forEach(function (i) { by[i.k] = []; });
     R.forEach(function (r) { issueList(r).forEach(function (k) { if (by[k]) by[k].push(r.name); }); });
     var total = R.length || 1;
-    var hit = ISSUES.filter(function (i) { return by[i.k].length; }).sort(function (a, b) { return by[b.k].length - by[a.k].length; });
+    var TONE = { down: 0, warn: 1, info: 2 };
+    var hit = ISSUES.filter(function (i) { return by[i.k].length; }).sort(function (a, b) { return TONE[a.tone] - TONE[b.tone] || by[b.k].length - by[a.k].length; });
     var none = ISSUES.filter(function (i) { return !by[i.k].length; });
     var list = el("ul", { class: "hbars" }, hit.map(function (i) {
       var n = by[i.k].length, pct = n / total * 100;
@@ -201,7 +200,7 @@
     var body = hit.length ? [list] : [el("p", { class: "dgood", text: "No problems at any home." })];
     if (none.length && hit.length) body.push(el("p", { class: "dnote", text: "No home has: " + none.map(function (i) { return i.label.toLowerCase(); }).join(", ") + "." }));
     if (R.some(function (r) { return !r.p && r.kind !== "offline" && r.kind !== "late"; })) body.push(el("p", { class: "dnote", text: "Homes without a full report (read-only key or not reporting yet) only count for offline and late." }));
-    return card("Issues", "How many homes have each problem", body,
+    return card("Problems now", "How many homes have each, worst first", body,
       { head: ["Issue", "Homes", "Which"], rows: hit.map(function (i) { return [i.label, by[i.k].length, by[i.k].join(", ")]; }) });
   }
 
@@ -336,24 +335,9 @@
       if (wb) body = body.concat(wb);
       if (ws) body.push(ws);
     }
-    // weakest links across every home
-    var worst = all.slice().sort(function (a, b) {
-      var sa = a.v === null ? -1 : a.z ? a.v / 255 : (a.v + 100) / 70, sb = b.v === null ? -1 : b.z ? b.v / 255 : (b.v + 100) / 70;
-      return sa - sb;
-    }).slice(0, 8);
-    body.push(el("h4", { class: "dh4", text: "Weakest links" }));
-    body.push(el("ol", { class: "worst" }, worst.map(function (d) {
-      var b = d.v === null ? "off" : d.z ? band(ZB, d.v) : band(WB, d.v);
-      return el("li", null, [
-        el("span", { class: "sw sig-" + b }),
-        el("span", { class: "w-n", text: d.n }),
-        el("span", { class: "w-h", text: d.home + " · " + (d.z ? "Zigbee" : "Wi-Fi") }),
-        el("span", { class: "w-v", text: d.v === null ? "offline" : d.z ? String(d.v) : d.v + " dBm" })
-      ]);
-    })));
     var missing = R.filter(function (r) { return r.p && !r.p.zigbee && !r.p.wifi; }).map(function (r) { return r.name; });
     if (missing.length) body.push(el("p", { class: "dnote", text: "Not reporting signal yet (older Bushby files): " + missing.join(", ") + "." }));
-    return card("Signal strength", "Every device at every home, weakest first", body,
+    return card("Signal now", "Every device at every home, weakest first", body,
       { head: ["Home", "Device", "Radio", "Signal"], rows: all.slice().sort(function (a, b) { return (a.home.localeCompare(b.home)) || ((a.v === null ? -999 : a.v) - (b.v === null ? -999 : b.v)); })
         .map(function (d) { return [d.home, d.n, d.z ? "Zigbee" : "Wi-Fi", d.v === null ? "offline" : d.z ? d.v : d.v + " dBm"]; }) });
   }
@@ -400,7 +384,7 @@
       ]));
     });
     if (!body.length) return null;
-    return card("Hubs", "Each hub against its limit (dashed line)", body, { head: ["Measure", "Home", "Value"], rows: table });
+    return card("Hub health", "Each hub now, against its limit (dashed line)", body, { head: ["Measure", "Home", "Value"], rows: table });
   }
 
   /* ---------- 5. health over 7 days, from Healthchecks.io ----------
@@ -538,7 +522,7 @@
       { title: "Bushby files", get: function (p) { return p.files ? (p.files.status === p.files.updates ? p.files.status : p.files.status + " / " + p.files.updates) : null; } }
     ];
     var hf = S.hubFiles() || {};
-    var newest = { "3D model engine": hf.engine, "Bushby files": hf.status && hf.status === hf.updates ? hf.status : null };
+    var newest = { "3D model engine": hf.engine, "Bushby files": hf.status ? (hf.status === hf.updates ? hf.status : hf.status + " / " + hf.updates) : null };
     var body = [], table = [];
     groups.forEach(function (g) {
       var m = {};
@@ -550,7 +534,7 @@
         el("ul", { class: "vchips" }, vs.map(function (v) {
           table.push([g.title, v, m[v].join(", ")]);
           var old = newest[g.title] && v !== newest[g.title];
-          return el("li", { class: old ? "old" : null }, [el("b", { text: v }), " " + m[v].join(", ")]);
+          return el("li", { class: old ? "old" : null }, [old ? el("span", { class: "vdot", title: "Older than the newest" }) : null, el("b", { text: v }), " " + m[v].join(", "), old ? el("span", { class: "vold", text: " · update ready" }) : null]);
         }))
       ]));
     });
@@ -594,6 +578,7 @@
     box.textContent = "";
     if (!R.length) { box.appendChild(el("p", { class: "dnote", text: S.loaded() ? "No homes on the board yet." : "Loading…" })); return; }
     [fleetCard(R), issuesCard(R), signalCard(R), measureCard(R, now), uptimeCard(R, now), versionsCard(R)].forEach(function (c) { if (c) box.appendChild(c); });
+    if (window.BushbyHistory) { var hc = window.BushbyHistory.card(); if (hc) box.appendChild(hc); }
     box.querySelectorAll("details.dtab").forEach(function (d, i) { if (keep[i]) d.open = true; });
     box.appendChild(el("p", { class: "dnote dfoot", text: "Live: redraws with the board every minute while open. Each hub reports every 15 minutes." }));
   }
