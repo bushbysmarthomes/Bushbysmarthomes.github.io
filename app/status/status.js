@@ -124,8 +124,8 @@
       if ((m = /^3D model:\s*(.*)$/i.exec(t))) { var ev = /engine\s+(\d+(?:\.\d+)+)/i.exec(m[1]); out.model = { text: m[1].trim(), engine: ev ? ev[1] : null }; return; }  /* 10 Dec 2026: Engine 3.0 version */
       if ((m = /^(Zigbee|Wi-Fi) signal \((\d+)\):\s*(.*)$/i.exec(t))) {  /* 12 Dec 2026: each device's signal, weakest first */
         var sig = listOf(m[3]).map(function (x) {
-          var d = /^(.*) (-?\d+|offline)$/.exec(x);
-          return d ? { n: d[1], v: d[2] === "offline" ? null : +d[2] } : null;
+          var d = /^(.*) (-?\d+|offline|no reading)$/.exec(x);
+          return d ? (d[2] === "no reading" ? { n: d[1], v: null, wait: true } : { n: d[1], v: d[2] === "offline" ? null : +d[2] }) : null;
         }).filter(Boolean);
         out[/^zigbee/i.test(m[1]) ? "zigbee" : "wifi"] = { n: +m[2], list: sig };
         return;
@@ -701,8 +701,10 @@
     if (w.length) bits.push("Wi-Fi: " + (wOn.length ? "weakest " + wOn[0].v + " dBm" : "offline"));
     zWeak.forEach(function (d) { more.push(d.n + ": link quality " + d.v + " (weak)"); });
     wWeak.forEach(function (d) { more.push(d.n + ": " + d.v + " dBm (" + (d.v < -85 ? "very weak, drops out" : "weak") + ")"); });
-    w.filter(function (d) { return d.v === null; }).forEach(function (d) { more.push(d.n + ": not connected right now"); });
-    if (zWeak.length || wWeak.length || w.some(function (d) { return d.v === null; })) s = "warn";
+    w.filter(function (d) { return d.v === null && !d.wait; }).forEach(function (d) { more.push(d.n + ": not connected right now"); });
+    var zWait = z.filter(function (d) { return d.wait; });
+    if (zWait.length) more.push(plural(zWait.length, "Zigbee device has", "Zigbee devices have") + " no signal reading yet (they report it next time they check in): " + zWait.map(function (d) { return d.n; }).join(", "));
+    if (zWeak.length || wWeak.length || w.some(function (d) { return d.v === null && !d.wait; })) s = "warn";
     return { s: s, value: bits.join(" · ") || "Nothing reported", more: more.length ? more : null };
   }
 
@@ -1425,7 +1427,7 @@
   /* ---------- demo data (only with ?demo) ---------- */
   var DEMO_BODIES = {
     "bsh-demo1": "Home Assistant 2026.11.1\nDevices offline (2): Outdoor temp, Bedroom 3 Temp\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (2): Home Assistant Core 2026.12.0, Tailscale 0.31.1",
-    "bsh-demo2": "Home Assistant 2026.11.1\nDevices offline (0): none\nBatteries under 20% (1): Kitchen leak sensor battery (12%)\nBackup: Last backup 61 hours ago; Google Drive copy 70 hours old\nHeating (0): OK\nStorage: only 9% free (2.6 of 29 GB)\nHub temperature: 78 °C (over 75 °C)\nDevices watched (18)\nLowest battery: Kitchen leak sensor (12%)\nBackup times: hub " + new Date(Date.now() - 61 * 3600e3).toISOString() + ", Google Drive " + new Date(Date.now() - 70 * 3600e3).toISOString() + "\nIntegrations running (20 of 22)\nIntegrations failed (1): Hive (setup error)\nIntegrations retrying (1): Living room TV\nBushby files: status 2026-12-09d, updates missing\nZigbee signal (15): Garage door sensor 31, Garden leak sensor 44, Bedroom radiator 66, Hall radiator 69, Kitchen plug 72, Landing plug 72, Office radiator 75, Porch plug 75, Annex plug 78, Loft sensor 78, Utility plug 78, Lounge radiator 78, Bed 2 radiator 81, Lounge radiator 2 104, Bathroom sensor 120\nWi-Fi signal (1): Hot tub gateway -88",
+    "bsh-demo2": "Home Assistant 2026.11.1\nDevices offline (0): none\nBatteries under 20% (1): Kitchen leak sensor battery (12%)\nBackup: Last backup 61 hours ago; Google Drive copy 70 hours old\nHeating (0): OK\nStorage: only 9% free (2.6 of 29 GB)\nHub temperature: 78 °C (over 75 °C)\nDevices watched (18)\nLowest battery: Kitchen leak sensor (12%)\nBackup times: hub " + new Date(Date.now() - 61 * 3600e3).toISOString() + ", Google Drive " + new Date(Date.now() - 70 * 3600e3).toISOString() + "\nIntegrations running (20 of 22)\nIntegrations failed (1): Hive (setup error)\nIntegrations retrying (1): Living room TV\nBushby files: status 2026-12-09d, updates missing\nZigbee signal (16): Garage door sensor 31, Garden leak sensor 44, Bedroom radiator 66, Hall radiator 69, Kitchen plug 72, Landing plug 72, Office radiator 75, Porch plug 75, Annex plug 78, Loft sensor 78, Utility plug 78, Lounge radiator 78, Bed 2 radiator 81, Lounge radiator 2 104, Bathroom sensor 120, Kitchen leak sensor no reading\nWi-Fi signal (1): Hot tub gateway -88",
     "bsh-demo3": "Home Assistant 2026.11.0\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK",
     "bsh-demo4": "Home Assistant 2026.12.0\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (0): none\nStorage: OK (64% free)\nHub temperature: 44 °C\nLowest battery: Front door (61%)\nBackup times: hub " + new Date(Date.now() - 5 * 3600e3).toISOString() + ", Google Drive not used\nBushby files: status 2026-12-12a, updates 2026-12-12a\nZigbee signal (5): Back door 88, Kitchen radiator 112, Plug 1 130, Plug 2 141, Lounge radiator 150\nWi-Fi signal (0): none",
     "bsh-demo6": "Home Assistant 2026.11.3\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (3): ESPHome Device Builder 2026.11.2, Kitchen temperature sensor Firmware 0x00001007, Home Assistant Core 2026.12.0",

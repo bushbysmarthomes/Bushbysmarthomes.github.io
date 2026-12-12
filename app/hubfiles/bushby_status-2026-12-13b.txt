@@ -1,0 +1,262 @@
+# Bushby status board: one package per home (generic, copy as-is).
+# Every 15 minutes the hub tells the status board it is alive, and lists anything that needs attention:
+#   - Zigbee, Matter and Thread devices that have dropped off (unavailable)
+#     Motion and presence sensors only count after 14 days of silence: they only talk when they see movement,
+#     so an empty room (or a week away) makes them look offline after 6 hours when they are fine (19 Nov 2026).
+#   - batteries under 20 %
+#   - no successful automatic backup in the last 48 hours
+#   - heating not working (7 Dec 2026, Worthing): the boiler-not-firing alert has flagged a fault, or a boiler
+#     thermostat from another system (Hive, Nest, Tado...) has been unavailable for 30 minutes
+#   - updates waiting (7 Dec 2026): every update Home Assistant offers (Core, OS, Apps, device firmware...).
+#     For information only: it goes in both pings and never turns the home amber or sends a DOWN email.
+#   - after update (9 Dec 2026): the check 10 minutes after a one-tap update run (bushby_updates.yaml). Anything
+#     that stopped working with the update counts as a problem until it is back. Shown for 7 days.
+#   - installed recently (9 Dec 2026): updates the one-tap update script (bushby_updates.yaml) installed in the
+#     last 14 days, with dates, so the board can roll a version out once the test home has run it 2 days.
+#   - off-site backup (9 Dec 2026): if the Google Drive Backup app is installed, its last upload must be under 48 hours
+#     old. (Backups to Home Assistant's own locations, e.g. Backblaze, already count as failed if an upload fails.)
+#   - storage (9 Dec 2026): under 15 % of the disk free, or disk wear over 90 % where the hub reports it. Needs the
+#     Home Assistant Host sensors Disk free and Disk total switched on (they are off by default; Studio does it).
+#   - integrations (9 Dec 2026): an integration that failed to start (setup or migration error) counts as a problem.
+#     One that is only retrying (often a TV or speaker that is switched off) is listed for information.
+#   - detail for the board's health panel (9 Dec 2026), never a problem by itself: how many devices are watched,
+#     the lowest battery, how many integrations are running, and when the last backup and off-site copy were made.
+#   - hub temperature (10 Dec 2026, Matt: "I want to see HUB temperatures on the status page all the time"): the
+#     hub's processor temperature (System Monitor) in every ping. Over 75 °C counts as a problem, so the home turns
+#     amber and only Matt is told. Customers are never told unless they switch on the optional alert in the app.
+#   - 3D model (10 Dec 2026, Engine 3.0): the engine version the home's 3D model runs. The model writes it to
+#     input_text.bushby_model_version (made by this file) each time it opens with a new version, so the board can
+#     flag a home that hasn't got the newest engine yet. Information only, never a problem by itself.
+#   - Bushby files (9 Dec 2026): which version of this file and of bushby_updates.yaml the hub runs, so the
+#     board can flag a hub with an old copy. Change files_version below on every change, and app/status/hub-files.json.
+#   - signal (12 Dec 2026, Matt: a fleet dashboard with signal strengths): every Zigbee device's link quality (ZHA's
+#     LQI sensors, 0-255, weakest first) and every Wi-Fi device's signal (sensors in dBm, e.g. ESPHome's Wi-Fi signal).
+#     13 Dec: a device with no reading yet ("unknown", e.g. just after a restart) says "no reading", not offline; only
+#     "unavailable" says offline. (13a left those out, so a device could vanish from the dashboard.)
+#     Information for the board's dashboard only, never a problem by itself.
+# All fine  -> "ok" ping.  Anything wrong -> "fail" ping with the list.  No ping at all for 45 min -> board shows the hub as down.
+#
+# Install:
+#   1. Copy this file to /config/packages/bushby_status.yaml
+#      Keep this file name: lower case with underscores. A hyphen makes Home Assistant refuse the package
+#      ("invalid slug"), and it only says so in the core log (ha core logs).
+#      (configuration.yaml needs:  homeassistant:  packages: !include_dir_named packages)
+#   2. Add two lines to /config/secrets.yaml (the home's own ping address from the status board; never put it in Notion or GitHub):
+#        bushby_status_url: https://hc-ping.com/<this home's ping id>
+#        bushby_status_fail_url: https://hc-ping.com/<this home's ping id>/fail
+#   3. Check configuration, restart once, then add the automation to HA_entity_IDs.xlsx (Automations tab).
+#   4. Test the fail address: Developer tools > Actions > rest_command.bushby_status_fail. The home must turn amber
+#      on the status board; the next normal ping clears it. (Worthing, 8 Dec 2026: its fail address had no /fail,
+#      so every problem showed as OK for days.)
+# Watches ZHA (Zigbee), Matter (incl. Thread) and Zigbee2MQTT devices; edit 'radios' below if a home uses something else.
+
+input_text:
+  bushby_model_version:
+    name: "Bushby 3D model version"
+    max: 100
+
+rest_command:
+  bushby_status_ok:
+    url: !secret bushby_status_url
+    method: post
+    payload: "{{ body }}"
+    content_type: "text/plain; charset=utf-8"
+    timeout: 20
+  bushby_status_fail:
+    url: !secret bushby_status_fail_url
+    method: post
+    payload: "{{ body }}"
+    content_type: "text/plain; charset=utf-8"
+    timeout: 20
+
+automation:
+  - id: bushby_status_ping
+    alias: "Bushby: status ping to the status board"
+    description: "Every 15 minutes: tells the Bushby status board the hub is alive and lists offline devices (motion sensors only after 14 days of silence), batteries under 20%, a missing backup, heating faults, a hub over 75 °C and (for information) updates waiting."
+    mode: single
+    trigger:
+      - platform: time_pattern
+        minutes: "/15"
+      - platform: homeassistant
+        event: start
+    variables:
+      files_version: "2026-12-13b"   # this file's version: change it on every change (and app/status/hub-files.json)
+      battery_limit: 20
+      hub_temp_limit: 75   # °C: above this at a ping, the hub counts as running hot
+      radios: ['zha', 'matter', 'mqtt']   # device integrations to watch (ZHA Zigbee, Matter/Thread, Zigbee2MQTT)
+      backup_entity: sensor.backup_last_successful_automatic_backup
+      motion_quiet_days: 14   # a motion/presence sensor only counts as offline after this many days of silence
+      offline: >-
+        {% set ns = namespace(l=[]) %}
+        {% for i in radios %}
+          {% for d in integration_entities(i)
+               | select('is_state', 'unavailable')
+               | map('device_id') | reject('none') | unique %}
+            {% set m = namespace(e=none) %}
+            {% for e in device_entities(d) if e.startswith('binary_sensor.')
+                 and state_attr(e, 'device_class') in ['motion', 'occupancy', 'presence'] %}
+              {% set m.e = e %}
+            {% endfor %}
+            {% set quiet = m.e is not none and is_state(m.e, 'unavailable')
+                 and (now() - states[m.e].last_changed).total_seconds() < motion_quiet_days * 86400 %}
+            {% if not quiet and 'status_board_ignore' not in labels(d) %}
+              {% set ns.l = ns.l + [device_attr(d, 'name_by_user') or device_attr(d, 'name')] %}
+            {% endif %}
+          {% endfor %}
+        {% endfor %}
+        {{ ns.l | unique | list }}
+      low_batteries: >-
+        {% set ns = namespace(l=[]) %}
+        {% for s in states.sensor
+             if s.attributes.get('device_class') == 'battery'
+             and s.entity_id not in integration_entities('mobile_app')
+             and s.state | is_number
+             and s.state | float(100) < battery_limit %}
+          {% set ns.l = ns.l + [s.name ~ ' (' ~ (s.state | float | round(0) | int) ~ '%)'] %}
+        {% endfor %}
+        {{ ns.l }}
+      devices_total: "{{ radios | map('integration_entities') | sum(start=[]) | map('device_id') | reject('none') | unique | list | count }}"
+      lowest_battery: >-
+        {% set ns = namespace(n='', v=101) %}
+        {% for s in states.sensor
+             if s.attributes.get('device_class') == 'battery'
+             and s.entity_id not in integration_entities('mobile_app')
+             and s.state | is_number %}
+          {% if s.state | float < ns.v %}{% set ns.v = s.state | float %}{% set ns.n = s.name %}{% endif %}
+        {% endfor %}
+        {{ (ns.n | regex_replace(' battery( level)?$', '', ignorecase=True) | replace(',', ' ')) ~ ' (' ~ (ns.v | round(0) | int) ~ '%)' if ns.n else 'none' }}
+      backup_problem: >-
+        {% set last = states(backup_entity) | as_datetime(none) %}
+        {% if last is none %}No successful automatic backup recorded
+        {% elif (now() - last).total_seconds() > 48 * 3600 %}Last backup {{ ((now() - last).total_seconds() / 3600) | round(0) | int }} hours ago
+        {% endif %}
+        {%- set up = state_attr('sensor.backup_state', 'last_uploaded') | as_datetime(none) if state_attr('sensor.backup_state', 'last_uploaded') else none %}
+        {%- if states.sensor.backup_state is defined and state_attr('sensor.backup_state', 'backups_in_google_drive') is not none %}
+          {%- if up is none %}{{ '; ' if last is none or (now() - last).total_seconds() > 48 * 3600 else '' }}No copy in Google Drive yet
+          {%- elif (now() - up).total_seconds() > 48 * 3600 %}{{ '; ' if last is none or (now() - last).total_seconds() > 48 * 3600 else '' }}Google Drive copy {{ ((now() - up).total_seconds() / 3600) | round(0) | int }} hours old
+          {%- endif %}
+        {%- endif %}
+      heating: >-
+        {% set ns = namespace(l=[]) %}
+        {% set radio_ents = radios | map('integration_entities') | sum(start=[]) %}
+        {% for s in states.climate
+             if s.entity_id not in radio_ents
+             and s.state in ['unavailable', 'unknown']
+             and (now() - s.last_changed).total_seconds() > 1800 %}
+          {% set ns.l = ns.l + [s.name ~ ' offline'] %}
+        {% endfor %}
+        {% if is_state('input_boolean.boiler_fault_alerted', 'on') %}
+          {% set ns.l = ns.l + ['Boiler not firing'] %}
+        {% endif %}
+        {{ ns.l }}
+      storage: >-
+        {% set free = states('sensor.home_assistant_host_disk_free') | float(-1) %}
+        {% set total = states('sensor.home_assistant_host_disk_total') | float(-1) %}
+        {% set wear = states('sensor.home_assistant_host_disk_lifetime') | float(-1) %}
+        {% if free < 0 or total <= 0 %}not reported
+        {% else %}{% set pct = (100 * free / total) | round(0) | int %}
+        {%- set bad = [] %}
+        {%- if pct < 15 %}{% set bad = bad + ['only ' ~ pct ~ '% free (' ~ free | round(1) ~ ' of ' ~ total | round(0) | int ~ ' GB)'] %}{% endif %}
+        {%- if wear > 90 %}{% set bad = bad + ['disk ' ~ wear | round(0) | int ~ '% worn'] %}{% endif %}
+        {{- bad | join('; ') if bad else 'OK (' ~ pct ~ '% free' ~ (', ' ~ wear | round(0) | int ~ '% worn' if wear >= 0 else '') ~ ')' }}{% endif %}
+      hub_temp: >-
+        {% set t = integration_entities('systemmonitor') | select('search', 'processor_temperature') | map('states') | select('is_number') | map('float') | list %}
+        {{ (t | max) | round(0) | int if t else -1 }}
+      integrations: >-
+        {% set ns = namespace(ids=[], failed=[], retry=[]) %}
+        {% for s in states %}{% set c = config_entry_id(s.entity_id) %}{% if c and c not in ns.ids %}{% set ns.ids = ns.ids + [c] %}{% endif %}{% endfor %}
+        {% for c in ns.ids if not config_entry_attr(c, 'disabled_by') %}
+          {% set st = config_entry_attr(c, 'state') | string | lower %}
+          {% set n = (config_entry_attr(c, 'title') or config_entry_attr(c, 'domain')) | replace(',', ' ') %}
+          {% if st in ['setup_error', 'migration_error', 'failed_unload'] %}{% set ns.failed = ns.failed + [n ~ ' (' ~ st | replace('_', ' ') ~ ')'] %}
+          {% elif st in ['setup_retry', 'not_loaded'] %}{% set ns.retry = ns.retry + [n] %}{% endif %}
+        {% endfor %}
+        {{ {'failed': ns.failed, 'retry': ns.retry, 'total': ns.ids | count} }}
+      updates: >-
+        {% set ns = namespace(l=[]) %}
+        {% for s in states.update | sort(attribute='name') if s.state == 'on' %}
+          {% set n = (s.name | regex_replace(' update$', '', ignorecase=True) | replace(',', ' ')) %}
+          {% set ns.l = ns.l + [(n ~ ' ' ~ (s.attributes.latest_version or '')) | trim] %}
+        {% endfor %}
+        {{ ns.l }}
+      installed: >-
+        {% set ns = namespace(l=[]) %}
+        {% for e in (state_attr('sensor.bushby_updates_installed', 'log') or []) %}
+          {% set d = strptime(e.date, '%Y-%m-%d', none) if e.date is defined else none %}
+          {% if d and (now().date() - d.date()).days <= 14 %}
+            {% set ns.l = ns.l + [(e.item | replace(',', ' ')) ~ ' (' ~ e.date ~ ')'] %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.l }}
+      after_update: >-
+        {% set at = state_attr('sensor.bushby_updates_installed', 'check_at') or '' %}
+        {% set d = strptime(at, '%Y-%m-%d %H:%M', none) if at else none %}
+        {% if d and (now().replace(tzinfo=none) - d).days < 7 %}
+          {% set ns = namespace(l=[]) %}
+          {% for e in (state_attr('sensor.bushby_updates_installed', 'check_bad') or []) if is_state(e, 'unavailable') %}
+            {% set dv = device_id(e) %}
+            {% set n = (device_attr(dv, 'name_by_user') or device_attr(dv, 'name')) if dv else (state_attr(e, 'friendly_name') or e) %}
+            {% if n not in ns.l %}{% set ns.l = ns.l + [n | replace(',', ' ')] %}{% endif %}
+          {% endfor %}
+          {{ {'at': at, 'bad': ns.l} }}
+        {% else %}{{ {} }}{% endif %}
+      # signal (12 Dec 2026): Zigbee link quality per device, then Wi-Fi signal per device, weakest first
+      zigbee_signal: >-
+        {% set ns = namespace(l=[]) %}
+        {% for e in integration_entities('zha') | select('match', 'sensor\..*_lqi$') %}
+          {% set d = device_id(e) %}
+          {% if not d or 'status_board_ignore' not in labels(d) %}
+            {% set n = ((device_attr(d, 'name_by_user') or device_attr(d, 'name')) if d else state_attr(e, 'friendly_name')) or e %}
+            {% set st = states(e) %}
+            {% set ns.l = ns.l + [{'n': n | replace(',', ' '), 'v': st | int(-1) if st | is_number else (-1 if st == 'unavailable' else -2)}] %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.l | sort(attribute='v') | list }}
+      wifi_signal: >-
+        {% set ns = namespace(l=[]) %}
+        {% for s in states.sensor
+             if s.attributes.get('device_class') == 'signal_strength'
+             and s.attributes.get('unit_of_measurement') == 'dBm'
+             and s.entity_id not in integration_entities('zha')
+             and s.entity_id not in integration_entities('mobile_app') %}
+          {% set d = device_id(s.entity_id) %}
+          {% set n = ((device_attr(d, 'name_by_user') or device_attr(d, 'name')) if d else s.name) or s.entity_id %}
+          {% if s.state | is_number or s.state == 'unavailable' %}
+            {% set ns.l = ns.l + [{'n': n | replace(',', ' '), 'v': s.state | int(0) if s.state | is_number else 0}] %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.l | sort(attribute='v') | list }}
+      problems: "{{ (offline | count) + (low_batteries | count) + (heating | count) + (1 if backup_problem | trim else 0) + ((after_update.bad | default([])) | count) + (0 if storage | trim in ['not reported'] or (storage | trim).startswith('OK') else 1) + (integrations.failed | count) + (1 if hub_temp | int(-1) > hub_temp_limit else 0) }}"
+      body: |-
+        Home Assistant {{ state_attr('update.home_assistant_core_update', 'installed_version') or '' }}
+        Devices offline ({{ offline | count }}): {{ offline[:15] | join(', ') if offline else 'none' }}
+        Batteries under {{ battery_limit }}% ({{ low_batteries | count }}): {{ low_batteries[:15] | join(', ') if low_batteries else 'none' }}
+        Backup: {{ backup_problem | trim if backup_problem | trim else 'OK' }}
+        Heating ({{ heating | count }}): {{ heating | join(', ') if heating else 'OK' }}
+        Storage: {{ storage | trim }}
+        Hub temperature: {{ 'not reported' if hub_temp | int(-1) < 0 else (hub_temp | int) ~ ' °C' ~ (' (over ' ~ hub_temp_limit ~ ' °C)' if hub_temp | int > hub_temp_limit else '') }}
+        Devices watched ({{ devices_total }})
+        Lowest battery: {{ lowest_battery | trim }}
+        Backup times: hub {{ states(backup_entity) if states(backup_entity) | as_datetime(none) else 'none' }}, Google Drive {{ (state_attr('sensor.backup_state', 'last_uploaded') or 'none') if state_attr('sensor.backup_state', 'backups_in_google_drive') is not none else 'not used' }}
+        Integrations running ({{ integrations.total - (integrations.failed | count) - (integrations.retry | count) }} of {{ integrations.total }})
+        Integrations failed ({{ integrations.failed | count }}): {{ integrations.failed[:10] | join(', ') if integrations.failed else 'none' }}
+        Integrations retrying ({{ integrations.retry | count }}): {{ integrations.retry[:10] | join(', ') if integrations.retry else 'none' }}
+        Updates waiting ({{ updates | count }}): {{ updates[:25] | join(', ') if updates else 'none' }}
+        {% if after_update.at is defined %}After update ({{ after_update.at }}): {{ 'OK' if not after_update.bad else 'not working (' ~ after_update.bad | count ~ '): ' ~ after_update.bad[:15] | join(', ') }}
+        {% endif %}Bushby files: status {{ files_version }}, updates {{ states('sensor.bushby_updates_package_version') if has_value('sensor.bushby_updates_package_version') else 'missing' }}
+        3D model: {{ states('input_text.bushby_model_version') if has_value('input_text.bushby_model_version') and states('input_text.bushby_model_version') | trim != '' else 'not reported' }}
+        Installed recently ({{ installed | count }}): {{ installed[:25] | join(', ') if installed else 'none' }}
+        Zigbee signal ({{ zigbee_signal | count }}): {% for x in zigbee_signal[:60] %}{{ x.n }} {{ x.v if x.v >= 0 else ('offline' if x.v == -1 else 'no reading') }}{{ ', ' if not loop.last }}{% else %}none{% endfor %}
+        Wi-Fi signal ({{ wifi_signal | count }}): {% for x in wifi_signal[:30] %}{{ x.n }} {{ x.v if x.v < 0 else 'offline' }}{{ ', ' if not loop.last }}{% else %}none{% endfor %}
+    action:
+      - if:
+          - condition: template
+            value_template: "{{ problems | int > 0 }}"
+        then:
+          - action: rest_command.bushby_status_fail
+            data:
+              body: "{{ body }}"
+        else:
+          - action: rest_command.bushby_status_ok
+            data:
+              body: "{{ body }}"

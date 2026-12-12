@@ -31,7 +31,8 @@
 #     board can flag a hub with an old copy. Change files_version below on every change, and app/status/hub-files.json.
 #   - signal (12 Dec 2026, Matt: a fleet dashboard with signal strengths): every Zigbee device's link quality (ZHA's
 #     LQI sensors, 0-255, weakest first) and every Wi-Fi device's signal (sensors in dBm, e.g. ESPHome's Wi-Fi signal).
-#     13 Dec: a device with no reading yet ("unknown", e.g. just after a restart) is left out; only "unavailable" says offline.
+#     13 Dec: a device with no reading yet ("unknown", e.g. just after a restart) says "no reading", not offline; only
+#     "unavailable" says offline. (13a left those out, so a device could vanish from the dashboard.)
 #     Information for the board's dashboard only, never a problem by itself.
 # All fine  -> "ok" ping.  Anything wrong -> "fail" ping with the list.  No ping at all for 45 min -> board shows the hub as down.
 #
@@ -79,7 +80,7 @@ automation:
       - platform: homeassistant
         event: start
     variables:
-      files_version: "2026-12-13a"   # this file's version: change it on every change (and app/status/hub-files.json)
+      files_version: "2026-12-13b"   # this file's version: change it on every change (and app/status/hub-files.json)
       battery_limit: 20
       hub_temp_limit: 75   # °C: above this at a ping, the hub counts as running hot
       radios: ['zha', 'matter', 'mqtt']   # device integrations to watch (ZHA Zigbee, Matter/Thread, Zigbee2MQTT)
@@ -207,9 +208,7 @@ automation:
           {% if not d or 'status_board_ignore' not in labels(d) %}
             {% set n = ((device_attr(d, 'name_by_user') or device_attr(d, 'name')) if d else state_attr(e, 'friendly_name')) or e %}
             {% set st = states(e) %}
-            {% if st | is_number or st == 'unavailable' %}
-              {% set ns.l = ns.l + [{'n': n | replace(',', ' '), 'v': st | int(-1) if st | is_number else -1}] %}
-            {% endif %}
+            {% set ns.l = ns.l + [{'n': n | replace(',', ' '), 'v': st | int(-1) if st | is_number else (-1 if st == 'unavailable' else -2)}] %}
           {% endif %}
         {% endfor %}
         {{ ns.l | sort(attribute='v') | list }}
@@ -247,7 +246,7 @@ automation:
         {% endif %}Bushby files: status {{ files_version }}, updates {{ states('sensor.bushby_updates_package_version') if has_value('sensor.bushby_updates_package_version') else 'missing' }}
         3D model: {{ states('input_text.bushby_model_version') if has_value('input_text.bushby_model_version') and states('input_text.bushby_model_version') | trim != '' else 'not reported' }}
         Installed recently ({{ installed | count }}): {{ installed[:25] | join(', ') if installed else 'none' }}
-        Zigbee signal ({{ zigbee_signal | count }}): {% for x in zigbee_signal[:60] %}{{ x.n }} {{ x.v if x.v >= 0 else 'offline' }}{{ ', ' if not loop.last }}{% else %}none{% endfor %}
+        Zigbee signal ({{ zigbee_signal | count }}): {% for x in zigbee_signal[:60] %}{{ x.n }} {{ x.v if x.v >= 0 else ('offline' if x.v == -1 else 'no reading') }}{{ ', ' if not loop.last }}{% else %}none{% endfor %}
         Wi-Fi signal ({{ wifi_signal | count }}): {% for x in wifi_signal[:30] %}{{ x.n }} {{ x.v if x.v < 0 else 'offline' }}{{ ', ' if not loop.last }}{% else %}none{% endfor %}
     action:
       - if:

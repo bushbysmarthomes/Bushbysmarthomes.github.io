@@ -211,9 +211,10 @@
     return {
       z: z, w: w,
       zWeak: z.filter(function (d) { return d.v !== null && d.v < 50; }),
-      zOff: z.filter(function (d) { return d.v === null; }),
+      zOff: z.filter(function (d) { return d.v === null && !d.wait; }),
+      zWait: z.filter(function (d) { return d.wait; }),
       wWeak: w.filter(function (d) { return d.v !== null && d.v < -75; }),
-      wOff: w.filter(function (d) { return d.v === null; })
+      wOff: w.filter(function (d) { return d.v === null && !d.wait; })
     };
   }
   var ZB = [
@@ -251,24 +252,26 @@
         return t;
       };
       var row = function (d) {
-        var t = track(), txt = d.n + ": " + (d.v === null ? "not connected" : (isZ ? "link quality " + d.v : d.v + " dBm") + " (" + bandLabel(B, d.v) + ")");
+        var t = track(), txt = d.n + ": " + (d.wait ? "no signal reading yet (it reports one the next time it checks in)" : d.v === null ? "not connected" : (isZ ? "link quality " + d.v : d.v + " dBm") + " (" + bandLabel(B, d.v) + ")");
         if (d.v !== null) t.appendChild(el("span", { class: "dotm sig-" + band(B, d.v), css: { left: pc(d.v) } }));
+        else if (d.wait) t.appendChild(el("span", { class: "dp-off wait", text: "no reading yet" }));
         else t.appendChild(el("span", { class: "dp-off", text: "not connected" }));
         tipOn(t, txt);
         return el("li", { class: "dp-row" }, [
           el("span", { class: "dp-name", text: d.n }),
           t,
-          el("span", { class: "dp-val" + (d.v === null || (isZ ? d.v < 50 : d.v < -75) ? " warn" : ""), text: d.v === null ? "off" : String(d.v).replace("-", "−") })
+          el("span", { class: "dp-val" + ((d.v === null && !d.wait) || (d.v !== null && (isZ ? d.v < 50 : d.v < -75)) ? " warn" : ""), text: d.wait ? "–" : d.v === null ? "off" : String(d.v).replace("-", "−") })
         ]);
       };
       var sorted = list.filter(function (d) { return d.v !== null; }).concat(off);
-      sorted = off.concat(list.filter(function (d) { return d.v !== null; }));
+      var wait = list.filter(function (d) { return d.wait; });
+      sorted = off.concat(list.filter(function (d) { return d.v !== null; }), wait);
       var SHOW = 6, ul = el("ul", { class: "dp" }, sorted.slice(0, SHOW).map(row));
       var mid = list.filter(function (d) { return d.v !== null; });
       var kids = [
         el("div", { class: "strip-head" }, [
           el("span", { class: "strip-name", text: r.name }),
-          el("span", { class: "strip-meta", text: plural(list.length, "device", "devices") + (off.length ? " · " + off.length + " not connected" : "") + (mid.length ? " · weakest " + String(mid[0].v).replace("-", "−") : "") })
+          el("span", { class: "strip-meta", text: plural(list.length, "device", "devices") + (off.length ? " · " + off.length + " not connected" : "") + (wait.length ? " · " + wait.length + " no reading yet" : "") + (mid.length ? " · weakest " + String(mid[0].v).replace("-", "−") : "") })
         ]),
         ul
       ];
@@ -293,7 +296,7 @@
     B.forEach(function (b) { c[b.k] = 0; });
     R.forEach(function (r) {
       var s = signalOf(r.p);
-      (isZ ? s.z : s.w).forEach(function (d) { if (d.v === null) off++; else { c[band(B, d.v)]++; total++; } });
+      (isZ ? s.z : s.w).forEach(function (d) { if (d.wait) return; if (d.v === null) off++; else { c[band(B, d.v)]++; total++; } });
     });
     if (!total && !off) return null;
     var x = 0, W = 1000, segs = [], all = total + off;
@@ -314,7 +317,7 @@
     var all = [];
     R.forEach(function (r) {
       var s = signalOf(r.p);
-      s.z.forEach(function (d) { all.push({ home: r.name, n: d.n, v: d.v, z: true }); });
+      s.z.forEach(function (d) { if (!d.wait) all.push({ home: r.name, n: d.n, v: d.v, z: true }); });
       s.w.forEach(function (d) { all.push({ home: r.name, n: d.n, v: d.v, z: false }); });
     });
     if (!all.length) {
