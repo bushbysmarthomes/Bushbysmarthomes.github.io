@@ -403,19 +403,48 @@
     return card("Hubs", "Each hub against its limit (dashed line)", body, { head: ["Measure", "Home", "Value"], rows: table });
   }
 
-  /* ---------- 5. uptime: last 7 days from Healthchecks.io flips ---------- */
+  /* ---------- 5. health over 7 days, from Healthchecks.io ----------
+     13 Dec 2026, Matt: "Hub stopped reporting?" A Healthchecks check goes "down" both when the hub goes quiet AND when
+     the hub's report says something needs attention (a /fail ping), and the 7-day flip list can't tell them apart. So each
+     not-good stretch is checked against the check's recent pings: fail pings in it = the hub reported a problem (amber,
+     with what it reported), no pings at all = the hub went quiet (red). Older than the ping log: shown amber, "not known". */
+  var pings = {}, pingReq = {}, bodies = {}, bodyReq = {};
+  function cid(c) { return c.uuid || c.unique_key; }
   function loadFlips(R) {
     if (S.demo()) return;
     R.forEach(function (r) {
-      var c = r.h.check, id = c.uuid || c.unique_key;
-      if (!id || flipReq[id]) return;
-      if (flips[id] && Date.now() - flips[id].at < FLIP_MS) return;
-      flipReq[id] = true;
-      S.api(r.h.key, "/checks/" + encodeURIComponent(id) + "/flips/?seconds=604800").then(function (j) {
-        flips[id] = { at: Date.now(), list: Array.isArray(j) ? j : (j && j.flips) || [] };
-      }, function () { flips[id] = { at: Date.now(), list: null }; })
-        .then(function () { delete flipReq[id]; draw(); });
+      var c = r.h.check, id = cid(c);
+      if (!id) return;
+      if (!flipReq[id] && !(flips[id] && Date.now() - flips[id].at < FLIP_MS)) {
+        flipReq[id] = true;
+        S.api(r.h.key, "/checks/" + encodeURIComponent(id) + "/flips/?seconds=604800").then(function (j) {
+          flips[id] = { at: Date.now(), list: Array.isArray(j) ? j : (j && j.flips) || [] };
+        }, function () { flips[id] = { at: Date.now(), list: null }; }).then(function () { delete flipReq[id]; draw(); });
+      }
+      if (!r.h.readOnly && !pingReq[id] && !(pings[id] && Date.now() - pings[id].at < FLIP_MS)) {
+        pingReq[id] = true;
+        S.api(r.h.key, "/checks/" + encodeURIComponent(id) + "/pings/").then(function (j) {
+          pings[id] = { at: Date.now(), list: ((j && j.pings) || []).map(function (p) { return { n: p.n, type: p.type, t: Date.parse(p.date) }; }).filter(function (p) { return !isNaN(p.t); }) };
+        }, function () { pings[id] = { at: Date.now(), list: null }; }).then(function () { delete pingReq[id]; draw(); });
+      }
     });
+  }
+  // what a fail ping said: only the lines that are problems
+  function problemLines(text) {
+    return String(text || "").split(/\n/).filter(function (l) {
+      return /\((?!0\))\d+\):/.test(l) && /offline|under 20%|Heating|failed|not working/i.test(l) ||
+        /^Backup: (?!OK)/.test(l) || /^Storage: (?!OK)/.test(l) || /over 75/.test(l);
+    }).map(function (l) { return l.length > 90 ? l.slice(0, 88) + "…" : l; });
+  }
+  function bodyOf(r, n) {
+    var id = cid(r.h.check), k = id + "/" + n;
+    if (bodies[k] !== undefined) return bodies[k];
+    if (!bodyReq[k]) {
+      bodyReq[k] = true;
+      S.api(r.h.key, "/checks/" + encodeURIComponent(id) + "/pings/" + n + "/body", true)
+        .then(function (t) { bodies[k] = problemLines(t); }, function () { bodies[k] = null; }).then(draw);
+    }
+    return undefined;
   }
   function demoFlips(r, now) {
     var h = r.name.length;
@@ -424,7 +453,7 @@
     return [];
   }
   function spans(r, now) {
-    var c = r.h.check, id = c.uuid || c.unique_key, f = S.demo() ? { list: demoFlips(r, now) } : flips[id];
+    var c = r.h.check, id = cid(c), f = S.demo() ? { list: demoFlips(r, now) } : flips[id];
     if (!f || !f.list) return null;
     var start = now - WEEK;
     var list = f.list.map(function (x) { return { t: Date.parse(x.timestamp), up: !!x.up }; }).filter(function (x) { return !isNaN(x.t); }).sort(function (a, b) { return a.t - b.t; });
@@ -435,40 +464,68 @@
     if (t0 > start) out.push({ a: start, b: t0, s: "none" });
     list.forEach(function (x) { if (x.t > t0) { out.push({ a: t0, b: x.t, s: cur ? "up" : "down" }); t0 = x.t; } cur = x.up; });
     out.push({ a: t0, b: now, s: c.status === "paused" || c.status === "new" ? "none" : cur ? "up" : "down" });
+    // sort each "down" stretch into: problem reported / went quiet / not known (older than the ping log)
+    var P = S.demo() ? null : pings[id], pl = P && P.list;
+    out.forEach(function (sp) {
+      if (sp.s !== "down") return;
+      if (S.demo()) { sp.why = r.kind === "offline" ? "quiet" : "problem"; return; }
+      if (!pl || !pl.length) { sp.why = "unknown"; return; }
+      var oldest = Math.min.apply(null, pl.map(function (p) { return p.t; }));
+      var inside = pl.filter(function (p) { return p.t >= sp.a - 60e3 && p.t <= sp.b; });
+      var fails = inside.filter(function (p) { return p.type === "fail"; });
+      if (fails.length) { sp.why = "problem"; sp.failN = fails[fails.length - 1].n; }
+      else if (sp.a >= oldest) sp.why = "quiet";   // no fail ping in it: it went down because a report was late
+      else sp.why = "unknown";
+    });
     return out;
   }
+  var WHY = { problem: "the hub reported something needing attention", quiet: "the hub went quiet (no reports)", unknown: "needed attention or went quiet (older than the ping log)" };
   function uptimeCard(R, now) {
     loadFlips(R);
     var items = R.map(function (r) { return { r: r, sp: spans(r, now) }; });
     var ready = items.filter(function (x) { return x.sp; });
     var body = [];
     if (!ready.length) body.push(el("p", { class: "dnote", text: "Loading the last 7 days from Healthchecks.io…" }));
-    var W = 1000, start = now - WEEK;
+    var W = 1000, start = now - WEEK, table = [];
     ready.forEach(function (x) {
-      var up = 0, known = 0;
+      var good = 0, known = 0, quiet = 0;
       var g = svg("svg", { viewBox: "0 0 " + W + " 16", preserveAspectRatio: "none", class: "upbar" });
       x.sp.forEach(function (s) {
         var a = (s.a - start) / WEEK * W, b = (s.b - start) / WEEK * W;
-        if (s.s !== "none") { known += s.b - s.a; if (s.s === "up") up += s.b - s.a; }
-        var rect = svg("rect", { x: a.toFixed(1), y: 0, width: Math.max(0.8, b - a).toFixed(1), height: 16, class: s.s === "up" ? "fill-ok" : s.s === "down" ? "fill-down" : "fill-none" });
-        if (s.s !== "up") tipOn(rect, x.r.name + ": " + (s.s === "down" ? "down" : "not set up") + " " + fmt(s.a) + " to " + fmt(s.b) + " (" + dur(s.b - s.a) + ")");
+        if (s.s !== "none") { known += s.b - s.a; if (s.s === "up") good += s.b - s.a; }
+        if (s.why === "quiet") quiet += s.b - s.a;
+        var cls = s.s === "up" ? "fill-ok" : s.s === "none" ? "fill-none" : s.why === "quiet" ? "fill-down" : "fill-warn";
+        var rect = svg("rect", { x: a.toFixed(1), y: 0, width: Math.max(0.8, b - a).toFixed(1), height: 16, class: cls });
+        if (s.s !== "up") {
+          var lines = s.failN ? bodyOf(x.r, s.failN) : null;
+          var txt = x.r.name + ", " + fmt(s.a) + " to " + fmt(s.b) + " (" + dur(s.b - s.a) + "): " +
+            (s.s === "none" ? "not set up yet" : WHY[s.why]) +
+            (lines && lines.length ? ". It said: " + lines.join("; ") : lines === undefined && s.failN ? ". Loading what it said…" : "");
+          tipOn(rect, txt);
+          if (s.s === "down") table.push([x.r.name, fmt(s.a), dur(s.b - s.a), WHY[s.why] + (lines && lines.length ? ": " + lines.join("; ") : "")]);
+        }
         g.appendChild(rect);
       });
-      var pct = known ? up / known * 100 : null;
+      var pct = known ? good / known * 100 : null;
       body.push(el("div", { class: "uprow" }, [
         el("div", { class: "strip-head" }, [
           el("span", { class: "strip-name", text: x.r.name }),
-          el("span", { class: "strip-meta" + (pct !== null && pct < 99 ? " warn" : ""), text: pct === null ? "no data" : (pct >= 99.95 ? "100" : pct.toFixed(1)) + "% up" })
+          el("span", { class: "strip-meta" + (pct !== null && pct < 99 ? " warn" : ""), text: pct === null ? "no data" : (pct >= 99.95 ? "100" : pct.toFixed(0)) + "% all good" + (known ? " · " + (quiet ? dur(quiet) + " quiet" : "never went quiet") : "") })
         ]),
         g
       ]));
     });
-    if (ready.length) body.push(el("div", { class: "up-axis" }, ["7 days ago", "today"].map(function (t) { return el("span", { text: t }); })));
-    return card("Uptime", "Last 7 days: red where the hub stopped reporting", body,
-      { head: ["Home", "Up (7 days)"], rows: ready.map(function (x) {
-        var up = 0, kn = 0; x.sp.forEach(function (s) { if (s.s !== "none") { kn += s.b - s.a; if (s.s === "up") up += s.b - s.a; } });
-        return [x.r.name, kn ? (up / kn * 100).toFixed(1) + "%" : "no data"];
-      }) });
+    if (ready.length) {
+      body.push(el("div", { class: "up-axis" }, ["7 days ago", "today"].map(function (t) { return el("span", { text: t }); })));
+      body.push(el("ul", { class: "dlegend" }, [
+        el("li", null, [el("span", { class: "sw fill-ok" }), "All good"]),
+        el("li", null, [el("span", { class: "sw fill-warn" }), "Reported a problem"]),
+        el("li", null, [el("span", { class: "sw fill-down" }), "Went quiet"])
+      ]));
+      body.push(el("p", { class: "dnote", text: "Tap a stretch to see what the hub reported." }));
+    }
+    return card("Last 7 days", "Each hub's reports: green all good, amber it reported a problem, red it went quiet", body,
+      { head: ["Home", "From", "For", "What"], rows: table });
   }
   function fmt(t) { return new Date(t).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); }
   function dur(ms) { var m = Math.round(ms / 60000); return m < 60 ? m + " min" : m < 2880 ? Math.round(m / 60) + " h" : Math.round(m / 1440) + " days"; }
