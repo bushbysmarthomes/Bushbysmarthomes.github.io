@@ -138,7 +138,7 @@
   }
   function historyOf(home, ids, startISO) {
     if (!ids.length) return Promise.resolve([]);
-    return rest(home, "GET", "/api/history/period/" + encodeURIComponent(startISO) + "?filter_entity_id=" + encodeURIComponent(ids.join(",")) + "&minimal_response&no_attributes");
+    return rest(home, "GET", "/api/history/period/" + encodeURIComponent(startISO) + "?filter_entity_id=" + encodeURIComponent(ids.join(",")) + "&end_time=" + encodeURIComponent(new Date().toISOString()) + "&minimal_response&no_attributes");  // without end_time the hub returns only one day
   }
 
   window.BushbyHubs = {
