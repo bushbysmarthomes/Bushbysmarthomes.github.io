@@ -91,7 +91,8 @@
     "{{ {'ready': states.script.bushby_install_updates is defined and states.input_text.bushby_update_progress is defined," +
     " 'running': is_state('script.bushby_install_updates', 'on'), 'progress': states('input_text.bushby_update_progress')," +
     " 'guests': is_state('input_boolean.guests_staying', 'on'), 'waiting': ns.l," +
-    " 'engine': states.script.bushby_update_engine is defined, 'engine_running': is_state('script.bushby_update_engine', 'on')} | to_json }}";
+    " 'engine': states.script.bushby_update_engine is defined, 'engine_running': is_state('script.bushby_update_engine', 'on')," +
+    " 'files': states.script.bushby_update_files is defined, 'files_running': is_state('script.bushby_update_files', 'on')} | to_json }}";
   function read(home) {
     return rest(home, "POST", "/api/template", { template: READ_TEMPLATE }, true).then(function (t) {
       var j = JSON.parse(t);
@@ -111,8 +112,17 @@
     return rest(home, "POST", "/api/services/script/turn_on", { entity_id: "script.bushby_update_engine", variables: v });
   }
 
+  // Bushby files (12 Dec 2026): only after the press-and-hold confirm. "update" sends each file's version and md5
+  // from hub-files.json; "back" swaps the copies before back. Home Assistant restarts at the end.
+  function files(home, step, hf) {
+    var v = step === "update"
+      ? { step: "update", status_version: hf.status, status_md5: hf.status_md5, updates_version: hf.updates, updates_md5: hf.updates_md5 }
+      : { step: "back" };
+    return rest(home, "POST", "/api/services/script/turn_on", { entity_id: "script.bushby_update_files", variables: v });
+  }
+
   window.BushbyHubs = {
     normalise: normalise, address: address, setAddress: setAddress, signedIn: signedIn, forget: forget,
-    signIn: signIn, finishSignIn: finishSignIn, read: read, install: install, engine: engine
+    signIn: signIn, finishSignIn: finishSignIn, read: read, install: install, engine: engine, files: files
   };
 })();

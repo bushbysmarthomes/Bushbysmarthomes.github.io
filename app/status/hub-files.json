@@ -1,7 +1,10 @@
 {
- "about": "The newest version of the Bushby files every hub should run (app/pi/bushby_status.yaml and app/pi/bushby_updates.yaml). Change the matching number here whenever one of those files changes. \"engine\" is the newest 3D model engine (Engine 3.0); a home whose model reports an older one is flagged. \"engine_md5\" is the check number of app/engine/engine-<engine>.txt, which the hub checks before using it; \"engine_notes\" is shown in the update sheet.",
- "status": "2026-12-10b",
- "updates": "2026-12-10b",
+ "about": "The newest version of the Bushby files every hub should run (app/pi/bushby_status.yaml and app/pi/bushby_updates.yaml). Change the matching number here whenever one of those files changes, copy each file to app/hubfiles/<name>-<version>.txt and put its md5 in status_md5 / updates_md5 (the hub checks it before using it; 12 Dec 2026). \"engine\" is the newest 3D model engine (Engine 3.0); a home whose model reports an older one is flagged. \"engine_md5\" is the check number of app/engine/engine-<engine>.txt, which the hub checks before using it; \"engine_notes\" is shown in the update sheet.",
+ "status": "2026-12-12a",
+ "status_md5": "b42cc16ccd9ffad9394121fcd7bd8647",
+ "updates": "2026-12-12a",
+ "updates_md5": "5609f08faf1599f94c5e6533d74d6c3d",
+ "files_notes": "2026-12-12a: every report carries each device's Zigbee and Wi-Fi signal for the dashboard, and the Bushby files can now be updated from this page.",
  "engine": "3.8.2",
  "engine_md5": "74f69a50d34771b551160e8e5b17ccbd",
  "engine_notes": "3.8.2: in the evening only near-black pixels count as dark, so lit stair treads and walls no longer show speckles. Includes 3.8.1: dark walls keep their paint; bulbs in hidden pendants hide."

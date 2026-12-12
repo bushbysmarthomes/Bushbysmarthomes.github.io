@@ -122,6 +122,14 @@
       if ((m = /^Integrations retrying \((\d+)\):\s*(.*)$/i.exec(t))) { out.intRetry = listOf(m[2]); return; }
       if ((m = /^Bushby files:\s*status\s+(\S+),\s*updates\s+(\S+)$/i.exec(t))) { out.files = { status: m[1], updates: m[2] }; return; }
       if ((m = /^3D model:\s*(.*)$/i.exec(t))) { var ev = /engine\s+(\d+(?:\.\d+)+)/i.exec(m[1]); out.model = { text: m[1].trim(), engine: ev ? ev[1] : null }; return; }  /* 10 Dec 2026: Engine 3.0 version */
+      if ((m = /^(Zigbee|Wi-Fi) signal \((\d+)\):\s*(.*)$/i.exec(t))) {  /* 12 Dec 2026: each device's signal, weakest first */
+        var sig = listOf(m[3]).map(function (x) {
+          var d = /^(.*) (-?\d+|offline)$/.exec(x);
+          return d ? { n: d[1], v: d[2] === "offline" ? null : +d[2] } : null;
+        }).filter(Boolean);
+        out[/^zigbee/i.test(m[1]) ? "zigbee" : "wifi"] = { n: +m[2], list: sig };
+        return;
+      }
       if ((m = /^Installed recently \((\d+)\):\s*(.*)$/i.exec(t))) {
         out.installed = listOf(m[2]).map(function (x) {
           var d = /^(.*) \((\d{4}-\d{2}-\d{2})\)$/.exec(x);
@@ -281,7 +289,7 @@
         return runLimited(todo, 4, function (h) {
           return loadBody(h).then(function () { if (h.kind !== "ok") renderHome(h); });
         });
-      }).then(renderUpdates);
+      }).then(function () { renderUpdates(); if (window.BushbyDash) window.BushbyDash.draw(); });
     }).catch(function () {
       state.failedAt = Date.now();
       state.errors = ["Something went wrong loading the board."];
@@ -361,6 +369,7 @@
       });
     }
 
+    renderView();
     renderMap(homes);
 
     // Notices
@@ -381,6 +390,22 @@
     fillGroup("fine", homes.filter(function (h) { return h.kind === "ok"; }), n.ok === 1 ? "1 home is fine" : n.ok + " homes are fine");
     fillGroup("idle", homes.filter(function (h) { return h.kind === "idle"; }), plural(n.idle, "home", "homes") + " not reporting yet");
     renderUpdates();
+    if (window.BushbyDash) window.BushbyDash.draw();
+  }
+
+  /* ---------- Board / Dashboard switch (12 Dec 2026) ---------- */
+  var STORE_VIEW = "bushby-status:view";
+  function renderView() {
+    var v = state.view || "board", dash = v === "dash";
+    document.querySelectorAll("#views [data-view]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-view") === v)); });
+    $("views").hidden = !(DEMO || state.keys.length);
+    $("board").hidden = dash;
+    $("dash").hidden = !dash;
+  }
+  function setView(v) {
+    state.view = v; save(STORE_VIEW, v); renderView();
+    if (v === "dash" && window.BushbyDash) window.BushbyDash.draw();
+    else if (v === "board") renderMap(mapHomes);
   }
 
   /* ---------- updates waiting (information only: never a problem) ---------- */
@@ -563,7 +588,7 @@
   function actId(h) { return "act-" + homeId(h); }
   function demoHub(name) {
     if (!DEMO || name !== "Copenhagen") return null;
-    return demoHub.info || (demoHub.info = { ready: true, running: false, guests: false, engine: true, engine_running: false, progress: "Finished 2 Dec 18:40: 3 of 3 installed",
+    return demoHub.info || (demoHub.info = { ready: true, running: false, guests: false, engine: true, engine_running: false, files: true, files_running: false, progress: "Finished 2 Dec 18:40: 3 of 3 installed",
       waiting: (parseBody(DEMO_BODIES.Copenhagen).updates.list).map(function (t, i) { return { id: "update.demo_" + i, label: t }; }) });
   }
   function hubAction(h, eligible) {
@@ -623,12 +648,12 @@
     window.BushbyHubs.read(name).then(function (info) { hubInfo[name] = { at: Date.now(), info: info }; },
       function (e) {
         var prev = hubInfo[name] && hubInfo[name].info;
-        if (prev && prev.running && !(e && e.message === "signed out")) {
+        if (prev && (prev.running || prev.files_running || /^Restarting/.test(prev.progress || "")) && !(e && e.message === "signed out")) {
           // Core (or the OS) restarts Home Assistant at the end of a run: keep waiting rather than alarm
           hubInfo[name] = { at: Date.now(), info: Object.assign({}, prev, { progress: "Home Assistant is restarting to finish the update. This takes a few minutes…" }) };
         } else hubInfo[name] = { at: Date.now(), error: e && e.message === "signed out" ? "signed out" : "unreachable", detail: e && e.message };
       })
-      .then(function () { pollHub.busy[name] = false; redrawAct(h); redrawEngine(h); });
+      .then(function () { pollHub.busy[name] = false; redrawAct(h); redrawEngine(h); redrawFiles(h); });
   }
   function watchHub(h) {
     var name = h.check.name;
@@ -661,6 +686,146 @@
       d.progress = "Installing " + d.step + " of " + d.ids.length + ": " + (w ? w.label : "");
     }
     redrawAct(h);
+  }
+
+  /* ---------- signal strength (12 Dec 2026) ----------
+     Zigbee: ZHA link quality (LQI, 0-255). Under 50 is weak; 100 and over strong. Wi-Fi: dBm, closer to 0 is stronger;
+     ESPHome needs better than about -75 to stay reliably connected, and drops out below about -85. */
+  function lqiBand(v) { return v === null ? "off" : v < 50 ? "weak" : v < 100 ? "fair" : "strong"; }
+  function dbmBand(v) { return v === null ? "off" : v < -85 ? "weak" : v < -75 ? "low" : v < -67 ? "fair" : "strong"; }
+  function signalSummary(p) {
+    var z = (p.zigbee && p.zigbee.list) || [], w = (p.wifi && p.wifi.list) || [], more = [], bits = [], s = "ok";
+    var zOn = z.filter(function (d) { return d.v !== null; }), wOn = w.filter(function (d) { return d.v !== null; });
+    var zWeak = zOn.filter(function (d) { return d.v < 50; }), wWeak = wOn.filter(function (d) { return d.v < -75; });
+    if (z.length) bits.push("Zigbee: " + (zWeak.length ? plural(zWeak.length, "weak link", "weak links") : "all " + zOn.length + " fine") + (zOn.length ? " (weakest " + zOn[0].v + ")" : ""));
+    if (w.length) bits.push("Wi-Fi: " + (wOn.length ? "weakest " + wOn[0].v + " dBm" : "offline"));
+    zWeak.forEach(function (d) { more.push(d.n + ": link quality " + d.v + " (weak)"); });
+    wWeak.forEach(function (d) { more.push(d.n + ": " + d.v + " dBm (" + (d.v < -85 ? "very weak, drops out" : "weak") + ")"); });
+    w.filter(function (d) { return d.v === null; }).forEach(function (d) { more.push(d.n + ": not connected right now"); });
+    if (zWeak.length || wWeak.length || w.some(function (d) { return d.v === null; })) s = "warn";
+    return { s: s, value: bits.join(" · ") || "Nothing reported", more: more.length ? more : null };
+  }
+
+  /* ---------- Bushby files updates (12 Dec 2026) ----------
+     Matt: "anything that needs updates there should be an option". Same guard as the 3D model: a quiet link opens a
+     sheet, Cancel has the focus, then a 2-second press and hold. The hub checks the downloads and runs Home Assistant's
+     configuration check before it restarts; if the check fails the old files go straight back. Copenhagen first: another
+     home only once Copenhagen reports the same versions (and SOAK_DAYS after Copenhagen installed them from here). */
+  var filePolls = {};
+  function filesId(h) { return "files-" + homeId(h); }
+  function filesLog(h) {
+    var b = cachedBody(h);
+    return (b ? (parseBody(b).installed || []) : []).filter(function (e) { return /^Bushby files\b/.test(e.t); });
+  }
+  function filesGate(h, hf) {
+    if (isCanary(h)) return { ok: true };
+    var c = canaryHome(), cname = c ? c.check.name : "the test home";
+    var cb = c && cachedBody(c), cp = cb ? parseBody(cb) : null;
+    if (!cp || !cp.files || cp.files.status !== hf.status || cp.files.updates !== hf.updates) return { ok: false, why: "Update " + cname + " to these Bushby files first." };
+    if (c.kind === "offline" || c.kind === "late") return { ok: false, why: cname + " isn't reporting right now, so this waits." };
+    if (cp.afterUpdate && !cp.afterUpdate.ok) return { ok: false, why: "On hold: something stopped working at " + cname + " after its last update." };
+    var hit = canaryLog().filter(function (e) { return e.t === "Bushby files " + [hf.status, hf.updates].filter(function (x, i, a) { return a.indexOf(x) === i; }).join("/"); })[0];
+    if (hit && dayDiff(hit.date) < SOAK_DAYS) return { ok: false, why: cname + " has run them since " + fmtDay(hit.date) + ". Ready here on " + fmtDay(addDays(hit.date, SOAK_DAYS)) + "." };
+    return { ok: true };
+  }
+  function filesAction(h, p, behind) {
+    var name = h.check.name, H = window.BushbyHubs, hf = state.hubFiles || {};
+    if (!hf.status_md5 || !hf.updates_md5) return null;
+    var flog = filesLog(h), recent = !behind.length && flog.length && dayDiff(flog[0].date) <= 14 && !/went back/.test(flog[0].t);
+    if (!behind.length && !recent) return null;
+    var box = el("div", { class: "eng-act", id: filesId(h) });
+    var line = function (text, cls) { box.appendChild(el("p", { class: "act-line" + (cls ? " " + cls : ""), text: text })); };
+    var link = function (text, fn) { box.appendChild(el("button", { class: "btn quiet eng-link", type: "button", text: text, onclick: fn })); };
+    var demo = demoHub(name), info = demo ? { at: Date.now(), info: demo } : hubInfo[name];
+    if (!demo && (!H || !H.address(name))) { if (behind.length) line("To update them from here, add " + name + "'s hub under Settings, One-tap updates.", "muted"); return box; }
+    if (!demo && !H.signedIn(name)) { link("Sign in to " + name + " to update its Bushby files", function () { H.signIn(name).catch(function () { openSettings(name); }); }); return box; }
+    if (!info || (!demo && Date.now() - info.at > 20000)) { pollHub(h); if (!info) { line("Checking " + name + "'s hub…", "muted"); return box; } }
+    if (info.error) { line(info.error === "signed out" ? "Signed out of " + name + "." : "Can't reach " + name + "'s hub right now.", "warn"); return box; }
+    var hub = info.info;
+    if (hub.files_running) { line(hub.progress || "Working…", "live"); watchFiles(h); return box; }
+    if (!hub.files) { line("This hub's one-tap updates file is too old to update itself. Ask Claude to put the new Bushby files on by hand, once; after that this link does it.", "muted"); return box; }
+    if (hub.guests) { line("Guests are staying, so the Bushby files can't be changed until they leave.", "warn"); return box; }
+    if (behind.length) {
+      var g = filesGate(h, hf);
+      if (g.ok) link("Update the Bushby files…", function () { openFilesSheet(h, "update", p, hf); });
+      else line(g.why, "muted");
+    }
+    if (recent) link("Go back to the previous Bushby files…", function () { openFilesSheet(h, "back", p, hf); });
+    if (hub.progress && /Bushby files/i.test(hub.progress)) line("Last: " + hub.progress, "muted");
+    return box;
+  }
+  function redrawFiles(h) {
+    var old = document.getElementById(filesId(h));
+    if (!old) return;
+    var b = cachedBody(h), pp = b === null ? null : parseBody(b), bh = pp ? filesBehind(pp) : null;
+    var nu = bh ? filesAction(h, pp, bh) : null;
+    if (nu) old.replaceWith(nu); else old.remove();
+  }
+  function watchFiles(h) {
+    var name = h.check.name;
+    if (filePolls[name]) return;
+    filePolls[name] = setInterval(function () {
+      if (document.visibilityState !== "visible") return;
+      if (DEMO) { var d = demoHub(name); if (d && d.files_running && Date.now() > d.filesDone) { d.files_running = false; d.progress = "Finished " + clock(Date.now()) + ": Home Assistant restarted to load the new Bushby files"; } redrawFiles(h); }
+      else pollHub(h);
+      var i = DEMO ? { info: demoHub(name) } : hubInfo[name];
+      if (i && i.info && !i.info.files_running && !/^Restarting|^Checking/.test(i.info.progress || "")) { clearInterval(filePolls[name]); delete filePolls[name]; if (!DEMO) setTimeout(refresh, 20000); }
+    }, 4000);
+  }
+  function startFiles(h, step, hf) {
+    var name = h.check.name, said = step === "update" ? "Updating the Bushby files" : "Putting back the earlier Bushby files";
+    if (DEMO) { var d = demoHub(name); d.files_running = true; d.progress = said; d.filesDone = Date.now() + 6000; redrawFiles(h); watchFiles(h); return; }
+    hubInfo[name] = { at: Date.now(), info: Object.assign({}, (hubInfo[name] || {}).info, { files_running: true, progress: said }) };
+    redrawFiles(h);
+    window.BushbyHubs.files(name, step, hf).then(function () { setTimeout(function () { pollHub(h); watchFiles(h); }, 1500); },
+      function (e) { hubInfo[name] = { at: Date.now(), error: e && e.message === "signed out" ? "signed out" : "unreachable" }; redrawFiles(h); });
+  }
+  function openFilesSheet(h, step, p, hf) {
+    var name = h.check.name, up = step === "update", have = p.files || {};
+    var facts = up ? [
+      "Status report " + (have.status || "?") + " → " + hf.status + "; one-tap updates " + (have.updates || "?") + " → " + hf.updates + ".",
+      hf.files_notes ? "What's new: " + hf.files_notes.replace(/^\S+:\s*/, "") : null,
+      "The hub checks each download, then runs Home Assistant's configuration check. If that fails, the old files go straight back and nothing restarts.",
+      "If it passes, Home Assistant restarts to load them (a few minutes). The old files are kept, so you can go back."
+    ] : [
+      "Puts back the Bushby files the hub had before.",
+      "Home Assistant restarts to load them (a few minutes)."
+    ];
+    openHoldSheet(up ? "Update " + name + "'s Bushby files?" : "Go back to " + name + "'s previous Bushby files?", facts,
+      up ? "Press and hold to update" : "Press and hold to go back", function () { startFiles(h, step, hf); });
+  }
+  // The same guarded sheet as the 3D model engine: Cancel has the focus, the action needs a 2-second press and hold.
+  function openHoldSheet(title, facts, label, go) {
+    var close = el("button", { class: "btn quiet", type: "button", text: "Cancel" });
+    var fill = el("span", { class: "hold-fill", "aria-hidden": "true" });
+    var txt = el("span", { class: "hold-txt", text: label });
+    var hold = el("button", { class: "btn primary hold", type: "button", "aria-describedby": "hold-hint" }, [fill, txt]);
+    var d = el("dialog", { class: "eng-sheet", "aria-labelledby": "hold-title" }, [el("div", { class: "sheet" }, [
+      el("div", { class: "sheet-head" }, [el("h2", { id: "hold-title", text: title })]),
+      el("ul", { class: "eng-facts" }, facts.filter(Boolean).map(function (t) { return el("li", { text: t }); })),
+      el("p", { class: "hint", id: "hold-hint", text: "To stop a slip of the finger, keep pressing the button for 2 seconds. Let go early and nothing happens." }),
+      el("div", { class: "sheet-actions eng-btns" }, [close, hold])
+    ])]);
+    var t0 = 0, raf = 0, fired = false;
+    function reset() { t0 = 0; cancelAnimationFrame(raf); fill.style.width = "0%"; if (!fired) txt.textContent = label; }
+    function tick() {
+      if (!t0) return;
+      var k = Math.min(1, (Date.now() - t0) / HOLD_MS);
+      fill.style.width = (k * 100).toFixed(1) + "%";
+      if (k >= 1) { fired = true; t0 = 0; d.close(); go(); return; }
+      raf = requestAnimationFrame(tick);
+    }
+    function begin(e) { if (fired || t0) return; if (e && e.preventDefault) e.preventDefault(); t0 = Date.now(); txt.textContent = "Keep holding…"; raf = requestAnimationFrame(tick); }
+    hold.addEventListener("pointerdown", function (e) { try { hold.setPointerCapture(e.pointerId); } catch (x) {} begin(e); });
+    ["pointerup", "pointercancel", "lostpointercapture", "blur"].forEach(function (ev) { hold.addEventListener(ev, reset); });
+    hold.addEventListener("keydown", function (e) { if ((e.key === " " || e.key === "Enter") && !e.repeat) begin(e); else if (e.key === " " || e.key === "Enter") e.preventDefault(); });
+    hold.addEventListener("keyup", function (e) { if (e.key === " " || e.key === "Enter") reset(); });
+    hold.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+    close.addEventListener("click", function () { d.close(); });
+    d.addEventListener("close", function () { reset(); d.remove(); });
+    document.body.appendChild(d);
+    d.showModal();
+    close.focus();
   }
 
   /* ---------- 3D model engine updates (10 Dec 2026) ----------
@@ -950,9 +1115,15 @@
     if (p.afterUpdate) add(p.afterUpdate.ok ? "ok" : "bad", "After update", p.afterUpdate.ok ? "Everything ran as before (checked " + fmtDay(p.afterUpdate.at.slice(0, 10)) + " " + p.afterUpdate.at.slice(11) + ")" : "Not working since the update", p.afterUpdate.ok ? null : p.afterUpdate.list);
     // 9. updates (information)
     if (p.updates) add(p.updates.n ? "info" : "ok", "Updates", p.updates.n ? p.updates.n + " waiting" + (sumCats(p.updates.list, c.name, true) || "") : "Up to date", null);
-    // 10. Bushby files
+    // 9b. signal (12 Dec 2026): weakest Zigbee link and weakest Wi-Fi device. Information: the dashboard has the detail.
+    if (p.zigbee || p.wifi) {
+      var sg = signalSummary(p);
+      add(sg.s, "Signal", sg.value, sg.more);
+    }
+    // 10. Bushby files (12 Dec 2026: with an update button, same press-and-hold as the 3D model)
     var behind = filesBehind(p);
-    if (behind) add(behind.length ? "warn" : "ok", "Bushby files", behind.length ? "Out of date" : "Up to date (" + p.files.status + ")", behind.length ? behind : null);
+    var fa = behind && h.check && !h.readOnly ? filesAction(h, p, behind) : null;
+    if (behind) add(behind.length ? "warn" : "ok", "Bushby files", behind.length ? "Out of date" : "Up to date (" + p.files.status + ")", behind.length ? behind : null, fa);
     else if (!p.files) add("off", "Bushby files", "Not reported");
     // 10b. 3D model engine (10 Dec 2026): which engine the home's 3D model runs, against the newest in hub-files.json.
     // Updating it is a guarded action under this light (engineAction): never one tap.
@@ -1254,11 +1425,11 @@
   /* ---------- demo data (only with ?demo) ---------- */
   var DEMO_BODIES = {
     "bsh-demo1": "Home Assistant 2026.11.1\nDevices offline (2): Outdoor temp, Bedroom 3 Temp\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (2): Home Assistant Core 2026.12.0, Tailscale 0.31.1",
-    "bsh-demo2": "Home Assistant 2026.11.1\nDevices offline (0): none\nBatteries under 20% (1): Kitchen leak sensor battery (12%)\nBackup: Last backup 61 hours ago; Google Drive copy 70 hours old\nHeating (0): OK\nStorage: only 9% free (2.6 of 29 GB)\nHub temperature: 78 °C (over 75 °C)\nDevices watched (18)\nLowest battery: Kitchen leak sensor (12%)\nBackup times: hub " + new Date(Date.now() - 61 * 3600e3).toISOString() + ", Google Drive " + new Date(Date.now() - 70 * 3600e3).toISOString() + "\nIntegrations running (20 of 22)\nIntegrations failed (1): Hive (setup error)\nIntegrations retrying (1): Living room TV\nBushby files: status 2026-12-09d, updates missing",
+    "bsh-demo2": "Home Assistant 2026.11.1\nDevices offline (0): none\nBatteries under 20% (1): Kitchen leak sensor battery (12%)\nBackup: Last backup 61 hours ago; Google Drive copy 70 hours old\nHeating (0): OK\nStorage: only 9% free (2.6 of 29 GB)\nHub temperature: 78 °C (over 75 °C)\nDevices watched (18)\nLowest battery: Kitchen leak sensor (12%)\nBackup times: hub " + new Date(Date.now() - 61 * 3600e3).toISOString() + ", Google Drive " + new Date(Date.now() - 70 * 3600e3).toISOString() + "\nIntegrations running (20 of 22)\nIntegrations failed (1): Hive (setup error)\nIntegrations retrying (1): Living room TV\nBushby files: status 2026-12-09d, updates missing\nZigbee signal (9): Garage door sensor 31, Garden leak sensor 44, Bedroom radiator 66, Hall radiator 72, Kitchen plug 75, Landing plug 78, Office radiator 81, Lounge radiator 104, Bathroom sensor 120\nWi-Fi signal (1): Hot tub gateway -88",
     "bsh-demo3": "Home Assistant 2026.11.0\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK",
-    "bsh-demo4": "Home Assistant 2026.12.0\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (0): none",
+    "bsh-demo4": "Home Assistant 2026.12.0\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (0): none\nStorage: OK (64% free)\nHub temperature: 44 °C\nLowest battery: Front door (61%)\nBackup times: hub " + new Date(Date.now() - 5 * 3600e3).toISOString() + ", Google Drive not used\nBushby files: status 2026-12-12a, updates 2026-12-12a\nZigbee signal (5): Back door 88, Kitchen radiator 112, Plug 1 130, Plug 2 141, Lounge radiator 150\nWi-Fi signal (0): none",
     "bsh-demo6": "Home Assistant 2026.11.3\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (3): ESPHome Device Builder 2026.11.2, Kitchen temperature sensor Firmware 0x00001007, Home Assistant Core 2026.12.0",
-    "Copenhagen": "Home Assistant 2026.11.3\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nStorage: OK (92% free, 0% worn)\nHub temperature: 51 °C\nDevices watched (15)\nLowest battery: Bathroom temp / humidity (92%)\nBackup times: hub " + new Date(Date.now() - 11 * 3600e3).toISOString() + ", Google Drive " + new Date(Date.now() - 3 * 3600e3).toISOString() + "\nIntegrations running (29 of 30)\nIntegrations failed (0): none\nIntegrations retrying (1): 2020/2021 UHD Android TV\nBushby files: status 2026-12-09f, updates 2026-12-09d\n3D model: engine 3.0.15 · live private\nUpdates waiting (7): Alexa Media Player v5.24.1, Bambu Lab v2.4.1, File editor 6.3.1, HA-MCP — Manage Home Assistant with AI v9.4.0, Home Assistant Core 2026.12.1, OpenThread Border Router 3.5.0, Tailscale 0.31.1\nInstalled recently (2): ESPHome Device Builder 2026.11.2 (2026-12-05), File editor 6.3.0 (2026-11-20)"
+    "Copenhagen": "Home Assistant 2026.11.3\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nStorage: OK (92% free, 0% worn)\nHub temperature: 51 °C\nDevices watched (15)\nLowest battery: Bathroom temp / humidity (92%)\nBackup times: hub " + new Date(Date.now() - 11 * 3600e3).toISOString() + ", Google Drive " + new Date(Date.now() - 3 * 3600e3).toISOString() + "\nIntegrations running (29 of 30)\nIntegrations failed (0): none\nIntegrations retrying (1): 2020/2021 UHD Android TV\nBushby files: status 2026-12-09f, updates 2026-12-09d\n3D model: engine 3.0.15 · live private\nUpdates waiting (7): Alexa Media Player v5.24.1, Bambu Lab v2.4.1, File editor 6.3.1, HA-MCP — Manage Home Assistant with AI v9.4.0, Home Assistant Core 2026.12.1, OpenThread Border Router 3.5.0, Tailscale 0.31.1\nInstalled recently (2): ESPHome Device Builder 2026.11.2 (2026-12-05), File editor 6.3.0 (2026-11-20)\nZigbee signal (6): Bathroom temp / humidity 58, Hall motion 81, Bedroom radiator 96, Kitchen plug 140, Lounge plug 152, Desk plug 168\nWi-Fi signal (2): Wall tablet -61, Printer -54"
   };
   var DEMO_LOC = {
     "bsh-demo1": "loc 53.5,-2.2", "bsh-demo2": "loc 51.5,-2.6", "bsh-demo3": "loc 45.8,4.8",
@@ -1286,6 +1457,13 @@
   /* ---------- start ---------- */
   function start() {
     state.keys = (load(STORE_KEYS, []) || []).filter(function (k) { return k && typeof k.key === "string"; });
+    state.view = load(STORE_VIEW, "board") === "dash" ? "dash" : "board";
+    document.querySelectorAll("#views [data-view]").forEach(function (b) { b.addEventListener("click", function () { setView(b.getAttribute("data-view")); }); });
+    if (window.BushbyDash) window.BushbyDash.attach({
+      el: el, homes: function () { return state.homes.filter(function (h) { return state.project === "all" || h.project === state.project; }); },
+      cachedBody: cachedBody, parseBody: parseBody, filesBehind: filesBehind, vcmp: vcmp, api: api,
+      hubFiles: function () { return state.hubFiles; }, demo: function () { return DEMO; }, loaded: function () { return !!state.loadedAt; }
+    });
     forget("bushby-status:filter"); // older versions remembered a filter; it could hide homes
     $("refresh").addEventListener("click", refresh);
     $("updates-jump").addEventListener("click", openUpdates);

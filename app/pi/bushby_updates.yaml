@@ -23,6 +23,14 @@
 # (www/bushby-engine/engine-prev.html, and home-prev.html beside each page), so "Go back" swaps them back. If a
 # page can't be built (a part missing) nothing changes. Open screens reload by themselves when home.html changes.
 # Refused while guests are staying. Each run is logged like other updates ("3D model engine 3.0.16").
+# Bushby files (12 Dec 2026, Matt: "anything that needs updates there should be an option"): script.bushby_update_files,
+# started from the status app after the same press-and-hold confirm. It downloads this file and bushby_status.yaml
+# (bushby_updates-<version>.txt and bushby_status-<version>.txt from app.bushbysmarthomes.co.uk/app/hubfiles/), checks
+# each against the md5 the app sends (from hub-files.json), its version stamp and Home Assistant's own YAML reader,
+# keeps the copy before as <name>.prev, puts the new ones in, then runs Home Assistant's full configuration check. If
+# the check fails or doesn't finish, the old files go straight back and nothing restarts. If it passes, Home Assistant
+# restarts to load them and the usual after-update check runs 10 minutes later. "Go back" swaps the .prev copies back.
+# Refused while guests are staying. Logged like other updates ("Bushby files 2026-12-12a").
 # input_text.bushby_update_progress shows what it is doing; the app reads it.
 # Version: change files_version below on every change, and the matching line in app/status/hub-files.json.
 # The status ping reports it, so the status board flags any hub running an old copy (9 Dec 2026).
@@ -42,7 +50,7 @@ template:
       - name: "Bushby updates package version"
         unique_id: bushby_updates_package_version
         icon: mdi:package-variant
-        state: "2026-12-10b"   # files_version
+        state: "2026-12-12a"   # files_version
   - triggers:
       - trigger: event
         event_type: bushby_update_installed
@@ -178,6 +186,94 @@ shell_command:
         done("Back on engine " + (pv.group(1).decode() if pv else "(earlier)") + " on " + str(n) + " model page" + ("" if n == 1 else "s") + ".", 0)
     else:
         done("Stopped: unknown action.", 2)' {{ step | default('') }} {{ version | default('') }} {{ md5 | default('') }}
+
+  # Bushby files (12 Dec 2026): same rules as the engine above. act = update | check | back.
+  bushby_files: |-
+    python3 -c 'import sys, os, re, hashlib, shutil, subprocess, urllib.request
+    a = (sys.argv[1:] + ["", "", "", "", ""])[:5]
+    act, sv, sm, uv, um = a
+    R = os.environ.get("BZ_ROOT", "/config")
+    P = R + "/packages"
+    SITE = os.environ.get("BZ_SITE", "https://app.bushbysmarthomes.co.uk/app/hubfiles/")
+    FILES = [("bushby_status.yaml", sv, sm, "files_version: \"%s\""), ("bushby_updates.yaml", uv, um, "state: \"%s\"   # files_version")]
+    def done(t, code):
+        print(t)
+        sys.exit(code)
+    def put(path, data):
+        t = path + ".new"
+        open(t, "wb").write(data)
+        if hashlib.md5(open(t, "rb").read()).hexdigest() != hashlib.md5(data).hexdigest():
+            os.remove(t)
+            raise OSError("write check failed for " + path)
+        os.replace(t, path)
+    def have(name, stamp):
+        p = P + "/" + name
+        if not os.path.exists(p):
+            return ""
+        m = re.search(re.escape(stamp).replace(re.escape("%s"), "([0-9a-z-]+)").encode(), open(p, "rb").read())
+        return m.group(1).decode() if m else ""
+    if act == "update":
+        todo = []
+        for name, v, m, stamp in FILES:
+            if not v:
+                continue
+            if not re.fullmatch(r"\d{4}-\d\d-\d\d[a-z]?", v) or not re.fullmatch(r"[0-9a-f]{32}", m):
+                done("Stopped: the version or check number for " + name + " looks wrong. Nothing changed.", 2)
+            if have(name, stamp) == v:
+                continue
+            try:
+                req = urllib.request.Request(SITE + name[:-5] + "-" + v + ".txt", headers={"User-Agent": "BushbyHub/1.0 (Home Assistant)", "Accept-Encoding": "identity"})
+                data = urllib.request.urlopen(req, timeout=30).read()
+            except Exception as e:
+                done("Stopped: could not download " + name + " " + v + " (" + str(e)[:80] + "). Nothing changed.", 3)
+            if hashlib.md5(data).hexdigest() != m or (stamp % v).encode() not in data:
+                done("Stopped: the download of " + name + " did not match " + v + ". Nothing changed.", 4)
+            chk = P + "/.bz-check-" + name[:-5] + ".txt"
+            try:
+                open(chk, "wb").write(data)
+                from homeassistant.util.yaml.loader import load_yaml, Secrets
+                from pathlib import Path
+                y = load_yaml(chk, Secrets(Path(R)))
+                if not isinstance(y, dict) or not y:
+                    raise ValueError("not a package")
+            except Exception as e:
+                done("Stopped: " + name + " " + v + " did not read as a Home Assistant package (" + str(e)[:80] + "). Nothing changed.", 4)
+            finally:
+                if os.path.exists(chk):
+                    os.remove(chk)
+            todo.append((name, v, data))
+        if not todo:
+            done("Nothing to do: the hub already has these versions.", 1)
+        for name, v, data in todo:
+            p = P + "/" + name
+            if os.path.exists(p):
+                shutil.copyfile(p, p + ".prev")
+            put(p, data)
+        done("Put in " + ", ".join(n[7:-5].replace("updates", "one-tap updates").replace("status", "status report") + " " + v for n, v, d in todo) + ".", 0)
+    elif act == "check":
+        try:
+            r = subprocess.run([sys.executable, "-m", "homeassistant", "--script", "check_config", "-c", R], capture_output=True, text=True, timeout=50)
+        except subprocess.TimeoutExpired:
+            done("The configuration check did not finish in 50 seconds.", 7)
+        if r.returncode == 0:
+            done("Configuration check passed.", 0)
+        bad = [l.strip() for l in (r.stdout + r.stderr).splitlines() if l.strip() and not l.startswith("Testing") and "INFO" not in l]
+        done("Configuration check failed: " + " ".join(bad)[:160], 6)
+    elif act == "back":
+        n = []
+        for name, v, m, stamp in FILES:
+            p = P + "/" + name
+            if os.path.exists(p + ".prev"):
+                cur = open(p, "rb").read() if os.path.exists(p) else None
+                put(p, open(p + ".prev", "rb").read())
+                if cur is not None:
+                    put(p + ".prev", cur)
+                n.append(name)
+        if not n:
+            done("Stopped: there are no earlier Bushby files on this hub.", 2)
+        done("Put back the earlier " + " and ".join(x[7:-5].replace("updates", "one-tap updates").replace("status", "status report") for x in n) + ".", 0)
+    else:
+        done("Stopped: unknown action.", 2)' {{ step | default('') }} {{ status_version | default('') }} {{ status_md5 | default('') }} {{ updates_version | default('') }} {{ updates_md5 | default('') }}
 
 script:
   bushby_install_updates:
@@ -335,6 +431,97 @@ script:
       - action: automation.trigger
         target: { entity_id: automation.bushby_status_ping_to_the_status_board }
         continue_on_error: true
+
+  bushby_update_files:
+    alias: "Bushby: update the Bushby files"
+    description: "Started from the Bushby Status app after a press-and-hold confirm. Downloads and checks bushby_status.yaml and bushby_updates.yaml, runs the configuration check (puts the old ones back if it fails), then restarts Home Assistant to load them."
+    icon: mdi:file-sync-outline
+    mode: single
+    max_exceeded: silent
+    fields:
+      step:
+        name: Step
+        description: update (to the given versions) or back (to the copies before).
+        required: true
+        selector:
+          select:
+            options: ["update", "back"]
+      status_version:
+        name: Status report version
+        selector:
+          text:
+      status_md5:
+        name: Status report check number
+        selector:
+          text:
+      updates_version:
+        name: One-tap updates version
+        selector:
+          text:
+      updates_md5:
+        name: One-tap updates check number
+        selector:
+          text:
+    sequence:
+      - if: "{{ is_state('input_boolean.guests_staying', 'on') }}"   # homes without the switch skip this
+        then:
+          - action: input_text.set_value
+            target: { entity_id: input_text.bushby_update_progress }
+            data: { value: "Bushby files not changed {{ now().strftime('%d %b %H:%M') }}: guests are staying." }
+          - stop: Guests are staying
+      - action: input_text.set_value
+        target: { entity_id: input_text.bushby_update_progress }
+        data: { value: "{{ 'Updating the Bushby files' if step == 'update' else 'Putting back the earlier Bushby files' }}" }
+      - action: shell_command.bushby_files
+        data:
+          step: "{{ 'update' if step == 'update' else 'back' }}"
+          status_version: "{{ status_version | default('') }}"
+          status_md5: "{{ status_md5 | default('') }}"
+          updates_version: "{{ updates_version | default('') }}"
+          updates_md5: "{{ updates_md5 | default('') }}"
+        response_variable: r
+        continue_on_error: true
+      - variables:
+          put_ok: "{{ r is defined and r is mapping and r.returncode is defined and r.returncode == 0 }}"
+          said: "{{ ((r.stdout | default('') | trim) if r is defined and r is mapping else '') or 'the hub gave no answer' }}"
+      - if: "{{ not put_ok }}"
+        then:
+          - action: input_text.set_value
+            target: { entity_id: input_text.bushby_update_progress }
+            data: { value: "{{ ('Bushby files not changed ' ~ now().strftime('%d %b %H:%M') ~ ': ' ~ said)[:255] }}" }
+          - stop: Nothing changed
+      - action: input_text.set_value
+        target: { entity_id: input_text.bushby_update_progress }
+        data: { value: "Checking the configuration with the new Bushby files (up to a minute)" }
+      - action: shell_command.bushby_files
+        data: { step: check }
+        response_variable: c
+        continue_on_error: true
+      - variables:
+          check_ok: "{{ c is defined and c is mapping and c.returncode is defined and c.returncode == 0 }}"
+          check_said: "{{ ((c.stdout | default('') | trim) if c is defined and c is mapping else '') or 'the check gave no answer' }}"
+      - if: "{{ not check_ok }}"
+        then:
+          - action: shell_command.bushby_files
+            data: { step: back }
+            continue_on_error: true
+          - action: input_text.set_value
+            target: { entity_id: input_text.bushby_update_progress }
+            data: { value: "{{ ('Bushby files not changed ' ~ now().strftime('%d %b %H:%M') ~ ': ' ~ check_said ~ ' The old files were put back.')[:255] }}" }
+          - stop: Configuration check failed, old files back
+      # what isn't working now, so the check 10 minutes after the restart only reports what this broke
+      - event: bushby_update_started
+        event_data:
+          unavailable: >-
+            {{ states | selectattr('state', 'eq', 'unavailable') | map(attribute='entity_id')
+               | reject('match', 'update\.|button\.') | list }}
+      - event: bushby_update_installed
+        event_data:
+          item: "{{ ('Bushby files ' ~ ([status_version, updates_version] | select | unique | join('/')) if step == 'update' else 'Bushby files: went back') }}"
+      - action: input_text.set_value
+        target: { entity_id: input_text.bushby_update_progress }
+        data: { value: "{{ ('Restarting to load the new Bushby files (' ~ said ~ ')')[:255] if step == 'update' else ('Restarting to load the earlier Bushby files (' ~ said ~ ')')[:255] }}" }
+      - action: homeassistant.restart
 
 automation:
   - id: bushby_updates_after_restart
