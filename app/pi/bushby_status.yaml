@@ -31,6 +31,7 @@
 #     board can flag a hub with an old copy. Change files_version below on every change, and app/status/hub-files.json.
 #   - signal (12 Dec 2026, Matt: a fleet dashboard with signal strengths): every Zigbee device's link quality (ZHA's
 #     LQI sensors, 0-255, weakest first) and every Wi-Fi device's signal (sensors in dBm, e.g. ESPHome's Wi-Fi signal).
+#     13 Dec: a device with no reading yet ("unknown", e.g. just after a restart) is left out; only "unavailable" says offline.
 #     Information for the board's dashboard only, never a problem by itself.
 # All fine  -> "ok" ping.  Anything wrong -> "fail" ping with the list.  No ping at all for 45 min -> board shows the hub as down.
 #
@@ -78,7 +79,7 @@ automation:
       - platform: homeassistant
         event: start
     variables:
-      files_version: "2026-12-12a"   # this file's version: change it on every change (and app/status/hub-files.json)
+      files_version: "2026-12-13a"   # this file's version: change it on every change (and app/status/hub-files.json)
       battery_limit: 20
       hub_temp_limit: 75   # °C: above this at a ping, the hub counts as running hot
       radios: ['zha', 'matter', 'mqtt']   # device integrations to watch (ZHA Zigbee, Matter/Thread, Zigbee2MQTT)
@@ -205,8 +206,10 @@ automation:
           {% set d = device_id(e) %}
           {% if not d or 'status_board_ignore' not in labels(d) %}
             {% set n = ((device_attr(d, 'name_by_user') or device_attr(d, 'name')) if d else state_attr(e, 'friendly_name')) or e %}
-            {% set v = states(e) | int(-1) if states(e) | is_number else -1 %}
-            {% set ns.l = ns.l + [{'n': n | replace(',', ' '), 'v': v}] %}
+            {% set st = states(e) %}
+            {% if st | is_number or st == 'unavailable' %}
+              {% set ns.l = ns.l + [{'n': n | replace(',', ' '), 'v': st | int(-1) if st | is_number else -1}] %}
+            {% endif %}
           {% endif %}
         {% endfor %}
         {{ ns.l | sort(attribute='v') | list }}
@@ -219,8 +222,9 @@ automation:
              and s.entity_id not in integration_entities('mobile_app') %}
           {% set d = device_id(s.entity_id) %}
           {% set n = ((device_attr(d, 'name_by_user') or device_attr(d, 'name')) if d else s.name) or s.entity_id %}
-          {% set v = s.state | int(0) if s.state | is_number else 0 %}
-          {% set ns.l = ns.l + [{'n': n | replace(',', ' '), 'v': v}] %}
+          {% if s.state | is_number or s.state == 'unavailable' %}
+            {% set ns.l = ns.l + [{'n': n | replace(',', ' '), 'v': s.state | int(0) if s.state | is_number else 0}] %}
+          {% endif %}
         {% endfor %}
         {{ ns.l | sort(attribute='v') | list }}
       problems: "{{ (offline | count) + (low_batteries | count) + (heating | count) + (1 if backup_problem | trim else 0) + ((after_update.bad | default([])) | count) + (0 if storage | trim in ['not reported'] or (storage | trim).startswith('OK') else 1) + (integrations.failed | count) + (1 if hub_temp | int(-1) > hub_temp_limit else 0) }}"
