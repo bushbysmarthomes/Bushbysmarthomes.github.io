@@ -476,11 +476,11 @@ rect[data-tip]:hover, circle[data-tip]:hover { opacity: .8; }
 .strip-name { font-weight: 800; min-width: 0; overflow-wrap: anywhere; }
 .strip-meta { color: var(--muted); font-size: var(--t-xs); white-space: nowrap; }
 .strip-meta.warn { color: var(--late); font-weight: 800; }
-.strip { position: relative; height: 30px; border-radius: 6px; background: var(--sunk); overflow: visible; }
+.strip { position: relative; height: 30px; border-radius: 6px; background: var(--sunk); overflow: hidden; }
 .strip .zone { position: absolute; top: 0; bottom: 0; }
 .strip .zone-weak { background: color-mix(in srgb, var(--sig-weak) 14%, transparent); border-radius: 6px 0 0 6px; }
 .strip .zone-low { background: color-mix(in srgb, var(--sig-low) 12%, transparent); }
-.dotm { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; box-shadow: 0 0 0 2px var(--surface); }
+.dotm { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; box-shadow: 0 0 0 2px var(--sunk); }
 .strip-note { margin: 0; font-size: var(--t-xs); color: var(--muted); }
 .strip-note.warn { color: var(--late); font-weight: 700; }
 .strip-axis { position: absolute; left: 0; right: 0; bottom: 0; height: 16px; font-size: 11px; color: var(--muted); }
@@ -523,3 +523,16 @@ rect[data-tip]:hover, circle[data-tip]:hover { opacity: .8; }
 .dtable th { color: var(--muted); font-weight: 800; border-top: 0; }
 
 .dtip { position: fixed; z-index: 20; max-width: min(320px, calc(100vw - 16px)); padding: 6px 10px; border-radius: 8px; background: var(--text); color: var(--bg); font-size: var(--t-xs); font-weight: 700; line-height: 1.4; pointer-events: none; box-shadow: 0 6px 18px -6px rgba(0, 0, 0, .35); }
+
+/* Signal dot rows (13 Dec 2026) */
+.dp { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.dp-row { display: grid; grid-template-columns: minmax(0, 38%) 1fr 40px; gap: 10px; align-items: center; min-height: 26px; font-size: var(--t-xs); }
+.dp-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.dp-track { position: relative; height: 18px; border-radius: 5px; background: var(--sunk); overflow: hidden; }
+.dp-track .zone { position: absolute; top: 0; bottom: 0; }
+.dp-track .dotm { top: 50%; }
+.dp-off { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); font-size: 11px; font-weight: 700; color: var(--late); }
+.dp-val { text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; }
+.dp-val.warn { color: var(--late); }
+.dp-more summary { cursor: pointer; font-size: var(--t-xs); font-weight: 800; color: var(--brand-ink); min-height: 30px; display: flex; align-items: center; }
+.strips .strip-axis { left: calc(38% + 10px); right: 50px; }

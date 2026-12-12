@@ -239,37 +239,47 @@
     var wrap = el("div", { class: "strips" });
     homes.forEach(function (r) {
       var s = signalOf(r.p), list = isZ ? s.z : s.w, off = isZ ? s.zOff : s.wOff;
-      // HTML, not a stretched SVG, so the dots stay round at every width
       var pc = function (v) { return (X(v) / W * 100).toFixed(2) + "%"; };
-      var g = el("div", { class: "strip" });
-      B.forEach(function (b) {
-        var a0 = Math.max(lo, b.from), a1 = Math.min(hi, b.to);
-        if (a1 > a0) g.appendChild(el("span", { class: "zone zone-" + b.k, css: { left: pc(a0), width: ((X(a1) - X(a0)) / W * 100).toFixed(2) + "%" } }));
-      });
-      // devices on nearly the same value step up and down a little so none hides another
-      var seen = {};
-      list.filter(function (d) { return d.v !== null; }).forEach(function (d) {
-        var key = Math.round(X(d.v) / 30), k = seen[key] = (seen[key] || 0) + 1;
-        var dy = [0, -8, 8, -4, 4][(k - 1) % 5];
-        var c = el("span", { class: "dotm sig-" + band(B, d.v), css: { left: pc(d.v), top: "calc(50% + " + dy + "px)" } });
-        tipOn(c, d.n + ": " + (isZ ? "link quality " + d.v : d.v + " dBm") + " (" + bandLabel(B, d.v) + ")");
-        g.appendChild(c);
-      });
-      var weak = list.filter(function (d) { return d.v !== null && (isZ ? d.v < 50 : d.v < -75); });
+      // one row per device (13 Dec 2026, Matt: "the dots are all bunched up, make it tidy and spread out"):
+      // name on the left, its dot on the shared scale on the right, weakest first; the 6 weakest show, the rest fold away
+      var track = function () {
+        var t = el("span", { class: "dp-track" });
+        B.forEach(function (b) {
+          var a0 = Math.max(lo, b.from), a1 = Math.min(hi, b.to);
+          if (a1 > a0) t.appendChild(el("span", { class: "zone zone-" + b.k, css: { left: pc(a0), width: ((X(a1) - X(a0)) / W * 100).toFixed(2) + "%" } }));
+        });
+        return t;
+      };
+      var row = function (d) {
+        var t = track(), txt = d.n + ": " + (d.v === null ? "not connected" : (isZ ? "link quality " + d.v : d.v + " dBm") + " (" + bandLabel(B, d.v) + ")");
+        if (d.v !== null) t.appendChild(el("span", { class: "dotm sig-" + band(B, d.v), css: { left: pc(d.v) } }));
+        else t.appendChild(el("span", { class: "dp-off", text: "not connected" }));
+        tipOn(t, txt);
+        return el("li", { class: "dp-row" }, [
+          el("span", { class: "dp-name", text: d.n }),
+          t,
+          el("span", { class: "dp-val" + (d.v === null || (isZ ? d.v < 50 : d.v < -75) ? " warn" : ""), text: d.v === null ? "off" : String(d.v).replace("-", "−") })
+        ]);
+      };
+      var sorted = list.filter(function (d) { return d.v !== null; }).concat(off);
+      sorted = off.concat(list.filter(function (d) { return d.v !== null; }));
+      var SHOW = 6, ul = el("ul", { class: "dp" }, sorted.slice(0, SHOW).map(row));
       var mid = list.filter(function (d) { return d.v !== null; });
-      var note = (off.length ? plural(off.length, "device", "devices") + " not connected" : "") +
-        (weak.length ? (off.length ? " · " : "") + "weak: " + weak.slice(0, 3).map(function (d) { return d.n + " " + d.v; }).join(", ") + (weak.length > 3 ? " +" + (weak.length - 3) : "") : "");
-      wrap.appendChild(el("div", { class: "strip-row" }, [
+      var kids = [
         el("div", { class: "strip-head" }, [
           el("span", { class: "strip-name", text: r.name }),
-          el("span", { class: "strip-meta", text: mid.length ? plural(list.length, "device", "devices") + " · weakest " + mid[0].v + (isZ ? "" : " dBm") : "none connected" })
+          el("span", { class: "strip-meta", text: plural(list.length, "device", "devices") + (off.length ? " · " + off.length + " not connected" : "") + (mid.length ? " · weakest " + String(mid[0].v).replace("-", "−") : "") })
         ]),
-        g,
-        note ? el("p", { class: "strip-note" + (weak.length || off.length ? " warn" : ""), text: note }) : null
+        ul
+      ];
+      if (sorted.length > SHOW) kids.push(el("details", { class: "dp-more" }, [
+        el("summary", { text: "Show the other " + (sorted.length - SHOW) }),
+        el("ul", { class: "dp" }, sorted.slice(SHOW).map(row))
       ]));
+      wrap.appendChild(el("div", { class: "strip-row" }, kids));
     });
     // axis under the strips
-    var ticks = isZ ? [0, 50, 100, 150, 200, 255] : [-100, -85, -75, -67, -50, -30];
+    var ticks = isZ ? [0, 50, 100, 255] : [-100, -85, -67, -30];
     var ax = el("div", { class: "strip-axis" }, ticks.map(function (t) {
       return el("span", { css: { left: ((X(t) / W) * 100).toFixed(2) + "%" }, text: String(t).replace("-", "−") });
     }));
@@ -487,6 +497,32 @@
     if (!body.length) return null;
     return card("Versions", "What each hub runs", body, { head: ["Software", "Version", "Homes"], rows: table });
   }
+
+  /* ---------- dot strips: a tidy stacked layout (13 Dec 2026, Matt: "the dots are all bunched up") ---------- */
+  var DOT = 12, GAP = 3, STEP = DOT + GAP;
+  function layoutStrips() {
+    document.querySelectorAll("#dash .strip").forEach(function (g) {
+      var w = g.clientWidth;
+      if (!w) return;
+      var dots = Array.prototype.slice.call(g.querySelectorAll(".dotm"));
+      dots.sort(function (a, b) { return +a.getAttribute("data-x") - +b.getAttribute("data-x"); });
+      // place left to right: each dot takes the lowest free row where it doesn't touch a dot already placed
+      var placed = [], rows = 1;
+      dots.forEach(function (d) {
+        var x = Math.min(w - DOT / 2, Math.max(DOT / 2, +d.getAttribute("data-x") * w)), row = 0;
+        while (placed.some(function (p) { return p.row === row && Math.abs(p.x - x) < STEP; })) row++;
+        placed.push({ x: x, row: row });
+        rows = Math.max(rows, row + 1);
+        d.style.left = x + "px";
+        d.dataset.row = row;
+      });
+      var h = Math.max(30, rows * STEP + 12);
+      g.style.height = h + "px";
+      dots.forEach(function (d) { d.style.top = (h - 6 - DOT / 2 - (+d.dataset.row) * STEP) + "px"; });
+    });
+  }
+  var resizeT = null;
+  window.addEventListener("resize", function () { clearTimeout(resizeT); resizeT = setTimeout(layoutStrips, 120); });
 
   /* ---------- draw ---------- */
   function draw() {
