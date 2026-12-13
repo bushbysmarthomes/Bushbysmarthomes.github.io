@@ -4,6 +4,7 @@ Rules (13 Dec 2026, Matt: "start adding a version number"):
 1. The version shows on screen, at the end of the "Checked at" line (e.g. "v1.5").
 2. Every change that goes live raises it by 0.1 (v1.5 -> v1.6). A big redesign goes to the next whole number (v2.0).
 3. Set it in status.js (APP_VERSION) and add a line below in the same commit. Never reuse a number.
+   Also raise the ?v= number after status.js (and any other changed file) in index.html: that number is what makes phones load the new file (v1.6 was missed at first, 13 Dec 2026).
 4. The page checks for a newer version every time it is opened and reloads itself onto it.
 
 | Version | Date | What changed |
