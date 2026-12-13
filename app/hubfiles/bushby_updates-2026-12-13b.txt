@@ -1,0 +1,635 @@
+# Bushby one-tap updates: one package per home (generic, copy as-is).
+# The Bushby Status app (app.bushbysmarthomes.co.uk/app/status/) starts script.bushby_install_updates with the
+# update entities to install. The hub then:
+#   1. refuses if guests are staying (input_boolean.guests_staying on, where a home has it)
+#   2. takes a full backup ("Before Bushby updates <date time>")
+#   3. installs the updates one at a time: Apps, integrations and device firmware first, then
+#      Supervisor, Home Assistant OS and Home Assistant Core last (Core restarts Home Assistant)
+#   4. records each install in sensor.bushby_updates_installed (13 Dec 2026: it also notices, every 5 minutes, any
+#      update installed some other way, and logs each Home Assistant restart; the last 80 entries with date and time
+#      are kept and shown in each home's Update log on the status board; the status ping reports it, so the
+#      status board knows when the test home has run a version long enough to roll it out)
+#   5. if it installed an integration from HACS (HA-MCP, Alexa Media Player, Bambu Lab...), restarts Home Assistant
+#      so the new version actually runs: those only load at start-up (9 Dec 2026). Core restarts it anyway.
+#      Then sends a fresh status ping
+#   6. 10 minutes after it finishes (after the restart, if Core was updated) checks Home Assistant is running
+#      smoothly: anything that was working before the update but is unavailable now, and any automation or
+#      script that failed to load. The result goes in the status ping ("After update: ..."); anything not
+#      back turns the home amber on the status board (and Healthchecks emails) until it is back, and the
+#      board holds the roll-out to other homes while the test home has a problem (9 Dec 2026).
+# 3D model engine (10 Dec 2026, Matt: engine updates for live homes run from the status page, Studio is only for
+# setting up; "make it safe so I don't accidentally press it"): script.bushby_update_engine, started from the status
+# app only after a press-and-hold confirm. It downloads engine-<version>.txt from app.bushbysmarthomes.co.uk/app/engine/,
+# checks it against the md5 the app sends (from hub-files.json) and its own version stamp, then rebuilds home.html in
+# every model folder that has a parts.json (the home's own parts) from it. The engine before it stays on the hub
+# (www/bushby-engine/engine-prev.html, and home-prev.html beside each page), so "Go back" swaps them back. If a
+# page can't be built (a part missing) nothing changes. Open screens reload by themselves when home.html changes.
+# Refused while guests are staying. Each run is logged like other updates ("3D model engine 3.0.16").
+# Bushby files (12 Dec 2026, Matt: "anything that needs updates there should be an option"): script.bushby_update_files,
+# started from the status app after the same press-and-hold confirm. It downloads this file and bushby_status.yaml
+# (bushby_updates-<version>.txt and bushby_status-<version>.txt from app.bushbysmarthomes.co.uk/app/hubfiles/), checks
+# each against the md5 the app sends (from hub-files.json), its version stamp and Home Assistant's own YAML reader,
+# keeps the copy before as <name>.prev, puts the new ones in, then runs Home Assistant's full configuration check. If
+# the check fails or doesn't finish, the old files go straight back and nothing restarts. If it passes, Home Assistant
+# restarts to load them and the usual after-update check runs 10 minutes later. "Go back" swaps the .prev copies back.
+# Refused while guests are staying. Logged like other updates ("Bushby files 2026-12-12a").
+# input_text.bushby_update_progress shows what it is doing; the app reads it.
+# Version: change files_version below on every change, and the matching line in app/status/hub-files.json.
+# The status ping reports it, so the status board flags any hub running an old copy (9 Dec 2026).
+#
+# Install: copy this file to /config/packages/bushby_updates.yaml next to bushby_status.yaml (lower case,
+# underscores), check configuration, then reload all YAML (or restart once). Log the script, the helper,
+# the sensor and the automation in HA_entity_IDs.xlsx.
+
+input_text:
+  bushby_update_progress:
+    name: "Bushby update progress"
+    max: 255
+    icon: mdi:update
+  # 13 Dec 2026 (Matt: "Surely you can ensure this is done"): Bushby Status writes the time here when it is signed in
+  # to this hub (at most every 6 hours), so Studio can check the hub really is on the board for its update buttons,
+  # History and Update log, instead of a tick.
+  bushby_board_seen:
+    name: "Bushby Status signed in"
+    max: 100
+    icon: mdi:monitor-dashboard
+
+template:
+  - sensor:
+      - name: "Bushby updates package version"
+        unique_id: bushby_updates_package_version
+        icon: mdi:package-variant
+        state: "2026-12-13b"   # files_version
+  - triggers:
+      - trigger: event
+        event_type: bushby_update_installed
+        id: installed
+      # Core is recorded after its restart: its installed version changes when Home Assistant comes back
+      - trigger: state
+        entity_id: update.home_assistant_core_update
+        attribute: installed_version
+        id: core
+      - trigger: homeassistant
+        event: start
+        id: core
+      - trigger: event
+        event_type: bushby_update_started
+        id: started
+      - trigger: event
+        event_type: bushby_update_checked
+        id: checked
+      # 13 Dec 2026 (Matt: a log of each home and its updates): every 5 minutes compare each update entity's installed
+      # version with the last look, so updates done by hand, by Home Assistant itself or by Claude are logged too
+      - trigger: time_pattern
+        minutes: "/5"
+        id: scan
+    sensor:
+      - name: "Bushby updates installed"
+        unique_id: bushby_updates_installed
+        icon: mdi:history
+        state: "{{ now().isoformat() }}"
+        attributes:
+          log: >-
+            {% set ns = namespace(log=((this.attributes.log if this.attributes is defined and this.attributes.log is defined else []) | list)) %}
+            {% set today = now().date() | string %}{% set hm = now().strftime('%H:%M') %}
+            {% if trigger.id == 'installed' and trigger.event.data.item is defined %}
+              {% set it = trigger.event.data.item | string | trim %}
+              {% if ns.log | selectattr('item', 'eq', it) | selectattr('date', 'eq', today) | list | count == 0 %}
+                {% set ns.log = [{'item': it, 'date': today, 'time': hm}] + ns.log %}
+              {% endif %}
+            {% elif trigger.id == 'core' %}
+              {% if trigger.platform == 'homeassistant' %}
+                {% set ns.log = [{'item': 'Home Assistant restarted', 'date': today, 'time': hm, 'kind': 'restart'}] + ns.log %}
+              {% endif %}
+              {% set cur = state_attr('update.home_assistant_core_update', 'installed_version') %}
+              {% set last = this.attributes.last_core if this.attributes is defined and this.attributes.last_core is defined else none %}
+              {% set it = 'Home Assistant Core ' ~ cur %}
+              {% if cur and last and cur != last and ns.log | selectattr('item', 'eq', it) | list | count == 0 %}
+                {% set ns.log = [{'item': it, 'date': today, 'time': hm}] + ns.log %}
+              {% endif %}
+            {% elif trigger.id == 'scan' %}
+              {% set old = this.attributes.versions if this.attributes is defined and this.attributes.versions is defined else none %}
+              {% if old is mapping %}
+                {% for u in states.update if u.attributes.get('installed_version') and old.get(u.entity_id) and old.get(u.entity_id) != u.attributes.get('installed_version') %}
+                  {% set it = ((u.attributes.friendly_name or u.entity_id) | regex_replace(' update$', '', ignorecase=True) | replace(',', ' ')) ~ ' ' ~ u.attributes.get('installed_version') %}
+                  {% if ns.log | selectattr('item', 'eq', it) | list | count == 0 %}
+                    {% set ns.log = [{'item': it, 'date': today, 'time': hm}] + ns.log %}
+                  {% endif %}
+                {% endfor %}
+              {% endif %}
+            {% endif %}
+            {{ ns.log[:80] }}
+          versions: >-
+            {% set ns = namespace(m={}) %}
+            {% for u in states.update if u.attributes.get('installed_version') %}{% set ns.m = dict(ns.m, **{u.entity_id: u.attributes.get('installed_version') | string}) %}{% endfor %}
+            {{ ns.m }}
+          before: >-
+            {% if trigger.id == 'started' %}{{ trigger.event.data.unavailable | default([]) }}
+            {% else %}{{ this.attributes.before if this.attributes is defined and this.attributes.before is defined else [] }}{% endif %}
+          check_at: >-
+            {% if trigger.id == 'checked' %}{{ now().strftime('%Y-%m-%d %H:%M') }}
+            {% elif trigger.id == 'started' %}
+            {% else %}{{ this.attributes.check_at if this.attributes is defined and this.attributes.check_at is defined else '' }}{% endif %}
+          check_bad: >-
+            {% if trigger.id == 'checked' %}{{ trigger.event.data.bad | default([]) }}
+            {% elif trigger.id == 'started' %}{{ [] }}
+            {% else %}{{ this.attributes.check_bad if this.attributes is defined and this.attributes.check_bad is defined else [] }}{% endif %}
+          last_core: >-
+            {{ state_attr('update.home_assistant_core_update', 'installed_version')
+               or (this.attributes.last_core if this.attributes is defined and this.attributes.last_core is defined else '') }}
+
+shell_command:
+  # 3D model engine: python3 runs inside Home Assistant itself (no shell, no App needed). Arguments are passed
+  # separately, never through a shell, and the code checks them before using them.
+  bushby_engine: |-
+    python3 -c 'import sys, os, re, json, hashlib, shutil, glob, urllib.request
+    act, v, m = (sys.argv[1:] + ["", "", ""])[:3]
+    R = os.environ.get("BZ_ROOT", "/config")
+    D = R + "/www/bushby-engine"
+    SITE = os.environ.get("BZ_SITE", "https://app.bushbysmarthomes.co.uk/app/engine/")
+    E = D + "/engine.html"
+    P = D + "/engine-prev.html"
+    MARK = re.compile(r"/\*@@H:([a-zA-Z0-9_]+)@@\*/")
+    def done(t, code):
+        print(t)
+        sys.exit(code)
+    def md5(p):
+        return hashlib.md5(open(p, "rb").read()).hexdigest()
+    def put(path, data):
+        t = path + ".new"
+        open(t, "wb").write(data)
+        if hashlib.md5(open(t, "rb").read()).hexdigest() != hashlib.md5(data).hexdigest():
+            os.remove(t)
+            raise OSError("write check failed for " + path)
+        os.replace(t, path)
+    def build(eng):
+        homes = sorted(glob.glob(R + "/www/*/parts.json") + glob.glob(R + "/www/*/*/parts.json"))
+        pages = []
+        for pj in homes:
+            parts = json.load(open(pj, encoding="utf8"))
+            need = set(MARK.findall(eng))
+            miss = sorted(k for k in need if k not in parts)
+            if miss:
+                raise RuntimeError(os.path.basename(os.path.dirname(pj)) + " has no part " + ", ".join(miss))
+            pages.append((os.path.dirname(pj) + "/home.html", MARK.sub(lambda x: parts[x.group(1)], eng).encode("utf8")))
+        for home, data in pages:
+            if os.path.exists(home):
+                shutil.copyfile(home, home[:-9] + "home-prev.html")
+            put(home, data)
+        return len(pages)
+    os.makedirs(D, exist_ok=True)
+    if act == "update":
+        if not re.fullmatch(r"\d+(\.\d+)+", v) or not re.fullmatch(r"[0-9a-f]+", m) or len(m) != 32:
+            done("Stopped: the version or check number looks wrong. Nothing changed.", 2)
+        try:
+            req = urllib.request.Request(SITE + "engine-" + v + ".txt", headers={"User-Agent": "BushbyHub/1.0 (Home Assistant)", "Accept-Encoding": "identity"})
+            data = urllib.request.urlopen(req, timeout=40).read()
+        except Exception as e:
+            done("Stopped: could not download engine " + v + " (" + str(e)[:80] + "). Nothing changed.", 3)
+        if hashlib.md5(data).hexdigest() != m or ("__bzEngine=\"" + v + "\"").encode() not in data:
+            done("Stopped: the download did not match engine " + v + ". Nothing changed.", 4)
+        old = open(E, "rb").read() if os.path.exists(E) else None
+        oldp = open(P, "rb").read() if os.path.exists(P) else None
+        try:
+            n = build(data.decode("utf8"))
+            if old is not None:
+                put(P, old)
+            put(E, data)
+        except Exception as e:
+            if old is not None:
+                try:
+                    build(old.decode("utf8"))
+                except Exception:
+                    pass
+            done("Stopped: " + str(e)[:120] + ". The model was left as it was.", 5)
+        done("Installed engine " + v + " on " + str(n) + " model page" + ("" if n == 1 else "s") + ".", 0)
+    elif act == "back":
+        if not os.path.exists(P):
+            done("Stopped: there is no earlier engine on this hub.", 2)
+        cur, prev = open(E, "rb").read(), open(P, "rb").read()
+        pv = re.search(rb"__bzEngine=\"([0-9.]+)\"", prev)
+        try:
+            n = build(prev.decode("utf8"))
+            put(E, prev)
+            put(P, cur)
+        except Exception as e:
+            try:
+                build(cur.decode("utf8"))
+            except Exception:
+                pass
+            done("Stopped: " + str(e)[:120] + ". The model was left as it was.", 5)
+        done("Back on engine " + (pv.group(1).decode() if pv else "(earlier)") + " on " + str(n) + " model page" + ("" if n == 1 else "s") + ".", 0)
+    else:
+        done("Stopped: unknown action.", 2)' {{ step | default('') }} {{ version | default('') }} {{ md5 | default('') }}
+
+  # Bushby files (12 Dec 2026): same rules as the engine above. act = update | check | back.
+  bushby_files: |-
+    python3 -c 'import sys, os, re, hashlib, shutil, subprocess, urllib.request
+    a = (sys.argv[1:] + ["", "", "", "", ""])[:5]
+    act, sv, sm, uv, um = a
+    R = os.environ.get("BZ_ROOT", "/config")
+    P = R + "/packages"
+    SITE = os.environ.get("BZ_SITE", "https://app.bushbysmarthomes.co.uk/app/hubfiles/")
+    FILES = [("bushby_status.yaml", sv, sm, "files_version: \"%s\""), ("bushby_updates.yaml", uv, um, "state: \"%s\"   # files_version")]
+    def done(t, code):
+        print(t)
+        sys.exit(code)
+    def put(path, data):
+        t = path + ".new"
+        open(t, "wb").write(data)
+        if hashlib.md5(open(t, "rb").read()).hexdigest() != hashlib.md5(data).hexdigest():
+            os.remove(t)
+            raise OSError("write check failed for " + path)
+        os.replace(t, path)
+    def have(name, stamp):
+        p = P + "/" + name
+        if not os.path.exists(p):
+            return ""
+        m = re.search(re.escape(stamp).replace(re.escape("%s"), "([0-9a-z-]+)").encode(), open(p, "rb").read())
+        return m.group(1).decode() if m else ""
+    if act == "update":
+        todo = []
+        for name, v, m, stamp in FILES:
+            if not v:
+                continue
+            if not re.fullmatch(r"\d{4}-\d\d-\d\d[a-z]?", v) or not re.fullmatch(r"[0-9a-f]{32}", m):
+                done("Stopped: the version or check number for " + name + " looks wrong. Nothing changed.", 2)
+            if have(name, stamp) == v:
+                continue
+            try:
+                req = urllib.request.Request(SITE + name[:-5] + "-" + v + ".txt", headers={"User-Agent": "BushbyHub/1.0 (Home Assistant)", "Accept-Encoding": "identity"})
+                data = urllib.request.urlopen(req, timeout=30).read()
+            except Exception as e:
+                done("Stopped: could not download " + name + " " + v + " (" + str(e)[:80] + "). Nothing changed.", 3)
+            if hashlib.md5(data).hexdigest() != m or (stamp % v).encode() not in data:
+                done("Stopped: the download of " + name + " did not match " + v + ". Nothing changed.", 4)
+            chk = P + "/.bz-check-" + name[:-5] + ".txt"
+            try:
+                open(chk, "wb").write(data)
+                from homeassistant.util.yaml.loader import load_yaml, Secrets
+                from pathlib import Path
+                y = load_yaml(chk, Secrets(Path(R)))
+                if not isinstance(y, dict) or not y:
+                    raise ValueError("not a package")
+            except Exception as e:
+                done("Stopped: " + name + " " + v + " did not read as a Home Assistant package (" + str(e)[:80] + "). Nothing changed.", 4)
+            finally:
+                if os.path.exists(chk):
+                    os.remove(chk)
+            todo.append((name, v, data))
+        if not todo:
+            done("Nothing to do: the hub already has these versions.", 1)
+        for name, v, data in todo:
+            p = P + "/" + name
+            if os.path.exists(p):
+                shutil.copyfile(p, p + ".prev")
+            put(p, data)
+        done("Put in " + ", ".join(n[7:-5].replace("updates", "one-tap updates").replace("status", "status report") + " " + v for n, v, d in todo) + ".", 0)
+    elif act == "check":
+        try:
+            r = subprocess.run([sys.executable, "-m", "homeassistant", "--script", "check_config", "-c", R], capture_output=True, text=True, timeout=50)
+        except subprocess.TimeoutExpired:
+            done("The configuration check did not finish in 50 seconds.", 7)
+        if r.returncode == 0:
+            done("Configuration check passed.", 0)
+        bad = [l.strip() for l in (r.stdout + r.stderr).splitlines() if l.strip() and not l.startswith("Testing") and "INFO" not in l]
+        done("Configuration check failed: " + " ".join(bad)[:160], 6)
+    elif act == "back":
+        n = []
+        for name, v, m, stamp in FILES:
+            p = P + "/" + name
+            if os.path.exists(p + ".prev"):
+                cur = open(p, "rb").read() if os.path.exists(p) else None
+                put(p, open(p + ".prev", "rb").read())
+                if cur is not None:
+                    put(p + ".prev", cur)
+                n.append(name)
+        if not n:
+            done("Stopped: there are no earlier Bushby files on this hub.", 2)
+        done("Put back the earlier " + " and ".join(x[7:-5].replace("updates", "one-tap updates").replace("status", "status report") for x in n) + ".", 0)
+    else:
+        done("Stopped: unknown action.", 2)' {{ step | default('') }} {{ status_version | default('') }} {{ status_md5 | default('') }} {{ updates_version | default('') }} {{ updates_md5 | default('') }}
+
+script:
+  bushby_install_updates:
+    alias: "Bushby: install updates"
+    description: "Started from the Bushby Status app. Full backup, then installs the given updates one at a time, Home Assistant Core last."
+    icon: mdi:update
+    mode: single
+    max_exceeded: silent
+    fields:
+      entities:
+        name: Updates
+        description: The update entities to install.
+        required: true
+        selector:
+          entity:
+            domain: update
+            multiple: true
+    variables:
+      core_last: ['update.home_assistant_supervisor_update', 'update.home_assistant_operating_system_update', 'update.home_assistant_core_update']
+      todo: >-
+        {% set asked = (entities if entities is list else [entities]) | map('string') | select('match', 'update\.') | select('is_state', 'on') | list %}
+        {% set ns = namespace(l=asked | reject('in', core_last) | list) %}
+        {% for c in core_last if c in asked %}{% set ns.l = ns.l + [c] %}{% endfor %}
+        {{ ns.l }}
+    sequence:
+      - if: "{{ is_state('input_boolean.guests_staying', 'on') }}"   # homes without the switch skip this
+        then:
+          - action: input_text.set_value
+            target: { entity_id: input_text.bushby_update_progress }
+            data: { value: "Not started {{ now().strftime('%d %b %H:%M') }}: guests are staying." }
+          - stop: Guests are staying
+      - if: "{{ todo | count == 0 }}"
+        then:
+          - action: input_text.set_value
+            target: { entity_id: input_text.bushby_update_progress }
+            data: { value: "Nothing to install {{ now().strftime('%d %b %H:%M') }}: those updates are no longer waiting." }
+          - stop: Nothing to install
+      # what isn't working before we start, so the check afterwards only reports what the update broke
+      - event: bushby_update_started
+        event_data:
+          unavailable: >-
+            {{ states | selectattr('state', 'eq', 'unavailable') | map(attribute='entity_id')
+               | reject('match', 'update\.|button\.') | list }}
+      - action: input_text.set_value
+        target: { entity_id: input_text.bushby_update_progress }
+        data: { value: "Backing up before {{ todo | count }} update{{ '' if todo | count == 1 else 's' }} (started {{ now().strftime('%d %b %H:%M') }})" }
+      - action: hassio.backup_full
+        data:
+          name: "Before Bushby updates {{ now().strftime('%Y-%m-%d %H:%M') }}"
+          compressed: true
+      - repeat:
+          for_each: "{{ todo }}"
+          sequence:
+            - variables:
+                label: >-
+                  {{ ((state_attr(repeat.item, 'friendly_name') or repeat.item) | regex_replace(' update$', '', ignorecase=True) | replace(',', ' '))
+                     ~ ' ' ~ (state_attr(repeat.item, 'latest_version') or '') }}
+                target_version: "{{ state_attr(repeat.item, 'latest_version') }}"
+            - action: input_text.set_value
+              target: { entity_id: input_text.bushby_update_progress }
+              data: { value: "{{ ('Installing ' ~ repeat.index ~ ' of ' ~ todo | count ~ ': ' ~ label | trim)[:255] }}" }
+            - action: update.install
+              target: { entity_id: "{{ repeat.item }}" }
+              continue_on_error: true
+            - wait_template: "{{ state_attr(repeat.item, 'installed_version') == target_version or is_state(repeat.item, 'off') }}"
+              timeout: "00:45:00"
+              continue_on_timeout: true
+            - if: "{{ state_attr(repeat.item, 'installed_version') == target_version or is_state(repeat.item, 'off') }}"
+              then:
+                - event: bushby_update_installed
+                  event_data: { item: "{{ label | trim }}" }
+      - variables:
+          left: "{{ todo | select('is_state', 'on') | list }}"
+          summary: >-
+            {{ (todo | count - left | count) ~ ' of ' ~ todo | count ~ ' installed'
+               ~ ('' if not left else '. Not installed: ' ~ left | map('state_attr', 'friendly_name') | join(', ')) }}
+          # integrations from HACS (the "hacs" or "marketplace" integration) only start running after a restart
+          to_load: >-
+            {{ todo | reject('in', left)
+               | select('in', integration_entities('hacs') + integration_entities('marketplace'))
+               | map('state_attr', 'friendly_name') | map('regex_replace', ' update$', '', ignorecase=True) | list }}
+      - if: "{{ to_load | count > 0 }}"
+        then:
+          # the 'after a restart' automation below writes Finished, pings and starts the check once it is back
+          - action: input_text.set_value
+            target: { entity_id: input_text.bushby_update_progress }
+            data: { value: "{{ ('Restarting to load ' ~ to_load | join(', ') ~ ' (' ~ summary ~ ')')[:255] }}" }
+          - action: homeassistant.restart
+          - stop: Restarting to load the new integrations
+      - action: input_text.set_value
+        target: { entity_id: input_text.bushby_update_progress }
+        data:
+          value: "{{ ('Finished ' ~ now().strftime('%d %b %H:%M') ~ ': ' ~ summary)[:255] }}"
+      - action: automation.trigger
+        target: { entity_id: automation.bushby_status_ping_to_the_status_board }
+        continue_on_error: true
+      - event: bushby_update_finished
+
+  bushby_update_engine:
+    alias: "Bushby: update the 3D model engine"
+    description: "Started from the Bushby Status app after a press-and-hold confirm. Downloads and checks the engine, rebuilds the model page from the home's own parts, keeps the one before so it can go back."
+    icon: mdi:cube-outline
+    mode: single
+    max_exceeded: silent
+    fields:
+      step:
+        name: Step
+        description: update (to the given version) or back (to the engine before).
+        required: true
+        selector:
+          select:
+            options: ["update", "back"]
+      version:
+        name: Version
+        description: The engine version, e.g. 3.0.16 (update only).
+        selector:
+          text:
+      md5:
+        name: Check number
+        description: The engine file's md5 from hub-files.json (update only).
+        selector:
+          text:
+    sequence:
+      - if: "{{ is_state('input_boolean.guests_staying', 'on') }}"   # homes without the switch skip this
+        then:
+          - action: input_text.set_value
+            target: { entity_id: input_text.bushby_update_progress }
+            data: { value: "3D model not changed {{ now().strftime('%d %b %H:%M') }}: guests are staying." }
+          - stop: Guests are staying
+      - action: input_text.set_value
+        target: { entity_id: input_text.bushby_update_progress }
+        data:
+          value: "{{ 'Updating the 3D model engine to ' ~ version if step == 'update' else 'Going back to the previous 3D model engine' }}"
+      - action: shell_command.bushby_engine
+        data:
+          step: "{{ step }}"
+          version: "{{ version | default('') }}"
+          md5: "{{ md5 | default('') }}"
+        response_variable: r
+        continue_on_error: true
+      - variables:
+          ok: "{{ r is defined and r is mapping and r.returncode is defined and r.returncode == 0 }}"
+          said: "{{ ((r.stdout | default('') | trim) if r is defined and r is mapping else '') or 'the hub gave no answer' }}"
+      - if: "{{ ok }}"
+        then:
+          - event: bushby_update_installed
+            event_data:
+              item: "{{ '3D model engine ' ~ version if step == 'update' else '3D model engine: went back (' ~ said ~ ')' }}"
+      - action: input_text.set_value
+        target: { entity_id: input_text.bushby_update_progress }
+        data:
+          value: >-
+            {{ (('Finished ' if ok else '3D model not changed ') ~ now().strftime('%d %b %H:%M') ~ ': ' ~ said
+               ~ (' Screens reload by themselves within a minute.' if ok else ''))[:255] }}
+      - action: automation.trigger
+        target: { entity_id: automation.bushby_status_ping_to_the_status_board }
+        continue_on_error: true
+
+  bushby_update_files:
+    alias: "Bushby: update the Bushby files"
+    description: "Started from the Bushby Status app after a press-and-hold confirm. Downloads and checks bushby_status.yaml and bushby_updates.yaml, runs the configuration check (puts the old ones back if it fails), then restarts Home Assistant to load them."
+    icon: mdi:file-sync-outline
+    mode: single
+    max_exceeded: silent
+    fields:
+      step:
+        name: Step
+        description: update (to the given versions) or back (to the copies before).
+        required: true
+        selector:
+          select:
+            options: ["update", "back"]
+      status_version:
+        name: Status report version
+        selector:
+          text:
+      status_md5:
+        name: Status report check number
+        selector:
+          text:
+      updates_version:
+        name: One-tap updates version
+        selector:
+          text:
+      updates_md5:
+        name: One-tap updates check number
+        selector:
+          text:
+    sequence:
+      - if: "{{ is_state('input_boolean.guests_staying', 'on') }}"   # homes without the switch skip this
+        then:
+          - action: input_text.set_value
+            target: { entity_id: input_text.bushby_update_progress }
+            data: { value: "Bushby files not changed {{ now().strftime('%d %b %H:%M') }}: guests are staying." }
+          - stop: Guests are staying
+      - action: input_text.set_value
+        target: { entity_id: input_text.bushby_update_progress }
+        data: { value: "{{ 'Updating the Bushby files' if step == 'update' else 'Putting back the earlier Bushby files' }}" }
+      - action: shell_command.bushby_files
+        data:
+          step: "{{ 'update' if step == 'update' else 'back' }}"
+          status_version: "{{ status_version | default('') }}"
+          status_md5: "{{ status_md5 | default('') }}"
+          updates_version: "{{ updates_version | default('') }}"
+          updates_md5: "{{ updates_md5 | default('') }}"
+        response_variable: r
+        continue_on_error: true
+      - variables:
+          put_ok: "{{ r is defined and r is mapping and r.returncode is defined and r.returncode == 0 }}"
+          said: "{{ ((r.stdout | default('') | trim) if r is defined and r is mapping else '') or 'the hub gave no answer' }}"
+      - if: "{{ not put_ok }}"
+        then:
+          - action: input_text.set_value
+            target: { entity_id: input_text.bushby_update_progress }
+            data: { value: "{{ ('Bushby files not changed ' ~ now().strftime('%d %b %H:%M') ~ ': ' ~ said)[:255] }}" }
+          - stop: Nothing changed
+      - action: input_text.set_value
+        target: { entity_id: input_text.bushby_update_progress }
+        data: { value: "Checking the configuration with the new Bushby files (up to a minute)" }
+      - action: shell_command.bushby_files
+        data: { step: check }
+        response_variable: c
+        continue_on_error: true
+      - variables:
+          check_ok: "{{ c is defined and c is mapping and c.returncode is defined and c.returncode == 0 }}"
+          check_said: "{{ ((c.stdout | default('') | trim) if c is defined and c is mapping else '') or 'the check gave no answer' }}"
+      - if: "{{ not check_ok }}"
+        then:
+          - action: shell_command.bushby_files
+            data: { step: back }
+            continue_on_error: true
+          - action: input_text.set_value
+            target: { entity_id: input_text.bushby_update_progress }
+            data: { value: "{{ ('Bushby files not changed ' ~ now().strftime('%d %b %H:%M') ~ ': ' ~ check_said ~ ' The old files were put back.')[:255] }}" }
+          - stop: Configuration check failed, old files back
+      # what isn't working now, so the check 10 minutes after the restart only reports what this broke
+      - event: bushby_update_started
+        event_data:
+          unavailable: >-
+            {{ states | selectattr('state', 'eq', 'unavailable') | map(attribute='entity_id')
+               | reject('match', 'update\.|button\.') | list }}
+      - event: bushby_update_installed
+        event_data:
+          item: "{{ ('Bushby files ' ~ ([status_version, updates_version] | select | unique | join('/')) if step == 'update' else 'Bushby files: went back') }}"
+      - action: input_text.set_value
+        target: { entity_id: input_text.bushby_update_progress }
+        data: { value: "{{ ('Restarting to load the new Bushby files (' ~ said ~ ')')[:255] if step == 'update' else ('Restarting to load the earlier Bushby files (' ~ said ~ ')')[:255] }}" }
+      - action: homeassistant.restart
+
+automation:
+  - id: bushby_updates_after_restart
+    alias: "Bushby: updates finished after a Core restart"
+    description: "If Home Assistant restarted during a Bushby update run (Core, OS or Supervisor restarting it, or the script restarting it to load HACS integrations), say how it ended, send a fresh status ping and start the after-update check."
+    mode: single
+    triggers:
+      - trigger: homeassistant
+        event: start
+    conditions:
+      - condition: template
+        value_template: >-
+          {% set p = states('input_text.bushby_update_progress') %}{{ p.startswith('Installing') or p.startswith('Restarting') }}
+    actions:
+      - delay: "00:02:00"
+      - action: input_text.set_value
+        target: { entity_id: input_text.bushby_update_progress }
+        data:
+          value: >-
+            {% set p = states('input_text.bushby_update_progress') %}
+            {% if p.startswith('Restarting') %}
+            {{ ('Finished ' ~ now().strftime('%d %b %H:%M') ~ ': Home Assistant restarted to load ' ~ p[19:])[:255] }}
+            {% else %}
+            {{ ('Finished ' ~ now().strftime('%d %b %H:%M') ~ ': Home Assistant restarted on '
+               ~ (state_attr('update.home_assistant_core_update', 'installed_version') or 'its new version')
+               ~ '. Last step was: ' ~ p[11:])[:255] }}
+            {% endif %}
+      - action: automation.trigger
+        target: { entity_id: automation.bushby_status_ping_to_the_status_board }
+        continue_on_error: true
+      - event: bushby_update_finished
+
+  - id: bushby_updates_health_check
+    alias: "Bushby: check everything runs after updates"
+    description: "10 minutes after a Bushby update run (and its restart) finishes: lists anything that worked before the update but is unavailable now, and automations or scripts that failed to load. The result goes in the status ping."
+    mode: restart
+    triggers:
+      - trigger: event
+        event_type: bushby_update_finished
+    actions:
+      - delay: "00:10:00"
+      - variables:
+          # if the list from before the run was lost (e.g. not restored after a restart), don't guess
+          known: "{{ state_attr('sensor.bushby_updates_installed', 'before') is not none }}"
+          before: "{{ state_attr('sensor.bushby_updates_installed', 'before') or [] }}"
+          bad: >-
+            {% if not known %}{{ [] }}{% else %}
+            {% set ns = namespace(l=[]) %}
+            {% for e in states | selectattr('state', 'eq', 'unavailable') | map(attribute='entity_id')
+                 | reject('match', 'update\.|button\.') | reject('in', before) %}
+              {% set d = device_id(e) %}
+              {% if not d or 'status_board_ignore' not in labels(d) %}{% set ns.l = ns.l + [e] %}{% endif %}
+            {% endfor %}
+            {{ ns.l }}{% endif %}
+          names: >-
+            {% set ns = namespace(l=[]) %}
+            {% for e in bad %}
+              {% set d = device_id(e) %}
+              {% set n = (device_attr(d, 'name_by_user') or device_attr(d, 'name')) if d else (state_attr(e, 'friendly_name') or e) %}
+              {% if n not in ns.l %}{% set ns.l = ns.l + [n] %}{% endif %}
+            {% endfor %}
+            {{ ns.l }}
+      - event: bushby_update_checked
+        event_data:
+          bad: "{{ bad }}"
+      - action: input_text.set_value
+        target: { entity_id: input_text.bushby_update_progress }
+        data:
+          value: >-
+            {{ ('Checked ' ~ now().strftime('%d %b %H:%M') ~ ': '
+               ~ ("couldn't compare with before the update (its list was lost), so nothing is flagged." if not known
+                  else 'everything is running as before the update.' if not names
+                  else 'not working since the update: ' ~ names | join(', ')))[:255] }}
+      - action: automation.trigger
+        target: { entity_id: automation.bushby_status_ping_to_the_status_board }
+        continue_on_error: true

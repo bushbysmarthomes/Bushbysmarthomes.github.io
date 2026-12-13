@@ -46,13 +46,20 @@ input_text:
     name: "Bushby update progress"
     max: 255
     icon: mdi:update
+  # 13 Dec 2026 (Matt: "Surely you can ensure this is done"): Bushby Status writes the time here when it is signed in
+  # to this hub (at most every 6 hours), so Studio can check the hub really is on the board for its update buttons,
+  # History and Update log, instead of a tick.
+  bushby_board_seen:
+    name: "Bushby Status signed in"
+    max: 100
+    icon: mdi:monitor-dashboard
 
 template:
   - sensor:
       - name: "Bushby updates package version"
         unique_id: bushby_updates_package_version
         icon: mdi:package-variant
-        state: "2026-12-13a"   # files_version
+        state: "2026-12-13b"   # files_version
   - triggers:
       - trigger: event
         event_type: bushby_update_installed

@@ -93,8 +93,19 @@
     " 'guests': is_state('input_boolean.guests_staying', 'on'), 'waiting': ns.l," +
     " 'engine': states.script.bushby_update_engine is defined, 'engine_running': is_state('script.bushby_update_engine', 'on')," +
     " 'files': states.script.bushby_update_files is defined, 'files_running': is_state('script.bushby_update_files', 'on')} | to_json }}";
+  // Tell the hub Bushby Status is signed in to it (13 Dec 2026): Studio's step 7 reads input_text.bushby_board_seen.
+  // At most every 6 hours per hub; a hub on older Bushby files just ignores it.
+  function markSeen(home) {
+    var k = "bushby-status:seen:" + home, last = 0;
+    try { last = +localStorage.getItem(k) || 0; } catch (e) { /* ignore */ }
+    if (Date.now() - last < 6 * 3600e3) return;
+    try { localStorage.setItem(k, String(Date.now())); } catch (e) { /* ignore */ }
+    rest(home, "POST", "/api/services/input_text/set_value", { entity_id: "input_text.bushby_board_seen", value: "Bushby Status " + new Date().toISOString().slice(0, 16) + "Z" })
+      .then(null, function () { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } });
+  }
   function read(home) {
     return rest(home, "POST", "/api/template", { template: READ_TEMPLATE }, true).then(function (t) {
+      markSeen(home);
       var j = JSON.parse(t);
       if (j.progress === "unknown" || j.progress === "unavailable") j.progress = "";
       return j;

@@ -2,8 +2,8 @@
   "about": "The newest version of the Bushby files every hub should run (app/pi/bushby_status.yaml and app/pi/bushby_updates.yaml). Change the matching number here whenever one of those files changes, copy each file to app/hubfiles/<name>-<version>.txt and put its md5 in status_md5 / updates_md5 (the hub checks it before using it; 12 Dec 2026). \"engine\" is the newest 3D model engine (Engine 3.0); a home whose model reports an older one is flagged. \"engine_md5\" is the check number of app/engine/engine-<engine>.txt, which the hub checks before using it; \"engine_notes\" is shown in the update sheet. \"engine_log\" and \"files_log\" (13 Dec 2026, Matt: \"a short explanation of what the update includes\"): one plain line per version, in words a homeowner would use; the board lists every entry newer than what the hub has, under its light and in the update sheet. Add a line here with every new version.",
   "status": "2026-12-13e",
   "status_md5": "15fa1d84cc217b4e4765c237424cf6a7",
-  "updates": "2026-12-13a",
-  "updates_md5": "380723355c50189ea91c6b89b7f94748",
+  "updates": "2026-12-13b",
+  "updates_md5": "60e314ef775c19be46373551b58910b9",
   "files_notes": "2026-12-13d: reports offline leak/smoke sensors (urgent), unplanned restarts, how recently each alert phone reported, the remote-access Apps and Home Assistant's Repairs.",
   "engine": "3.8.2",
   "engine_md5": "74f69a50d34771b551160e8e5b17ccbd",
@@ -23,11 +23,11 @@
     "3.1.0": "Furniture lowers in steps with the walls; the version label shows engine and model."
   },
   "files_log": {
+    "2026-12-13b": "Devices with no signal reading yet (just after a restart) are listed as \"no reading yet\" instead of offline.",
     "2026-12-13e": "Home Assistant's Repairs list is read from the list Home Assistant saves (the live one is only open to Apps).",
     "2026-12-13d": "Reports offline leak and smoke sensors (urgent), restarts with no update around them, how recently each alert phone reported, whether Tailscale/Cloudflared are running, and Home Assistant's Repairs list.",
     "2026-12-13c": "Restarts are left out of \"Installed recently\" in the hub's report.",
     "2026-12-13a": "Devices with no signal reading yet are left out of the signal report instead of shown offline.",
-    "2026-12-13b": "Devices with no signal reading yet (just after a restart) are listed as \"no reading yet\" instead of offline.",
     "2026-12-12a": "Every report includes each device's Zigbee and Wi-Fi signal for the dashboard; the Bushby files can be updated from this page.",
     "2026-12-10b": "The 3D model engine downloads from the Bushby site reliably.",
     "2026-12-10a": "The 3D model engine can be updated from this page (press and hold).",
