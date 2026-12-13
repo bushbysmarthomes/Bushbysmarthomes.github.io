@@ -10,7 +10,7 @@
   var DEMO = /[?&]demo\b/.test(location.search);
   // Version shown on screen (13 Dec 2026, Matt: "start adding a version number"). Raise it with every change
   // that goes live; the rules and the list are in app/status/VERSIONS.md.
-  var APP_VERSION = "1.5";
+  var APP_VERSION = "1.6";
   if (/[?&]fresh=\d+/.test(location.search)) history.replaceState(null, "", location.pathname + location.search.replace(/[?&]fresh=\d+/, "").replace(/^&/, "?") + location.hash);
   var PAGE_LOADED = Date.now();
 
@@ -501,6 +501,18 @@
     return b === null ? undefined : parseBody(b).updates; // undefined: not loaded; null: hub doesn't report updates
   }
   function isCore(u) { return /^home assistant (core|operating system|supervisor)\b/i.test(u); }
+  // 13 Dec 2026 (Matt: "The update option for 3d model and files should be here"): Bushby's own updates for a home
+  // (3D model engine, Bushby files) are listed in its Updates fold-out too, with the same guarded buttons as the Homes tab.
+  function bushbyUpdates(h) {
+    var b = h.readOnly ? null : cachedBody(h);
+    if (b === null || b === undefined) return { list: [], p: null, behind: null };
+    var p = parseBody(b), hf = state.hubFiles || {}, list = [];
+    var have = p.model && p.model.engine;
+    if (have && hf.engine && hf.engine_md5 && vcmp(have, hf.engine) < 0) list.push("3D model engine " + have + " → " + hf.engine);
+    var behind = filesBehind(p);
+    if (behind && behind.length) list.push("Bushby files" + (p.files && p.files.status && hf.status ? " " + p.files.status + " → " + [hf.status, hf.updates].sort().pop() : ": newer version ready"));
+    return { list: list, p: p, behind: behind };
+  }
   function renderUpdates() {
     var homes = state.homes.filter(function (h) {
       return (state.project === "all" || h.project === state.project) && h.kind !== "idle";
@@ -510,8 +522,10 @@
       if (h.readOnly) { readOnly++; return; }
       var u = updatesOf(h);
       if (u === undefined) return;
-      if (u === null) { silent++; return; }
-      if (u.n) { withUpd.push({ h: h, u: u }); total += u.n; }
+      var bz = bushbyUpdates(h);
+      if (u === null && !bz.list.length) { silent++; return; }
+      u = u || { n: 0, list: [] };
+      if (u.n || bz.list.length) { withUpd.push({ h: h, u: u, bz: bz }); total += u.n + bz.list.length; }
     });
     // Healthy and idle rows carry their own short updates note, so a fine home doesn't look update-free.
     homes.forEach(function (h) {
@@ -557,7 +571,7 @@
     var ul = $("updates-list");
     ul.textContent = "";
     withUpd.sort(function (a, b) {
-      return (b.u.list.some(isCore) - a.u.list.some(isCore)) || (b.u.n - a.u.n) ||
+      return (b.u.list.some(isCore) - a.u.list.some(isCore)) || ((b.u.n + b.bz.list.length) - (a.u.n + a.bz.list.length)) ||
         String(a.h.check.name).localeCompare(String(b.h.check.name), "en", { numeric: true });
     }).forEach(function (x) {
       var home = x.h.check.name;
@@ -585,15 +599,25 @@
       if (more > 0) blocks.push(el("p", { class: "cat-more", text: "and " + more + " more (the hub sends the first 25)" }));
       // 13 Dec 2026 (Matt: "there should be separate drop downs per house"): one fold-out per home, remembered.
       var ready = rated.filter(function (r) { return r.ok; }).length;
+      var bz = x.bz, bzBox = null;
+      if (bz.list.length) {
+        var ea = engineAction(x.h, bz.p), fa = bz.behind && bz.behind.length ? filesAction(x.h, bz.p, bz.behind) : null;
+        bzBox = el("div", { class: "cat cat-bushby" }, [
+          el("p", { class: "cat-head", text: "Bushby (" + bz.list.length + ")" }),
+          el("ul", { class: "upd" }, bz.list.map(function (t) { return el("li", null, [el("span", { class: "upd-name", text: t })]); })),
+          ea, fa
+        ].filter(Boolean));
+      }
       var det = el("details", { class: "updhome" }, [
         el("summary", null, [
           el("span", { class: "name", text: home || "(unnamed)" }),
-          el("span", { class: "ago", text: plural(x.u.n, "update", "updates") + (ready ? " · " + ready + " ready" : "") })
+          el("span", { class: "ago", text: plural(x.u.n + bz.list.length, "update", "updates") + (ready ? " · " + ready + " ready" : "") })
         ]),
         el("div", { class: "updbody" }, [
-          el("div", { class: "cats" }, blocks),
-          hubAction(x.h, rated.filter(function (r) { return r.ok; }).map(function (r) { return r.t; }))
-        ])
+          bzBox,
+          blocks.length ? el("div", { class: "cats" }, blocks) : null,
+          x.u.n ? hubAction(x.h, rated.filter(function (r) { return r.ok; }).map(function (r) { return r.t; })) : null
+        ].filter(Boolean))
       ]);
       det.open = !!updOpen[home];
       det.addEventListener("toggle", function () { updOpen[home] = det.open; });
@@ -831,7 +855,9 @@
     return box;
   }
   function redrawFiles(h) {
-    var old = document.getElementById(filesId(h));
+    var olds = [].slice.call(document.querySelectorAll('[id="' + filesId(h) + '"]'));
+    if (olds.length > 1) { olds.slice(1).forEach(function (o) { var b2 = cachedBody(h), p2 = b2 === null ? null : parseBody(b2), bh2 = p2 ? filesBehind(p2) : null, n2 = bh2 ? filesAction(h, p2, bh2) : null; if (n2) o.replaceWith(n2); else o.remove(); }); }
+    var old = olds[0];
     if (!old) return;
     var b = cachedBody(h), pp = b === null ? null : parseBody(b), bh = pp ? filesBehind(pp) : null;
     var nu = bh ? filesAction(h, pp, bh) : null;
@@ -965,7 +991,9 @@
     return box;
   }
   function redrawEngine(h) {
-    var old = document.getElementById(engId(h));
+    var olds = [].slice.call(document.querySelectorAll('[id="' + engId(h) + '"]'));
+    if (olds.length > 1) { olds.slice(1).forEach(function (o) { var b2 = cachedBody(h), n2 = b2 === null ? null : engineAction(h, parseBody(b2)); if (n2) o.replaceWith(n2); else o.remove(); }); }
+    var old = olds[0];
     if (!old) return;
     var b = cachedBody(h), nu = b === null ? null : engineAction(h, parseBody(b));
     if (nu) old.replaceWith(nu); else old.remove();

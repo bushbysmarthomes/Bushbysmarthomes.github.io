@@ -14,3 +14,4 @@ Rules (13 Dec 2026, Matt: "start adding a version number"):
 | 1.3 | 13 Dec 2026 | Tells each signed-in hub it is linked, even with no update box |
 | 1.4 | 13 Dec 2026 | One drop-down per house in the updates list; says why a hub can't be reached |
 | 1.5 | 13 Dec 2026 | Version number on screen; reloads onto a new version without the browser's 10-minute cache |
+| 1.6 | 13 Dec 2026 | Each house's Updates fold-out also lists its 3D model engine and Bushby files updates, with the same press-and-hold buttons as the Homes tab |
