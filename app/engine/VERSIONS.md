@@ -27,4 +27,5 @@ Every change gets a new number, chosen by these rules and nothing else. The corn
 - 3.5.0 (11 Dec 2026): MINOR, new options and changes you can see: home setting heating:false; Climate uses Matter and other radio thermometers and matches areas by word; music pins show the track; TV "ambilight" glow.
 - 3.5.1 (11 Dec 2026): PATCH: Ambilight painted on the wall behind the TV again; model files keep their own version (fv) so a parts change does not re-download the house; quicker start.
 - 3.6.0 (11 Dec 2026): MINOR, change you can see: a "Loading your home" card with progress while the house downloads.
+- 3.8.3 (13 Dec 2026): MINOR, new option: the hub helper input_number.away_heating_set_point (7-17 °C) sets Away and the lowest dial value (the lower of 14 °C and it) for that home; the room − buttons follow it. Homes without the helper are unchanged. Matt, for Worthing Away 12 °C.
 - Homes: Copenhagen b (b25 live), Katharine k (k4 released).
