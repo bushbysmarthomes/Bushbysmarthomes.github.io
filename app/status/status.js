@@ -8,6 +8,10 @@
   var STORE_KEYS = "bushby-status:keys";
   var REFRESH_MS = 60 * 1000;
   var DEMO = /[?&]demo\b/.test(location.search);
+  // Version shown on screen (13 Dec 2026, Matt: "start adding a version number"). Raise it with every change
+  // that goes live; the rules and the list are in app/status/VERSIONS.md.
+  var APP_VERSION = "1.5";
+  if (/[?&]fresh=\d+/.test(location.search)) history.replaceState(null, "", location.pathname + location.search.replace(/[?&]fresh=\d+/, "").replace(/^&/, "?") + location.hash);
   var PAGE_LOADED = Date.now();
 
   var ORDER = { offline: 0, attention: 1, late: 2, idle: 3, ok: 4 };
@@ -382,7 +386,7 @@
       sub.textContent = "Couldn't refresh at " + clock(state.failedAt) + ". Showing the board from " + clock(state.loadedAt) + ".";
       sub.className = "subline stale";
     } else {
-      sub.textContent = state.loadedAt ? "Checked at " + clock(state.loadedAt) + " · updates every minute while open" : "";
+      sub.textContent = (state.loadedAt ? "Checked at " + clock(state.loadedAt) + " · updates every minute while open · " : "") + "v" + APP_VERSION;
       sub.className = "subline";
     }
 
@@ -1702,7 +1706,9 @@
         var m = /status\.js\?v=([0-9a-z]+)/.exec(t || "");
         if (!m || m[1] === MY_V) return;
         var busy = document.querySelector("dialog[open]") || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
-        if (!busy) location.reload();
+        // A plain reload can come back from the browser's 10-minute cache of this page (the old version again),
+        // so open it at a fresh address; the ?fresh= part is taken off again on load.
+        if (!busy) location.replace(location.pathname + "?fresh=" + Date.now());
       }).catch(function () {});
     }
     document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") checkNewPage(); });

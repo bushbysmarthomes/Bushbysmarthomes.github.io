@@ -1,0 +1,16 @@
+# Bushby Status versions
+
+Rules (13 Dec 2026, Matt: "start adding a version number"):
+1. The version shows on screen, at the end of the "Checked at" line (e.g. "v1.5").
+2. Every change that goes live raises it by 0.1 (v1.5 -> v1.6). A big redesign goes to the next whole number (v2.0).
+3. Set it in status.js (APP_VERSION) and add a line below in the same commit. Never reuse a number.
+4. The page checks for a newer version every time it is opened and reloads itself onto it.
+
+| Version | Date | What changed |
+|---|---|---|
+| 1.0 | before 13 Dec 2026 | Status board, Dashboard, Updates, Update log, one-tap updates |
+| 1.1 | 13 Dec 2026 | Homes named bsh-... come up already filled in under key icon > One-tap updates; ?hub= link goes straight to a hub's sign-in |
+| 1.2 | 13 Dec 2026 | Hubs Studio has linked sign in by themselves (locked key in the home's Healthchecks check) |
+| 1.3 | 13 Dec 2026 | Tells each signed-in hub it is linked, even with no update box |
+| 1.4 | 13 Dec 2026 | One drop-down per house in the updates list; says why a hub can't be reached |
+| 1.5 | 13 Dec 2026 | Version number on screen; reloads onto a new version without the browser's 10-minute cache |
