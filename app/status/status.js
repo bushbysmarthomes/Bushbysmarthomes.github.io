@@ -1204,7 +1204,79 @@
       rows.push(el("p", { class: "muted-note", text: b && b.failed ? "Couldn't load the report. It will try again on the next refresh." : "That check-in had no report attached." }));
       if (b && b.failed) delete bodies[c.uuid];
     }
+    if (p && p.known) rows.push(updateLog(h, p));
     return el("div", { class: "report" }, rows);
+  }
+
+  /* ---------- update log (13 Dec 2026, Matt: "Is there a log of each home and their updates?") ----------
+     Read from the hub itself (sensor.bushby_updates_installed keeps the last 80 entries: every update, however it was
+     installed, each restart, 3D model engine and Bushby files changes), with the one-line "what changed" note for
+     engine and Bushby files versions. Without a hub sign-in on this device it falls back to the report's last 14 days. */
+  var ulog = {}, ulogOpen = {};
+  var ULOG_TPL = "{{ (state_attr('sensor.bushby_updates_installed', 'log') or []) | to_json }}";
+  function noteFor(item) {
+    var hf = state.hubFiles || {}, m;
+    if ((m = /^3D model engine (\d+\.\d+\.\d+)$/.exec(item)) && hf.engine_log && hf.engine_log[m[1]]) return hf.engine_log[m[1]];
+    if ((m = /^Bushby files (\S+?)(?:\/(\S+))?$/.exec(item)) && hf.files_log) {
+      return [m[1], m[2]].filter(function (v, i, a) { return v && a.indexOf(v) === i && hf.files_log[v]; }).map(function (v) { return hf.files_log[v]; }).join(" ") || null;
+    }
+    return null;
+  }
+  function loadLog(h) {
+    var name = h.check.name, cur = ulog[name];
+    if (cur && (cur.loading || Date.now() - cur.at < 5 * 60e3)) return;
+    if (DEMO) {
+      var d = function (n) { return new Date(Date.now() - n * 86400e3).toISOString().slice(0, 10); };
+      ulog[name] = { at: Date.now(), list: [
+        { item: "Bushby files 2026-12-13b/2026-12-12a", date: d(0), time: "00:42" }, { item: "Home Assistant restarted", date: d(0), time: "00:41", kind: "restart" },
+        { item: "3D model engine 3.8.2", date: d(1), time: "20:02" }, { item: "Tailscale 0.31.1", date: d(2), time: "09:14" },
+        { item: "Home Assistant Core 2026.12.2", date: d(4), time: "09:20" }, { item: "Home Assistant restarted", date: d(4), time: "09:21", kind: "restart" },
+        { item: "Kitchen leak sensor Firmware 0x00001007", date: d(6), time: "03:10" }] };
+      return;
+    }
+    ulog[name] = { loading: true, at: Date.now(), list: cur && cur.list };
+    window.BushbyHubs.template(name, ULOG_TPL).then(function (t) {
+      var list = JSON.parse(t); ulog[name] = { at: Date.now(), list: Array.isArray(list) ? list : [] };
+    }, function (e) { ulog[name] = { at: Date.now(), error: e && e.message === "signed out" ? "signed out" : "unreachable", list: cur && cur.list }; })
+      .then(function () { renderHome(h); });
+  }
+  function updateLog(h, p) {
+    var name = h.check.name, H = window.BushbyHubs;
+    var can = DEMO || (H && H.address(name) && H.signedIn(name));
+    var d = el("details", { class: "ulog" });
+    if (ulogOpen[name]) d.open = true;
+    d.addEventListener("toggle", function () { ulogOpen[name] = d.open; if (d.open && can) { loadLog(h); fill(); } });
+    d.appendChild(el("summary", { text: "Update log" }));
+    var body = el("div", { class: "ulog-body" });
+    d.appendChild(body);
+    function fill() {
+      body.textContent = "";
+      var L = ulog[name], list;
+      if (can && L && L.list) list = L.list;
+      else if (can && (!L || L.loading)) { body.appendChild(el("p", { class: "muted-note", text: "Reading the log from the hub…" })); return; }
+      if (!list) {
+        list = (p.installed || []).map(function (x) { return { item: x.t, date: x.date }; });
+        body.appendChild(el("p", { class: "muted-note", text: (L && L.error === "unreachable" ? "Couldn't reach the hub. " : "") +
+          (H && H.address(name) ? "Sign in to the hub on this device for the full log (updates, restarts, with times). Showing the last 14 days from its report." : "Add this hub under Settings, One-tap updates, for the full log. Showing the last 14 days from its report.") }));
+      }
+      if (!list.length) { body.appendChild(el("p", { class: "muted-note", text: "Nothing logged yet." })); return; }
+      var byDay = {}, days = [];
+      list.forEach(function (e) { if (!byDay[e.date]) { byDay[e.date] = []; days.push(e.date); } byDay[e.date].push(e); });
+      days.forEach(function (dd) {
+        body.appendChild(el("h5", { class: "ulog-day", text: fmtDay(dd) }));
+        body.appendChild(el("ul", { class: "ulog-list" }, byDay[dd].map(function (e) {
+          var note = noteFor(e.item);
+          return el("li", { class: e.kind === "restart" ? "restart" : null }, [
+            e.time ? el("span", { class: "ulog-t", text: e.time }) : null,
+            el("span", { class: "ulog-i" }, [el("span", { text: e.item }), note ? el("span", { class: "ulog-n", text: note }) : null])
+          ]);
+        })));
+      });
+      if (L && L.at && L.list && can) body.appendChild(el("p", { class: "muted-note", text: "Read from the hub at " + clock(L.at) + ". The hub keeps the last 80 entries; updates and restarts before 13 Dec 2026 were only partly logged." }));
+    }
+    if (d.open && can) loadLog(h);
+    fill();
+    return d;
   }
 
   /* ---------- map ---------- */

@@ -5,7 +5,9 @@
 #   2. takes a full backup ("Before Bushby updates <date time>")
 #   3. installs the updates one at a time: Apps, integrations and device firmware first, then
 #      Supervisor, Home Assistant OS and Home Assistant Core last (Core restarts Home Assistant)
-#   4. records each install in sensor.bushby_updates_installed (the status ping reports it, so the
+#   4. records each install in sensor.bushby_updates_installed (13 Dec 2026: it also notices, every 5 minutes, any
+#      update installed some other way, and logs each Home Assistant restart; the last 80 entries with date and time
+#      are kept and shown in each home's Update log on the status board; the status ping reports it, so the
 #      status board knows when the test home has run a version long enough to roll it out)
 #   5. if it installed an integration from HACS (HA-MCP, Alexa Media Player, Bambu Lab...), restarts Home Assistant
 #      so the new version actually runs: those only load at start-up (9 Dec 2026). Core restarts it anyway.
@@ -50,7 +52,7 @@ template:
       - name: "Bushby updates package version"
         unique_id: bushby_updates_package_version
         icon: mdi:package-variant
-        state: "2026-12-12a"   # files_version
+        state: "2026-12-13a"   # files_version
   - triggers:
       - trigger: event
         event_type: bushby_update_installed
@@ -69,6 +71,11 @@ template:
       - trigger: event
         event_type: bushby_update_checked
         id: checked
+      # 13 Dec 2026 (Matt: a log of each home and its updates): every 5 minutes compare each update entity's installed
+      # version with the last look, so updates done by hand, by Home Assistant itself or by Claude are logged too
+      - trigger: time_pattern
+        minutes: "/5"
+        id: scan
     sensor:
       - name: "Bushby updates installed"
         unique_id: bushby_updates_installed
@@ -76,18 +83,39 @@ template:
         state: "{{ now().isoformat() }}"
         attributes:
           log: >-
-            {% set log = (this.attributes.log if this.attributes is defined and this.attributes.log is defined else []) | list %}
-            {% set today = now().date() | string %}
+            {% set ns = namespace(log=((this.attributes.log if this.attributes is defined and this.attributes.log is defined else []) | list)) %}
+            {% set today = now().date() | string %}{% set hm = now().strftime('%H:%M') %}
             {% if trigger.id == 'installed' and trigger.event.data.item is defined %}
-              {% set log = [{'item': trigger.event.data.item, 'date': today}] + log %}
+              {% set it = trigger.event.data.item | string | trim %}
+              {% if ns.log | selectattr('item', 'eq', it) | selectattr('date', 'eq', today) | list | count == 0 %}
+                {% set ns.log = [{'item': it, 'date': today, 'time': hm}] + ns.log %}
+              {% endif %}
             {% elif trigger.id == 'core' %}
+              {% if trigger.platform == 'homeassistant' %}
+                {% set ns.log = [{'item': 'Home Assistant restarted', 'date': today, 'time': hm, 'kind': 'restart'}] + ns.log %}
+              {% endif %}
               {% set cur = state_attr('update.home_assistant_core_update', 'installed_version') %}
               {% set last = this.attributes.last_core if this.attributes is defined and this.attributes.last_core is defined else none %}
-              {% if cur and last and cur != last %}
-                {% set log = [{'item': 'Home Assistant Core ' ~ cur, 'date': today}] + log %}
+              {% set it = 'Home Assistant Core ' ~ cur %}
+              {% if cur and last and cur != last and ns.log | selectattr('item', 'eq', it) | list | count == 0 %}
+                {% set ns.log = [{'item': it, 'date': today, 'time': hm}] + ns.log %}
+              {% endif %}
+            {% elif trigger.id == 'scan' %}
+              {% set old = this.attributes.versions if this.attributes is defined and this.attributes.versions is defined else none %}
+              {% if old is mapping %}
+                {% for u in states.update if u.attributes.get('installed_version') and old.get(u.entity_id) and old.get(u.entity_id) != u.attributes.get('installed_version') %}
+                  {% set it = ((u.attributes.friendly_name or u.entity_id) | regex_replace(' update$', '', ignorecase=True) | replace(',', ' ')) ~ ' ' ~ u.attributes.get('installed_version') %}
+                  {% if ns.log | selectattr('item', 'eq', it) | list | count == 0 %}
+                    {% set ns.log = [{'item': it, 'date': today, 'time': hm}] + ns.log %}
+                  {% endif %}
+                {% endfor %}
               {% endif %}
             {% endif %}
-            {{ log[:40] }}
+            {{ ns.log[:80] }}
+          versions: >-
+            {% set ns = namespace(m={}) %}
+            {% for u in states.update if u.attributes.get('installed_version') %}{% set ns.m = dict(ns.m, **{u.entity_id: u.attributes.get('installed_version') | string}) %}{% endfor %}
+            {{ ns.m }}
           before: >-
             {% if trigger.id == 'started' %}{{ trigger.event.data.unavailable | default([]) }}
             {% else %}{{ this.attributes.before if this.attributes is defined and this.attributes.before is defined else [] }}{% endif %}

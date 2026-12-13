@@ -80,7 +80,7 @@ automation:
       - platform: homeassistant
         event: start
     variables:
-      files_version: "2026-12-13b"   # this file's version: change it on every change (and app/status/hub-files.json)
+      files_version: "2026-12-13c"   # this file's version: change it on every change (and app/status/hub-files.json)
       battery_limit: 20
       hub_temp_limit: 75   # °C: above this at a ping, the hub counts as running hot
       radios: ['zha', 'matter', 'mqtt']   # device integrations to watch (ZHA Zigbee, Matter/Thread, Zigbee2MQTT)
@@ -183,7 +183,7 @@ automation:
         {% set ns = namespace(l=[]) %}
         {% for e in (state_attr('sensor.bushby_updates_installed', 'log') or []) %}
           {% set d = strptime(e.date, '%Y-%m-%d', none) if e.date is defined else none %}
-          {% if d and (now().date() - d.date()).days <= 14 %}
+          {% if d and (now().date() - d.date()).days <= 14 and (e.kind | default('')) != 'restart' %}
             {% set ns.l = ns.l + [(e.item | replace(',', ' ')) ~ ' (' ~ e.date ~ ')'] %}
           {% endif %}
         {% endfor %}

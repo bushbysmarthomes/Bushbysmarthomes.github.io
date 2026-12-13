@@ -600,3 +600,15 @@ rect[data-tip]:hover, circle[data-tip]:hover { opacity: .8; }
 .bt .dp-row { grid-template-columns: minmax(0, 38%) 1fr 64px; }
 @media (max-width: 599px) { .hm-axis.named span.ev { display: none; } }
 .led-more li.lm-h { list-style: none; margin: 8px 0 2px -1.1em; font-weight: 800; color: var(--text); }
+/* Update log in each home's panel (13 Dec 2026) */
+.ulog { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 6px; }
+.ulog > summary { cursor: pointer; font-weight: 800; min-height: 40px; display: flex; align-items: center; color: var(--brand-ink); }
+.ulog-body { display: grid; gap: 4px; padding-bottom: 6px; }
+.ulog-day { margin: 10px 0 2px; font-size: var(--t-xs); font-weight: 800; color: var(--muted); letter-spacing: .02em; }
+.ulog-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.ulog-list li { display: grid; grid-template-columns: 46px 1fr; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); font-size: var(--t-s); }
+.ulog-list li:first-child { border-top: 0; }
+.ulog-list li.restart { color: var(--muted); }
+.ulog-t { color: var(--muted); font-variant-numeric: tabular-nums; }
+.ulog-i { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.ulog-n { font-size: var(--t-xs); color: var(--muted); }
