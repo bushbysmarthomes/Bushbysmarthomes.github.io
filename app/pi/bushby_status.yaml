@@ -72,7 +72,9 @@ rest_command:
 shell_command:
   # 13 Dec 2026 (Matt: track remote access and Home Assistant's own warnings): read-only, from inside Home Assistant.
   # Asks the Supervisor which remote-access Apps are running (Tailscale, Cloudflared) and Home Assistant for its
-  # Repairs list (Settings > Repairs), using the token Home Assistant itself is given. Prints one line of JSON.
+  # Repairs list (Settings > Repairs), using the token Home Assistant itself is given; the Supervisor only lets
+  # Apps use the websocket, so then it reads the Repairs list Home Assistant saves in .storage (read only).
+  # Prints one line of JSON.
   bushby_health: |-
     python3 -c 'import os, json, asyncio, urllib.request
     T = os.environ.get("SUPERVISOR_TOKEN", "")
@@ -104,6 +106,20 @@ shell_command:
         out["repairs"] = asyncio.run(asyncio.wait_for(rep(), 20))
     except Exception as e:
         out["repairs_err"] = str(e)[:80]
+    if out["repairs"] is None:
+        # The Supervisor only lets Apps use the websocket, so read the Repairs list Home Assistant saves (read only)
+        try:
+            reg = json.load(open(os.environ.get("BZ_ROOT", "/config") + "/.storage/repairs.issue_registry"))
+            l = []
+            for i in reg.get("data", {}).get("issues", []):
+                if i.get("dismissed_version"):
+                    continue
+                d, k = i.get("domain") or "", i.get("issue_id") or ""
+                t = ("Home Assistant alert: " + k.split(".")[0]) if d == "homeassistant_alerts" else d.replace("_", " ") + ": " + k.replace("_", " ")
+                l.append({"t": t.replace(",", " ")[:90], "sev": "warning"})
+            out["repairs"] = l
+        except Exception as e:
+            out["repairs_err2"] = str(e)[:80]
     print(json.dumps(out))'
 
 automation:
@@ -117,7 +133,7 @@ automation:
       - platform: homeassistant
         event: start
     variables:
-      files_version: "2026-12-13d"   # this file's version: change it on every change (and app/status/hub-files.json)
+      files_version: "2026-12-13e"   # this file's version: change it on every change (and app/status/hub-files.json)
       battery_limit: 20
       hub_temp_limit: 75   # °C: above this at a ping, the hub counts as running hot
       radios: ['zha', 'matter', 'mqtt']   # device integrations to watch (ZHA Zigbee, Matter/Thread, Zigbee2MQTT)
