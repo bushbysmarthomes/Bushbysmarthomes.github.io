@@ -1231,7 +1231,7 @@
       var d = function (n) { return new Date(Date.now() - n * 86400e3).toISOString().slice(0, 10); };
       ulog[name] = { at: Date.now(), list: [
         { item: "Bushby files 2026-12-13b/2026-12-12a", date: d(0), time: "00:42" }, { item: "Home Assistant restarted", date: d(0), time: "00:41", kind: "restart" },
-        { item: "3D model engine 3.8.2", date: d(1), time: "20:02" }, { item: "Tailscale 0.31.1", date: d(2), time: "09:14" },
+        { item: "3D model engine 3.8.2", date: d(1) }, { item: "Tailscale 0.31.1", date: d(2), time: "09:14" },
         { item: "Home Assistant Core 2026.12.2", date: d(4), time: "09:20" }, { item: "Home Assistant restarted", date: d(4), time: "09:21", kind: "restart" },
         { item: "Kitchen leak sensor Firmware 0x00001007", date: d(6), time: "03:10" }] };
       return;
@@ -1285,7 +1285,7 @@
         body.appendChild(el("ul", { class: "ulog-list" }, byDay[dd].map(function (e) {
           var note = noteFor(e.item);
           return el("li", { class: e.kind === "restart" ? "restart" : null }, [
-            e.time ? el("span", { class: "ulog-t", text: e.time }) : null,
+            el("span", { class: "ulog-t", text: e.time || "" }),   // always there, so the text keeps its column (older entries have no time)
             el("span", { class: "ulog-i" }, [el("span", { text: e.item }), note ? el("span", { class: "ulog-n", text: note }) : null])
           ]);
         })));
