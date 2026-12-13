@@ -1671,7 +1671,21 @@
       if (state.mapView) { state.mapView = null; renderMap(mapHomes); }
       if (!state.loadedAt || Date.now() - state.loadedAt > 30000) refresh();
     });
-    setInterval(function () { if (document.visibilityState === "visible") refresh(); }, REFRESH_MS);
+    setInterval(function () { if (document.visibilityState === "visible") { refresh(); checkNewPage(); } }, REFRESH_MS);
+    // 13 Dec 2026 (Matt's phone showed an old copy of the page after a fix went live): reload by itself when the site has
+    // a newer version, unless a sheet is open or someone is typing.
+    var MY_V = ((document.querySelector('script[src*="status.js"]') || {}).getAttribute ? document.querySelector('script[src*="status.js"]').getAttribute("src") : "").replace(/^.*\?v=/, "");
+    function checkNewPage() {
+      if (DEMO || !MY_V) return;
+      fetch(location.pathname + "?pv=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (t) {
+        var m = /status\.js\?v=([0-9a-z]+)/.exec(t || "");
+        if (!m || m[1] === MY_V) return;
+        var busy = document.querySelector("dialog[open]") || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
+        if (!busy) location.reload();
+      }).catch(function () {});
+    }
+    document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") checkNewPage(); });
+    setTimeout(checkNewPage, 5000);
     render();
     var H = window.BushbyHubs;
     (H && !DEMO ? H.finishSignIn() : Promise.resolve(null)).then(function (home) {
