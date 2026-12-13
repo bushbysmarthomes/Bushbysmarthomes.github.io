@@ -1340,7 +1340,7 @@
       if (!list) {
         list = (p.installed || []).map(function (x) { return { item: x.t, date: x.date }; });
         body.appendChild(el("p", { class: "muted-note", text: (L && L.error === "unreachable" ? "Couldn't reach the hub. " : "") +
-          (H && H.address(name) ? "Sign in to the hub on this device for the full log (updates, restarts, with times). Showing the last 14 days from its report." : "Add this hub under Settings, One-tap updates, for the full log. Showing the last 14 days from its report.") }));
+          (H && H.address(name) ? "Sign in to the hub on this device for the full log (updates, restarts, with times). Showing the last 14 days from its report." : "Add this hub for the full log: key icon, One-tap updates. Showing the last 14 days from its report.") }));
       }
       if (!list.length) { body.appendChild(el("p", { class: "muted-note", text: "Nothing logged yet." })); return; }
       var byDay = {}, days = [];
@@ -1575,7 +1575,10 @@
     if (!H) return;
     homes.forEach(function (h) {
       var name = h.check.name, addr = H.address(name);
-      var input = el("input", { type: "url", inputmode: "url", value: addr || "", placeholder: "bsh-k7q2 or https://…", autocomplete: "off", autocapitalize: "off", spellcheck: "false", "aria-label": "Hub address for " + name });
+      // 13 Dec 2026 (Matt: "Why can't you add this into studio to do automatically?"): a home whose check is named
+      // with its home code (bsh-…) comes up already filled in, so it's only Save and sign in.
+      var guess = /^bsh-[a-z0-9]{3,12}$/i.test(name) ? name.toLowerCase() : "";
+      var input = el("input", { type: "url", inputmode: "url", value: addr || guess, placeholder: "bsh-k7q2 or https://…", autocomplete: "off", autocapitalize: "off", spellcheck: "false", "aria-label": "Hub address for " + name });
       var msg = el("p", { class: "form-error", role: "alert", hidden: true });
       var status = addr ? (H.signedIn(name) ? "Signed in" : "Not signed in") : "Not set up";
       var go = el("button", { class: "btn quiet", type: "button", text: H.signedIn(name) ? "Sign in again" : "Save and sign in", onclick: function () {
@@ -1688,6 +1691,14 @@
     setTimeout(checkNewPage, 5000);
     render();
     var H = window.BushbyHubs;
+    // 13 Dec 2026: Studio's QR code opens ?hub=bsh-xxxx. Save that hub and go straight to its sign-in page.
+    var qh = /[?&]hub=(bsh-[a-z0-9]{3,12})\b/i.exec(location.search);
+    if (H && !DEMO && qh && !/[?&]auth_callback=1\b/.test(location.search)) {
+      var code = qh[1].toLowerCase();
+      history.replaceState(null, "", location.origin + location.pathname);
+      H.setAddress(code, code);
+      if (!H.signedIn(code)) { H.signIn(code).catch(function () { openSettings(code); }); return; }
+    }
     (H && !DEMO ? H.finishSignIn() : Promise.resolve(null)).then(function (home) {
       refresh();
       if (home) setTimeout(openUpdates, 1500);
