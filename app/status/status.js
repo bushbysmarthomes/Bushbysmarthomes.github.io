@@ -309,7 +309,11 @@
       // Homes Studio has linked (a locked key in the check's description) sign in here by themselves.
       var HB = window.BushbyHubs;
       if (HB && HB.adoptVault && !DEMO) Promise.all(state.homes.map(function (h) { return HB.adoptVault(h.check.name, h.check); }))
-        .then(function (r) { if (r.some(Boolean)) { renderUpdates(); if (typeof renderHubs === "function" && $("settings").open) renderHubs(); } });
+        .then(function (r) {
+          // Tell every signed-in hub this page can reach it (at most every 6 h each), even when it has no update box.
+          state.homes.forEach(function (h) { if (HB.signedIn(h.check.name) && HB.seen) HB.seen(h.check.name); });
+          if (r.some(Boolean)) { renderUpdates(); if (typeof renderHubs === "function" && $("settings").open) renderHubs(); }
+        });
       // Problem homes first (their cards wait on the report), then the rest for the updates list.
       var todo = state.homes.filter(function (h) { return !h.readOnly && h.kind !== "idle" && h.check.n_pings; })
         .sort(function (a, b) { return (a.kind === "ok") - (b.kind === "ok"); });

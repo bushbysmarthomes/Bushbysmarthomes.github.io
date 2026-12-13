@@ -211,7 +211,7 @@
 
   window.BushbyHubs = {
     template: template, statistics: statistics, historyOf: historyOf,
-    normalise: normalise, address: address, setAddress: setAddress, signedIn: signedIn, forget: forget, adoptVault: adoptVault,
+    normalise: normalise, address: address, setAddress: setAddress, signedIn: signedIn, forget: forget, adoptVault: adoptVault, seen: markSeen,
     signIn: signIn, finishSignIn: finishSignIn, read: read, install: install, engine: engine, files: files
   };
 })();
