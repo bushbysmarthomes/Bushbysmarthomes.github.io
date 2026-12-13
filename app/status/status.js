@@ -396,11 +396,13 @@
   /* ---------- Board / Dashboard switch (12 Dec 2026) ---------- */
   var STORE_VIEW = "bushby-status:view";
   function renderView() {
-    var v = state.view || "board", dash = v === "dash";
+    var v = state.view || "board";
     document.querySelectorAll("#views [data-view]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-view") === v)); });
     $("views").hidden = !(DEMO || state.keys.length);
-    $("board").hidden = dash;
-    $("dash").hidden = !dash;
+    $("board").hidden = v !== "board";
+    $("dash").hidden = v !== "dash";
+    $("logview").hidden = v !== "log";
+    if (v === "log") renderLogView();
   }
   function setView(v) {
     state.view = v; save(STORE_VIEW, v); renderView();
@@ -1204,7 +1206,6 @@
       rows.push(el("p", { class: "muted-note", text: b && b.failed ? "Couldn't load the report. It will try again on the next refresh." : "That check-in had no report attached." }));
       if (b && b.failed) delete bodies[c.uuid];
     }
-    if (p && p.known) rows.push(updateLog(h, p));
     return el("div", { class: "report" }, rows);
   }
 
@@ -1238,15 +1239,31 @@
     window.BushbyHubs.template(name, ULOG_TPL).then(function (t) {
       var list = JSON.parse(t); ulog[name] = { at: Date.now(), list: Array.isArray(list) ? list : [] };
     }, function (e) { ulog[name] = { at: Date.now(), error: e && e.message === "signed out" ? "signed out" : "unreachable", list: cur && cur.list }; })
-      .then(function () { renderHome(h); });
+      .then(function () { if (state.view === "log") renderLogView(); });
+  }
+  /* The Update log tab (13 Dec 2026, Matt: "should be another tab please with a selection of a home") */
+  var STORE_LOGHOME = "bushby-status:log-home";
+  function renderLogView() {
+    var box = $("logview");
+    if (!box) return;
+    box.textContent = "";
+    var homes = state.homes.filter(function (h) { return !h.readOnly && h.check && (state.project === "all" || h.project === state.project); })
+      .slice().sort(function (a, b) { return a.check.name.localeCompare(b.check.name, "en", { numeric: true }); });
+    var card = el("section", { class: "dcard ulog-card" }, [el("div", { class: "dhead" }, [el("h3", { text: "Update log" }),
+      el("p", { class: "dsub", text: "What changed at each home, newest first: updates, restarts, 3D model engine and Bushby files" })])]);
+    box.appendChild(card);
+    if (!homes.length) { card.appendChild(el("p", { class: "dnote", text: state.loadedAt ? "No homes on the board yet." : "Loading…" })); return; }
+    var pick = load(STORE_LOGHOME, ""), h = homes.filter(function (x) { return x.check.name === pick; })[0] || homes[0];
+    card.appendChild(el("div", { class: "seg", role: "group", "aria-label": "Home" }, homes.map(function (x) {
+      return el("button", { type: "button", text: x.check.name, "aria-pressed": String(x === h), onclick: function () { save(STORE_LOGHOME, x.check.name); renderLogView(); } });
+    })));
+    var b = cachedBody(h), p = b ? parseBody(b) : null;
+    card.appendChild(updateLog(h, p || {}));
   }
   function updateLog(h, p) {
     var name = h.check.name, H = window.BushbyHubs;
     var can = DEMO || (H && H.address(name) && H.signedIn(name));
-    var d = el("details", { class: "ulog" });
-    if (ulogOpen[name]) d.open = true;
-    d.addEventListener("toggle", function () { ulogOpen[name] = d.open; if (d.open && can) { loadLog(h); fill(); } });
-    d.appendChild(el("summary", { text: "Update log" }));
+    var d = el("div", { class: "ulog" });
     var body = el("div", { class: "ulog-body" });
     d.appendChild(body);
     function fill() {
@@ -1274,7 +1291,7 @@
       });
       if (L && L.at && L.list && can) body.appendChild(el("p", { class: "muted-note", text: "Read from the hub at " + clock(L.at) + ". The hub keeps the last 80 entries; updates and restarts before 13 Dec 2026 were only partly logged." }));
     }
-    if (d.open && can) loadLog(h);
+    if (can) loadLog(h);
     fill();
     return d;
   }
@@ -1549,7 +1566,7 @@
   /* ---------- start ---------- */
   function start() {
     state.keys = (load(STORE_KEYS, []) || []).filter(function (k) { return k && typeof k.key === "string"; });
-    state.view = load(STORE_VIEW, "board") === "dash" ? "dash" : "board";
+    state.view = ["dash", "log"].indexOf(load(STORE_VIEW, "board")) >= 0 ? load(STORE_VIEW, "board") : "board";
     document.querySelectorAll("#views [data-view]").forEach(function (b) { b.addEventListener("click", function () { setView(b.getAttribute("data-view")); }); });
     var dashHooks = {
       el: el, homes: function () { return state.homes.filter(function (h) { return state.project === "all" || h.project === state.project; }); },

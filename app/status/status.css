@@ -612,3 +612,8 @@ rect[data-tip]:hover, circle[data-tip]:hover { opacity: .8; }
 .ulog-t { color: var(--muted); font-variant-numeric: tabular-nums; }
 .ulog-i { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .ulog-n { font-size: var(--t-xs); color: var(--muted); }
+/* Update log tab (13 Dec 2026) */
+.logview { display: grid; gap: 14px; }
+.ulog-card { gap: 14px; }
+.ulog-card .ulog { margin-top: 0; border-top: 0; padding-top: 0; }
+.ulog-card .seg { justify-self: start; }
