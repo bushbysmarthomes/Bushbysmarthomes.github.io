@@ -23,7 +23,7 @@
 <script src="hubs.js?v=20261213e" defer></script>
 <script src="dash.js?v=20261213d" defer></script>
 <script src="history.js?v=20261213d" defer></script>
-<script src="status.js?v=20261213h" defer></script>
+<script src="status.js?v=20261213i" defer></script>
 </head>
 <body>
 <header class="top">
@@ -51,7 +51,7 @@
   <nav class="views" id="views" aria-label="View" hidden>
     <button type="button" data-view="board" aria-pressed="true">Homes</button>
     <button type="button" data-view="dash" aria-pressed="false">Dashboard</button>
-    <button type="button" data-view="log" aria-pressed="false">Update log</button>
+    <button type="button" data-view="log" aria-pressed="false">Updates</button>
   </nav>
 
   <nav class="filters" id="filters" aria-label="Show projects" hidden></nav>
@@ -78,12 +78,6 @@
     <div class="list">
       <section class="problems" id="problems" aria-label="Homes that need you"></section>
 
-    <details class="group" id="updates-group" hidden>
-      <summary><span class="group-dot upd" aria-hidden="true"></span><span id="updates-title"></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-      <p class="group-hint" id="updates-hint" hidden></p>
-      <ul class="rows" id="updates-list"></ul>
-    </details>
-
     <details class="group" id="fine-group" hidden>
       <summary><span class="group-dot ok" aria-hidden="true"></span><span id="fine-title"></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
       <ul class="rows" id="fine-list"></ul>
@@ -99,7 +93,15 @@
   </div>
 
   <div class="dash" id="dash" hidden></div>
-  <div class="logview" id="logview" hidden></div>
+  <div class="logview" id="logview" hidden>
+    <!-- Updates tab (13 Dec 2026, Matt: "I also want the updates waiting in the same tab as update log"): waiting first, then the log -->
+    <details class="group" id="updates-group" open hidden>
+      <summary><span class="group-dot upd" aria-hidden="true"></span><span id="updates-title"></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+      <p class="group-hint" id="updates-hint" hidden></p>
+      <ul class="rows" id="updates-list"></ul>
+    </details>
+    <div id="ulog-host"></div>
+  </div>
 
   <section class="empty" id="empty" hidden>
     <h2>Add your Healthchecks key</h2>

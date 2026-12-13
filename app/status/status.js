@@ -414,6 +414,7 @@
   function openUpdates() {
     var g = $("updates-group");
     if (g.hidden) return;
+    if (state.view !== "log") setView("log");
     g.open = true;
     g.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
     g.querySelector("summary").focus({ preventScroll: true });
@@ -1244,7 +1245,7 @@
   /* The Update log tab (13 Dec 2026, Matt: "should be another tab please with a selection of a home") */
   var STORE_LOGHOME = "bushby-status:log-home";
   function renderLogView() {
-    var box = $("logview");
+    var box = $("ulog-host");
     if (!box) return;
     box.textContent = "";
     var homes = state.homes.filter(function (h) { return !h.readOnly && h.check && (state.project === "all" || h.project === state.project); })
