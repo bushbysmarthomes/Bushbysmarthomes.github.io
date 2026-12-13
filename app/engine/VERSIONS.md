@@ -29,4 +29,6 @@ Every change gets a new number, chosen by these rules and nothing else. The corn
 - 3.6.0 (11 Dec 2026): MINOR, change you can see: a "Loading your home" card with progress while the house downloads.
 - 3.8.3 (13 Dec 2026): MINOR, new option: the hub helper input_number.away_heating_set_point (7-17 °C) sets Away and the lowest dial value (the lower of 14 °C and it) for that home; the room − buttons follow it. Homes without the helper are unchanged. Matt, for Worthing Away 12 °C.
 - 3.8.4 (13 Dec 2026): PATCH, fix: the room card dial and the Welcome dials had their own 14 °C bottom; they now go as low as the home's Away setting (same rule as 3.8.3). Homes without the helper unchanged.
+- 3.8.5 (13 Dec 2026): PATCH, fix: the camera's near plane follows the viewing distance, so phones no longer flicker between surfaces a few mm apart (Worthing); live pin cards use a home's guest name (gname) when it sets one. Released only as part of 3.9.0.
+- 3.9.0 (13 Dec 2026): MINOR, new feature: Menu > Alexa, opening the Alexa page (bushby-alexa.js beside the model). The line only shows when that page's opener exists, which is only on homes Studio set up for Alexa (sensor.bushby_alexa_bridge); other homes look the same. Matt: "is it something we need to include on the engine?"
 - Homes: Copenhagen b (b25 live), Katharine k (k4 released).
