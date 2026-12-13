@@ -137,7 +137,14 @@
         if (r.status === 404) return null;
         if (!r.ok) throw new Error("the hub answered " + r.status);
         return asText ? r.text() : r.json();
-      }, function () { clearTimeout(t); throw new Error(timedOut ? "no answer in 25 s" : "no connection"); });
+      }, function () {
+        clearTimeout(t);
+        if (timedOut) throw new Error("no answer in 25 s");
+        // 13 Dec 2026: say why. A plain request that gets through means the hub answered but didn't allow this page.
+        return fetch(a.data.hassUrl + "/manifest.json", { mode: "no-cors", cache: "no-store" }).then(function () {
+          throw new Error("the hub answered but blocked this page (" + location.origin + ")");
+        }, function () { throw new Error("no connection to " + a.data.hassUrl.replace(/^https:\/\//, "")); });
+      });
     });
   }
 

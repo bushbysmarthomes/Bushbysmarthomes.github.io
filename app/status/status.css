@@ -617,3 +617,12 @@ rect[data-tip]:hover, circle[data-tip]:hover { opacity: .8; }
 .ulog-card { gap: 14px; }
 .ulog-card .ulog { margin-top: 0; border-top: 0; padding-top: 0; }
 .ulog-card .seg { justify-self: start; }
+
+/* 13 Dec 2026: one fold-out per home in the updates list */
+.rows li.updli { display: block; padding: 0; }
+.rows .updhome > summary { display: grid; grid-template-columns: 1fr auto 18px; gap: 12px; align-items: baseline; padding: 12px 16px; cursor: pointer; list-style: none; }
+.rows .updhome > summary::-webkit-details-marker { display: none; }
+.rows .updhome > summary::after { content: ""; width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); align-self: center; justify-self: center; transition: transform .15s; }
+.rows .updhome[open] > summary::after { transform: rotate(-135deg); }
+.rows .updhome > summary:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.rows .updbody { padding: 0 16px 12px; }

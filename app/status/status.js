@@ -579,12 +579,21 @@
         ]);
       }).filter(Boolean);
       if (more > 0) blocks.push(el("p", { class: "cat-more", text: "and " + more + " more (the hub sends the first 25)" }));
-      ul.appendChild(el("li", null, [
-        el("span", { class: "name", text: home || "(unnamed)" }),
-        el("span", { class: "ago", text: plural(x.u.n, "update", "updates") }),
-        el("div", { class: "cats" }, blocks),
-        hubAction(x.h, rated.filter(function (r) { return r.ok; }).map(function (r) { return r.t; }))
-      ]));
+      // 13 Dec 2026 (Matt: "there should be separate drop downs per house"): one fold-out per home, remembered.
+      var ready = rated.filter(function (r) { return r.ok; }).length;
+      var det = el("details", { class: "updhome" }, [
+        el("summary", null, [
+          el("span", { class: "name", text: home || "(unnamed)" }),
+          el("span", { class: "ago", text: plural(x.u.n, "update", "updates") + (ready ? " · " + ready + " ready" : "") })
+        ]),
+        el("div", { class: "updbody" }, [
+          el("div", { class: "cats" }, blocks),
+          hubAction(x.h, rated.filter(function (r) { return r.ok; }).map(function (r) { return r.t; }))
+        ])
+      ]);
+      det.open = !!updOpen[home];
+      det.addEventListener("toggle", function () { updOpen[home] = det.open; });
+      ul.appendChild(el("li", { class: "updli" }, [det]));
     });
   }
   /* ---------- roll-out: Copenhagen first, then the rest after 2 days ---------- */
@@ -618,6 +627,7 @@
     return { ok: false, why: cname + " doesn't use it, so install it by hand (or ask Claude)." };
   }
 
+  var updOpen = {};      // home name -> its updates fold-out is open
   var hubInfo = {};      // home name -> { at, info | error }
   var hubPolls = {};     // home name -> interval while an install runs
   function actId(h) { return "act-" + homeId(h); }
