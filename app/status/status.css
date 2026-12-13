@@ -626,3 +626,12 @@ rect[data-tip]:hover, circle[data-tip]:hover { opacity: .8; }
 .rows .updhome[open] > summary::after { transform: rotate(-135deg); }
 .rows .updhome > summary:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 .rows .updbody { padding: 0 16px 12px; }
+
+/* 1.7 (13 Dec 2026): progress bar while a hub job runs */
+.workbar { display: grid; gap: 6px; width: 100%; margin: 4px 0; }
+.workbar-text { margin: 0; font-weight: 700; font-size: var(--t-s); color: var(--text); }
+.workbar-track { position: relative; height: 6px; border-radius: 3px; background: #E3EFEE; overflow: hidden; }
+.workbar-fill { position: absolute; top: 0; bottom: 0; left: -40%; width: 40%; border-radius: 3px; background: var(--brand); animation: workbar 1.3s ease-in-out infinite; }
+@keyframes workbar { from { left: -40%; } to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .workbar-fill { animation: none; left: 0; width: 100%; opacity: .5; } }
+.act-line.done { color: var(--brand-ink); font-weight: 700; }

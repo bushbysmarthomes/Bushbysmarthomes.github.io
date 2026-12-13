@@ -10,7 +10,7 @@
   var DEMO = /[?&]demo\b/.test(location.search);
   // Version shown on screen (13 Dec 2026, Matt: "start adding a version number"). Raise it with every change
   // that goes live; the rules and the list are in app/status/VERSIONS.md.
-  var APP_VERSION = "1.6";
+  var APP_VERSION = "1.7";
   if (/[?&]fresh=\d+/.test(location.search)) history.replaceState(null, "", location.pathname + location.search.replace(/[?&]fresh=\d+/, "").replace(/^&/, "?") + location.hash);
   var PAGE_LOADED = Date.now();
 
@@ -503,12 +503,26 @@
   function isCore(u) { return /^home assistant (core|operating system|supervisor)\b/i.test(u); }
   // 13 Dec 2026 (Matt: "The update option for 3d model and files should be here"): Bushby's own updates for a home
   // (3D model engine, Bushby files) are listed in its Updates fold-out too, with the same guarded buttons as the Homes tab.
+  // 13 Dec 2026 (Matt: "It should show 'installing or updating' bar"): a moving bar with what the hub is doing,
+  // shown while any one-tap update, 3D model engine or Bushby files job runs.
+  function workBar(text) {
+    return el("div", { class: "workbar", role: "status", "aria-live": "polite" }, [
+      el("p", { class: "workbar-text", text: text }),
+      el("div", { class: "workbar-track", "aria-hidden": "true" }, [el("div", { class: "workbar-fill" })])
+    ]);
+  }
+  // The hub has just installed this engine but its next report hasn't said so yet (the report comes every few minutes).
+  function engineJustDone(h, want) {
+    var d = demoHub(h.check.name), i = d ? { info: d } : hubInfo[h.check.name], pr = i && i.info && i.info.progress;
+    var m = pr && /Installed engine (\d+\.\d+\.\d+)/.exec(pr);
+    return !!(m && want && m[1] === want);
+  }
   function bushbyUpdates(h) {
     var b = h.readOnly ? null : cachedBody(h);
     if (b === null || b === undefined) return { list: [], p: null, behind: null };
     var p = parseBody(b), hf = state.hubFiles || {}, list = [];
     var have = p.model && p.model.engine;
-    if (have && hf.engine && hf.engine_md5 && vcmp(have, hf.engine) < 0) list.push("3D model engine " + have + " → " + hf.engine);
+    if (have && hf.engine && hf.engine_md5 && vcmp(have, hf.engine) < 0 && !engineJustDone(h, hf.engine)) list.push("3D model engine " + have + " → " + hf.engine);
     var behind = filesBehind(p);
     if (behind && behind.length) list.push("Bushby files" + (p.files && p.files.status && hf.status ? " " + p.files.status + " → " + [hf.status, hf.updates].sort().pop() : ": newer version ready"));
     return { list: list, p: p, behind: behind };
@@ -690,7 +704,7 @@
     }
     var hub = info.info;
     if (!hub.ready) { line("The one-tap update package (bushby_updates.yaml) isn't on this hub yet.", "muted"); return box; }
-    if (hub.running) { line(hub.progress || "Installing…", "live"); watchHub(h); return box; }
+    if (hub.running) { box.appendChild(workBar(hub.progress || "Installing…")); watchHub(h); return box; }
     var ids = eligible.map(function (t) { var w = hub.waiting.filter(function (x) { return x.label === t; })[0]; return w ? w.id : null; }).filter(Boolean);
     if (hub.guests) line("Guests are staying, so updates are blocked until they leave.", "warn");
     else if (!ids.length) line(eligible.length ? "Those updates are no longer waiting on the hub. Refreshing soon." : "Nothing ready to install here yet.", "muted");
@@ -842,7 +856,7 @@
     if (!info || (!demo && Date.now() - info.at > 20000)) { pollHub(h); if (!info) { line("Checking " + name + "'s hub…", "muted"); return box; } }
     if (info.error) { line(info.error === "signed out" ? "Signed out of " + name + "." : "Can't reach " + name + "'s hub right now.", "warn"); return box; }
     var hub = info.info;
-    if (hub.files_running) { line(hub.progress || "Working…", "live"); watchFiles(h); return box; }
+    if (hub.files_running) { box.appendChild(workBar(hub.progress || "Updating the Bushby files…")); watchFiles(h); return box; }
     if (!hub.files) { line("This hub's one-tap updates file is too old to update itself. Ask Claude to put the new Bushby files on by hand, once; after that this link does it.", "muted"); return box; }
     if (hub.guests) { line("Guests are staying, so the Bushby files can't be changed until they leave.", "warn"); return box; }
     if (behind.length) {
@@ -979,7 +993,8 @@
     if (info.error) { line(info.error === "signed out" ? "Signed out of " + name + "." : "Can't reach " + name + "'s hub right now.", "warn"); return box; }
     var hub = info.info;
     if (!hub.engine) { line("This hub hasn't got the 3D model update package yet (bushby_updates.yaml " + (hf.updates || "") + ").", "muted"); return box; }
-    if (hub.engine_running) { line(hub.progress || "Working…", "live"); watchEngine(h); return box; }
+    if (hub.engine_running) { box.appendChild(workBar(hub.progress || "Updating the 3D model…")); watchEngine(h); return box; }
+    if (behind && engineJustDone(h, want)) { line("✓ Installed engine " + want + ". Open screens reload by themselves; the board shows the new version after the hub's next report.", "done"); return box; }
     if (hub.guests) { line("Guests are staying, so the 3D model can't be changed until they leave.", "warn"); return box; }
     if (behind) {
       var g = engineGate(h, want);

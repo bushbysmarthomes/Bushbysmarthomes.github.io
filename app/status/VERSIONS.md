@@ -16,3 +16,4 @@ Rules (13 Dec 2026, Matt: "start adding a version number"):
 | 1.4 | 13 Dec 2026 | One drop-down per house in the updates list; says why a hub can't be reached |
 | 1.5 | 13 Dec 2026 | Version number on screen; reloads onto a new version without the browser's 10-minute cache |
 | 1.6 | 13 Dec 2026 | Each house's Updates fold-out also lists its 3D model engine and Bushby files updates, with the same press-and-hold buttons as the Homes tab |
+| 1.7 | 13 Dec 2026 | A moving progress bar while a hub installs updates, the 3D model engine or Bushby files; after an engine install it says "Installed engine x" instead of offering the update again until the hub next reports |
