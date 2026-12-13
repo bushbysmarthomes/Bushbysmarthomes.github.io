@@ -757,50 +757,6 @@
     if (hit && dayDiff(hit.date) < SOAK_DAYS) return { ok: false, why: cname + " has run them since " + fmtDay(hit.date) + ". Ready here on " + fmtDay(addDays(hit.date, SOAK_DAYS)) + "." };
     return { ok: true };
   }
-  /* ---------- expiry dates (13 Dec 2026) ----------
-     Kept as lines in the home's Healthchecks check description, so every device sees the same dates:
-       expires tailscale 2027-06-01 / expires nabu-casa 2027-01-15 / expires backblaze 2027-12-01 */
-  var EXPIRY = [{ k: "tailscale", label: "Tailscale key" }, { k: "nabu-casa", label: "Nabu Casa" }, { k: "backblaze", label: "Backblaze key" }];
-  function expiries(desc) {
-    var out = [], today = new Date(); today.setHours(0, 0, 0, 0);
-    EXPIRY.forEach(function (e) {
-      var m = new RegExp("\\bexpires\\s+" + e.k + "\\s+(\\d{4}-\\d{2}-\\d{2})", "i").exec(String(desc || ""));
-      if (m) out.push({ k: e.k, label: e.label, date: m[1], days: Math.round((new Date(m[1] + "T00:00:00") - today) / 86400e3) });
-    });
-    return out;
-  }
-  function openExpirySheet(h) {
-    var c = h.check, cur = {};
-    expiries(c.desc).forEach(function (x) { cur[x.k] = x.date; });
-    var inputs = {};
-    var fields = EXPIRY.map(function (e) {
-      inputs[e.k] = el("input", { type: "date", value: cur[e.k] || "", id: "exp-" + e.k });
-      return el("label", { class: "exp-row", for: "exp-" + e.k }, [el("span", { text: e.label }), inputs[e.k]]);
-    });
-    var msg = el("p", { class: "hint", text: "Leave a date empty if this home doesn't use it. Tailscale keys last about 6 months unless key expiry is turned off for the hub in Tailscale's admin page." });
-    var close = el("button", { class: "btn quiet", type: "button", text: "Cancel" });
-    var saveB = el("button", { class: "btn primary", type: "button", text: "Save" });
-    var d = el("dialog", { class: "eng-sheet", "aria-labelledby": "exp-title" }, [el("div", { class: "sheet" }, [
-      el("div", { class: "sheet-head" }, [el("h2", { id: "exp-title", text: c.name + ": expiry dates" })]),
-      el("div", { class: "exp-fields" }, fields), msg,
-      el("div", { class: "sheet-actions eng-btns" }, [close, saveB])
-    ])]);
-    close.addEventListener("click", function () { d.close(); });
-    d.addEventListener("close", function () { d.remove(); });
-    saveB.addEventListener("click", function () {
-      var lines = String(c.desc || "").split(/\n/).filter(function (l) { return !/^\s*expires\s+(tailscale|nabu-casa|backblaze)\b/i.test(l); });
-      EXPIRY.forEach(function (e) { if (inputs[e.k].value) lines.push("expires " + e.k + " " + inputs[e.k].value); });
-      var desc = lines.join("\n").trim();
-      if (DEMO) { c.desc = desc; d.close(); renderHome(h); return; }
-      saveB.disabled = true; msg.textContent = "Saving…";
-      fetch(API + "/checks/" + encodeURIComponent(c.uuid), { method: "POST", headers: { "X-Api-Key": h.key, "Content-Type": "application/json" }, body: JSON.stringify({ desc: desc }), cache: "no-store", referrerPolicy: "no-referrer" })
-        .then(function (r) { if (!r.ok) throw new Error("http " + r.status); c.desc = desc; d.close(); renderHome(h); },
-          function () { throw new Error("network"); })
-        .catch(function (e) { saveB.disabled = false; msg.textContent = "Couldn't save (" + e.message + "). Check this device has the full API key for this project, not the read-only one."; });
-    });
-    document.body.appendChild(d);
-    d.showModal();
-  }
   /* Remote access from here: can this device open the hub's own address right now? (no-cors: only "it answered") */
   var remoteOk = {};
   function checkRemote(h) {
@@ -1238,13 +1194,6 @@
     if (p.repairs !== undefined) add(p.repairs === null ? "off" : p.repairs.some(function (x) { return x.sev !== "warning"; }) ? "bad" : p.repairs.length ? "warn" : "ok", "Repairs",
       p.repairs === null ? "Not reported" : p.repairs.length ? plural(p.repairs.length, "warning", "warnings") + " in Home Assistant's Repairs" : "Nothing in Home Assistant's Repairs",
       p.repairs && p.repairs.length ? p.repairs.map(function (x) { return x.t + (x.sev !== "warning" ? " (" + x.sev + ")" : ""); }) : null);
-    // 8g. expiry dates kept in the Healthchecks check's description (shared by every device)
-    var ex = expiries(c.desc), exAct = h.readOnly ? null : el("button", { class: "linkish", type: "button", text: ex.length ? "Change the dates…" : "Add the dates…", onclick: function () { openExpirySheet(h); } });
-    if (ex.length) {
-      var soon = ex.filter(function (x) { return x.days < 30; }), gone = ex.filter(function (x) { return x.days < 0; });
-      add(gone.length ? "bad" : soon.length ? "warn" : "ok", "Expiry dates", gone.length ? gone.map(function (x) { return x.label; }).join(", ") + " expired" : soon.length ? soon.map(function (x) { return x.label + " in " + plural(x.days, "day", "days"); }).join(", ") : "Nothing due in the next 30 days",
-        ex.map(function (x) { return x.label + ": " + fmtDay(x.date) + (x.days < 0 ? " (expired)" : " (" + plural(x.days, "day", "days") + ")"); }), exAct);
-    } else add("off", "Expiry dates", "Not recorded: Tailscale key, Nabu Casa, Backblaze key", null, exAct);
     // 9. updates (information)
     if (p.updates) add(p.updates.n ? "info" : "ok", "Updates", p.updates.n ? p.updates.n + " waiting" + (sumCats(p.updates.list, c.name, true) || "") : "Up to date", null);
     // 9b. signal (12 Dec 2026): weakest Zigbee link and weakest Wi-Fi device. Information: the dashboard has the detail.
