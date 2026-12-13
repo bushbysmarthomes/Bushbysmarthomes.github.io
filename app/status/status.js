@@ -730,6 +730,17 @@
     if (hit && dayDiff(hit.date) < SOAK_DAYS) return { ok: false, why: cname + " has run them since " + fmtDay(hit.date) + ". Ready here on " + fmtDay(addDays(hit.date, SOAK_DAYS)) + "." };
     return { ok: true };
   }
+  // What changed between the version a hub has and the newest (13 Dec 2026, Matt: "When there is a model update I want
+  // a short explanation of what the update includes"). log is hub-files.json's engine_log or files_log.
+  function whatsNew(log, have, want, cmp, max) {
+    if (!log) return [];
+    var vs = Object.keys(log).filter(function (v) { return (!have || cmp(v, have) > 0) && (!want || cmp(v, want) <= 0); })
+      .sort(function (a, b) { return cmp(b, a); });
+    var out = vs.slice(0, max || 4).map(function (v) { return v + ": " + log[v]; });
+    if (vs.length > (max || 4)) out.push("…and " + plural(vs.length - (max || 4), "earlier change", "earlier changes"));
+    return out;
+  }
+  function strcmp(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
   function filesAction(h, p, behind) {
     var name = h.check.name, H = window.BushbyHubs, hf = state.hubFiles || {};
     if (!hf.status_md5 || !hf.updates_md5) return null;
@@ -786,7 +797,7 @@
     var name = h.check.name, up = step === "update", have = p.files || {};
     var facts = up ? [
       "Status report " + (have.status || "?") + " → " + hf.status + "; one-tap updates " + (have.updates || "?") + " → " + hf.updates + ".",
-      hf.files_notes ? "What's new: " + hf.files_notes.replace(/^\S+:\s*/, "") : null,
+      (function () { var o = [have.status, have.updates].filter(Boolean).sort()[0], w = whatsNew(hf.files_log, o, [hf.status, hf.updates].sort().pop(), strcmp, 6); return w.length ? "What changes: " + w.join(" ") : hf.files_notes ? "What's new: " + hf.files_notes.replace(/^\S+:\s*/, "") : null; })(),
       "The hub checks each download, then runs Home Assistant's configuration check. If that fails, the old files go straight back and nothing restarts.",
       "If it passes, Home Assistant restarts to load them (a few minutes). The old files are kept, so you can go back."
     ] : [
@@ -923,7 +934,7 @@
     var name = h.check.name, up = step === "update", hf = state.hubFiles || {};
     var facts = up ? [
       "Engine " + have + " → " + want + ".",
-      hf.engine_notes ? "What's new: " + hf.engine_notes : null,
+      (function () { var w = whatsNew(hf.engine_log, have, want, vcmp, 6); return w.length ? "What changes: " + w.join(" ") : hf.engine_notes ? "What's new: " + hf.engine_notes : null; })(),
       "The hub checks the download before using it and keeps engine " + have + ", so you can go back.",
       "Open screens reload by themselves within a minute."
     ] : [
@@ -1125,7 +1136,11 @@
     // 10. Bushby files (12 Dec 2026: with an update button, same press-and-hold as the 3D model)
     var behind = filesBehind(p);
     var fa = behind && h.check && !h.readOnly ? filesAction(h, p, behind) : null;
-    if (behind) add(behind.length ? "warn" : "ok", "Bushby files", behind.length ? "Out of date" : "Up to date (" + p.files.status + ")", behind.length ? behind : null, fa);
+    if (behind) {
+      var hfw = state.hubFiles || {}, pf = p.files || {}, oldest = [pf.status, pf.updates].filter(function (v) { return v && /^\d{4}-/.test(v); }).sort()[0], newest = [hfw.status, hfw.updates].filter(Boolean).sort().pop();
+      var fn = behind.length ? whatsNew(hfw.files_log, oldest, newest, strcmp) : [];
+      add(behind.length ? "warn" : "ok", "Bushby files", behind.length ? "Out of date" : "Up to date (" + pf.status + ")", behind.length ? behind.concat(fn.length ? ["What the update changes:"].concat(fn) : []) : null, fa);
+    }
     else if (!p.files) add("off", "Bushby files", "Not reported");
     // 10b. 3D model engine (10 Dec 2026): which engine the home's 3D model runs, against the newest in hub-files.json.
     // Updating it is a guarded action under this light (engineAction): never one tap.
@@ -1133,7 +1148,10 @@
       var wantE = state.hubFiles && state.hubFiles.engine, haveE = p.model.engine;
       var ea = h.check && !h.readOnly ? engineAction(h, p) : null;
       if (!haveE) add("off", "3D model", /not reported/i.test(p.model.text) ? "Not reported yet (opens the model once to report)" : cap(p.model.text), null, ea);
-      else if (wantE && vcmp(haveE, wantE) < 0) add("warn", "3D model", "Engine " + haveE + " (newest " + wantE + ")", null, ea);
+      else if (wantE && vcmp(haveE, wantE) < 0) {
+        var en = whatsNew(state.hubFiles.engine_log, haveE, wantE, vcmp);
+        add("warn", "3D model", "Engine " + haveE + " (newest " + wantE + ")", en.length ? ["What the update changes:"].concat(en) : null, ea);
+      }
       else add("ok", "3D model", "Engine " + haveE + (wantE ? " (up to date)" : ""), null, ea);
     }
     // 11. Home Assistant version (information)
@@ -1157,7 +1175,7 @@
         el("span", { class: "sr-only", text: LED_WORD[it.s] + ": " }),
         el("span", { class: "led-label", text: it.label }),
         val,
-        it.more && it.more.length ? el("ul", { class: "led-more" }, it.more.map(function (t) { return el("li", { text: t }); })) : null,
+        it.more && it.more.length ? el("ul", { class: "led-more" }, it.more.map(function (t) { return el("li", { class: /:$/.test(t) ? "lm-h" : null, text: t }); })) : null,
         it.act || null
       ]);
     }));
