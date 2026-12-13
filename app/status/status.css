@@ -617,3 +617,7 @@ rect[data-tip]:hover, circle[data-tip]:hover { opacity: .8; }
 .ulog-card { gap: 14px; }
 .ulog-card .ulog { margin-top: 0; border-top: 0; padding-top: 0; }
 .ulog-card .seg { justify-self: start; }
+/* Expiry dates sheet (13 Dec 2026) */
+.exp-fields { display: grid; gap: 10px; margin: 4px 0 10px; }
+.exp-row { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center; font-weight: 700; }
+.exp-row input { font: inherit; min-height: 40px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--text); }

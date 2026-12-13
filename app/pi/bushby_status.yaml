@@ -69,6 +69,43 @@ rest_command:
     content_type: "text/plain; charset=utf-8"
     timeout: 20
 
+shell_command:
+  # 13 Dec 2026 (Matt: track remote access and Home Assistant's own warnings): read-only, from inside Home Assistant.
+  # Asks the Supervisor which remote-access Apps are running (Tailscale, Cloudflared) and Home Assistant for its
+  # Repairs list (Settings > Repairs), using the token Home Assistant itself is given. Prints one line of JSON.
+  bushby_health: |-
+    python3 -c 'import os, json, asyncio, urllib.request
+    T = os.environ.get("SUPERVISOR_TOKEN", "")
+    out = {"apps": None, "repairs": None}
+    try:
+        r = urllib.request.Request("http://supervisor/addons", headers={"Authorization": "Bearer " + T})
+        a = json.loads(urllib.request.urlopen(r, timeout=10).read())["data"]["addons"]
+        out["apps"] = [{"n": x["name"], "up": x["state"] == "started"} for x in a if "tailscale" in x["slug"] or "cloudflared" in x["slug"]]
+    except Exception as e:
+        out["apps_err"] = str(e)[:80]
+    async def rep():
+        import aiohttp
+        async with aiohttp.ClientSession() as s:
+            async with s.ws_connect("http://supervisor/core/websocket", timeout=15) as ws:
+                await ws.receive_json()
+                await ws.send_json({"type": "auth", "access_token": T})
+                if (await ws.receive_json()).get("type") != "auth_ok":
+                    return None
+                await ws.send_json({"id": 1, "type": "repairs/list_issues"})
+                m = await ws.receive_json()
+                l = []
+                for i in m.get("result", {}).get("issues", []):
+                    if i.get("dismissed_version") or i.get("ignored"):
+                        continue
+                    t = (i.get("translation_placeholders") or {}).get("title") or (i.get("issue_domain") or i.get("domain")) + ": " + (i.get("translation_key") or i.get("issue_id") or "").replace("_", " ")
+                    l.append({"t": t.replace(",", " ")[:90], "sev": i.get("severity") or "warning"})
+                return l
+    try:
+        out["repairs"] = asyncio.run(asyncio.wait_for(rep(), 20))
+    except Exception as e:
+        out["repairs_err"] = str(e)[:80]
+    print(json.dumps(out))'
+
 automation:
   - id: bushby_status_ping
     alias: "Bushby: status ping to the status board"
@@ -80,7 +117,7 @@ automation:
       - platform: homeassistant
         event: start
     variables:
-      files_version: "2026-12-13c"   # this file's version: change it on every change (and app/status/hub-files.json)
+      files_version: "2026-12-13d"   # this file's version: change it on every change (and app/status/hub-files.json)
       battery_limit: 20
       hub_temp_limit: 75   # °C: above this at a ping, the hub counts as running hot
       radios: ['zha', 'matter', 'mqtt']   # device integrations to watch (ZHA Zigbee, Matter/Thread, Zigbee2MQTT)
@@ -226,6 +263,47 @@ automation:
           {% endif %}
         {% endfor %}
         {{ ns.l | sort(attribute='v') | list }}
+      # 13 Dec 2026: leak, smoke and gas sensors that are offline (urgent: a leak there would go unnoticed)
+      safety_sensors: >-
+        {% set ns = namespace(on=[], off=[]) %}
+        {% for s in states.binary_sensor if s.attributes.get('device_class') in ['moisture', 'smoke', 'gas', 'carbon_monoxide', 'safety'] %}
+          {% set d = device_id(s.entity_id) %}
+          {% if not d or 'status_board_ignore' not in labels(d) %}
+            {% set n = (((device_attr(d, 'name_by_user') or device_attr(d, 'name')) if d else s.name) or s.entity_id) | replace(',', ' ') %}
+            {% if s.state == 'unavailable' %}{% set ns.off = ns.off + [n] %}{% else %}{% set ns.on = ns.on + [n] %}{% endif %}
+          {% endif %}
+        {% endfor %}
+        {{ {'total': (ns.on + ns.off) | unique | list | count, 'off': ns.off | unique | list} }}
+      # Home Assistant restarts in the last 7 days with no update logged within 20 minutes of them (power cut, crash or by hand)
+      restarts: >-
+        {% set log = state_attr('sensor.bushby_updates_installed', 'log') or [] %}
+        {% set nowl = now().replace(tzinfo=none) %}
+        {% set ns = namespace(l=[]) %}
+        {% for e in log if (e.kind | default('')) == 'restart' and e.time is defined %}
+          {% set t = strptime(e.date ~ ' ' ~ e.time, '%Y-%m-%d %H:%M', none) %}
+          {% if t and (nowl - t).total_seconds() < 7 * 86400 %}
+            {% set m = namespace(p=false) %}
+            {% for o in log if (o.kind | default('')) != 'restart' and o.date == e.date %}
+              {% set ot = strptime(o.date ~ ' ' ~ o.time, '%Y-%m-%d %H:%M', none) if o.time is defined else none %}
+              {% if ot is none or ((ot - t).total_seconds() | abs) <= 1200 %}{% set m.p = true %}{% endif %}
+            {% endfor %}
+            {% if not m.p %}{% set ns.l = ns.l + [e.date ~ ' ' ~ e.time] %}{% endif %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.l }}
+      # phones that get the alerts: days since each one last reported to the hub
+      phones: >-
+        {% set ns = namespace(l=[]) %}
+        {% for d in integration_entities('mobile_app') | map('device_id') | reject('none') | unique %}
+          {% set m = namespace(t=none) %}
+          {% for e in device_entities(d) if states[e] is not none %}
+            {% if m.t is none or states[e].last_reported > m.t %}{% set m.t = states[e].last_reported %}{% endif %}
+          {% endfor %}
+          {% if m.t is not none %}
+            {% set ns.l = ns.l + [{'n': ((device_attr(d, 'name_by_user') or device_attr(d, 'name')) or 'phone') | replace(',', ' '), 'd': ((now() - m.t).total_seconds() / 86400) | round(1)}] %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.l | sort(attribute='d', reverse=true) | list }}
       problems: "{{ (offline | count) + (low_batteries | count) + (heating | count) + (1 if backup_problem | trim else 0) + ((after_update.bad | default([])) | count) + (0 if storage | trim in ['not reported'] or (storage | trim).startswith('OK') else 1) + (integrations.failed | count) + (1 if hub_temp | int(-1) > hub_temp_limit else 0) }}"
       body: |-
         Home Assistant {{ state_attr('update.home_assistant_core_update', 'installed_version') or '' }}
@@ -248,15 +326,37 @@ automation:
         Installed recently ({{ installed | count }}): {{ installed[:25] | join(', ') if installed else 'none' }}
         Zigbee signal ({{ zigbee_signal | count }}): {% for x in zigbee_signal[:60] %}{{ x.n }} {{ x.v if x.v >= 0 else ('offline' if x.v == -1 else 'no reading') }}{{ ', ' if not loop.last }}{% else %}none{% endfor %}
         Wi-Fi signal ({{ wifi_signal | count }}): {% for x in wifi_signal[:30] %}{{ x.n }} {{ x.v if x.v < 0 else 'offline' }}{{ ', ' if not loop.last }}{% else %}none{% endfor %}
+        Safety sensors offline ({{ safety_sensors.off | count }} of {{ safety_sensors.total }}): {{ safety_sensors.off | join(', ') if safety_sensors.off else 'none' }}
+        Restarts not from an update, 7 days ({{ restarts | count }}): {{ restarts | join(', ') if restarts else 'none' }}
+        Alert phones ({{ phones | count }}): {% for x in phones %}{{ x.n }} {{ x.d }} days{{ ', ' if not loop.last }}{% else %}none{% endfor %}
     action:
+      # Remote access Apps and Home Assistant's Repairs (13 Dec 2026). If this fails, the ping still goes.
+      - action: shell_command.bushby_health
+        response_variable: hr
+        continue_on_error: true
+      - variables:
+          health: >-
+            {% set o = (hr.stdout | default('') | trim) if hr is defined and hr is mapping else '' %}
+            {{ o | from_json if o.startswith('{') else {} }}
+          apps_line: >-
+            {% set a = health.apps if health.apps is defined else none %}
+            {% if a is none %}not reported{% elif not a %}none{% else %}{% for x in a %}{{ x.n }} {{ 'running' if x.up else 'stopped' }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}
+          repairs_list: "{{ health.repairs if health.repairs is defined and health.repairs is list else none }}"
+          problems2: >-
+            {{ problems | int + (safety_sensors.off | count)
+               + ((health.apps | default([]) or []) | rejectattr('up') | list | count if health.apps is defined and health.apps is list else 0) }}
+          body2: |-
+            {{ body }}
+            Remote access apps: {{ apps_line | trim }}
+            Repairs ({{ repairs_list | count if repairs_list is not none else 'not reported' }}): {% if repairs_list is none %}not reported{% elif repairs_list %}{% for x in repairs_list[:10] %}{{ x.t }}{{ ' [' ~ x.sev ~ ']' if x.sev in ['error', 'critical'] else '' }}{{ ', ' if not loop.last }}{% endfor %}{% else %}none{% endif %}
       - if:
           - condition: template
-            value_template: "{{ problems | int > 0 }}"
+            value_template: "{{ problems2 | int > 0 }}"
         then:
           - action: rest_command.bushby_status_fail
             data:
-              body: "{{ body }}"
+              body: "{{ body2 }}"
         else:
           - action: rest_command.bushby_status_ok
             data:
-              body: "{{ body }}"
+              body: "{{ body2 }}"

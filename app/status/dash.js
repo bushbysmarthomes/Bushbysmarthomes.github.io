@@ -160,10 +160,17 @@
     if (p.model && p.model.engine && hf && hf.engine && S.vcmp(p.model.engine, hf.engine) < 0) out.push("engine");
     var sg = signalOf(p); if (sg.zWeak.length || sg.wWeak.length || sg.wOff.length) out.push("signal");
     if (p.updates && p.updates.n) out.push("updates");
+    if (p.safety && p.safety.off.length) out.push("safety");
+    if (p.remote && p.remote.some(function (x) { return !x.up; })) out.push("remote");
+    if (p.phones && p.phones.some(function (x) { return x.d > 7; })) out.push("phones");
+    if (p.restarts && p.restarts.length >= 2) out.push("restarts");
+    if (p.repairs && p.repairs.length) out.push("repairs");
     return out;
   }
   var ISSUES = [
     { k: "offline", label: "Hub offline", tone: "down" },
+    { k: "safety", label: "Leak or smoke sensor offline", tone: "down" },
+    { k: "remote", label: "Remote access down", tone: "down" },
     { k: "late", label: "Report late", tone: "warn" },
     { k: "heating", label: "Heating not working", tone: "down" },
     { k: "afterupdate", label: "Broken since an update", tone: "down" },
@@ -174,6 +181,9 @@
     { k: "hot", label: "Hub running hot", tone: "warn" },
     { k: "integrations", label: "Integration failed", tone: "warn" },
     { k: "signal", label: "Weak signal", tone: "warn" },
+    { k: "phones", label: "Alert phone not reporting", tone: "warn" },
+    { k: "restarts", label: "Unplanned restarts", tone: "warn" },
+    { k: "repairs", label: "Home Assistant Repairs", tone: "warn" },
     { k: "files", label: "Bushby files old", tone: "info" },
     { k: "engine", label: "3D model engine old", tone: "info" },
     { k: "updates", label: "Updates waiting", tone: "info" }

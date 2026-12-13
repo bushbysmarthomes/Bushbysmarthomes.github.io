@@ -130,6 +130,22 @@
         out[/^zigbee/i.test(m[1]) ? "zigbee" : "wifi"] = { n: +m[2], list: sig };
         return;
       }
+      // 13 Dec 2026: safety sensors, unplanned restarts, alert phones, remote access Apps, Home Assistant's Repairs
+      if ((m = /^Safety sensors offline \((\d+) of (\d+)\):\s*(.*)$/i.exec(t))) { out.safety = { off: listOf(m[3]), total: +m[2] }; return; }
+      if ((m = /^Restarts not from an update, 7 days \((\d+)\):\s*(.*)$/i.exec(t))) { out.restarts = listOf(m[2]); return; }
+      if ((m = /^Alert phones \((\d+)\):\s*(.*)$/i.exec(t))) {
+        out.phones = listOf(m[2]).map(function (x) { var d = /^(.*) (\d+(?:\.\d+)?) days$/.exec(x); return d ? { n: d[1], d: +d[2] } : null; }).filter(Boolean);
+        return;
+      }
+      if ((m = /^Remote access apps:\s*(.*)$/i.exec(t))) {
+        out.remote = /^not reported$/i.test(m[1]) ? null : listOf(m[1]).map(function (x) { var d = /^(.*) (running|stopped)$/.exec(x); return d ? { n: d[1], up: d[2] === "running" } : null; }).filter(Boolean);
+        out.remoteKnown = !/^not reported$/i.test(m[1]);
+        return;
+      }
+      if ((m = /^Repairs \(([^)]*)\):\s*(.*)$/i.exec(t))) {
+        out.repairs = /not reported/i.test(m[1]) ? null : listOf(m[2]).map(function (x) { var d = /^(.*?)(?: \[(error|critical)\])?$/.exec(x); return { t: d[1], sev: d[2] || "warning" }; });
+        return;
+      }
       if ((m = /^Installed recently \((\d+)\):\s*(.*)$/i.exec(t))) {
         out.installed = listOf(m[2]).map(function (x) {
           var d = /^(.*) \((\d{4}-\d{2}-\d{2})\)$/.exec(x);
@@ -170,6 +186,14 @@
     if (!p) return { issue: "The hub reported a problem.", next: "Loading its report…" };
     if (!p.known) return { issue: "The hub reported a problem.", next: "Its report is shown below." };
     var bits = [], todo = [];
+    if (p.safety && p.safety.off.length) {
+      bits.push(plural(p.safety.off.length, "leak/smoke sensor offline", "leak/smoke sensors offline") + " (" + p.safety.off.join(", ") + ")");
+      todo.push("get " + (p.safety.off.length === 1 ? "it" : "them") + " back online first: a leak there would go unnoticed");
+    }
+    if (p.remote && p.remote.some(function (x) { return !x.up; })) {
+      bits.push("remote access down (" + p.remote.filter(function (x) { return !x.up; }).map(function (x) { return x.n; }).join(", ") + " stopped)");
+      todo.push("start the App again in Settings > Apps on the hub");
+    }
     if (p.heating && p.heating.n) {
       bits.push("heating not working");
       todo.push("check the boiler and its thermostat (someone may need to go in)");
@@ -733,6 +757,64 @@
     if (hit && dayDiff(hit.date) < SOAK_DAYS) return { ok: false, why: cname + " has run them since " + fmtDay(hit.date) + ". Ready here on " + fmtDay(addDays(hit.date, SOAK_DAYS)) + "." };
     return { ok: true };
   }
+  /* ---------- expiry dates (13 Dec 2026) ----------
+     Kept as lines in the home's Healthchecks check description, so every device sees the same dates:
+       expires tailscale 2027-06-01 / expires nabu-casa 2027-01-15 / expires backblaze 2027-12-01 */
+  var EXPIRY = [{ k: "tailscale", label: "Tailscale key" }, { k: "nabu-casa", label: "Nabu Casa" }, { k: "backblaze", label: "Backblaze key" }];
+  function expiries(desc) {
+    var out = [], today = new Date(); today.setHours(0, 0, 0, 0);
+    EXPIRY.forEach(function (e) {
+      var m = new RegExp("\\bexpires\\s+" + e.k + "\\s+(\\d{4}-\\d{2}-\\d{2})", "i").exec(String(desc || ""));
+      if (m) out.push({ k: e.k, label: e.label, date: m[1], days: Math.round((new Date(m[1] + "T00:00:00") - today) / 86400e3) });
+    });
+    return out;
+  }
+  function openExpirySheet(h) {
+    var c = h.check, cur = {};
+    expiries(c.desc).forEach(function (x) { cur[x.k] = x.date; });
+    var inputs = {};
+    var fields = EXPIRY.map(function (e) {
+      inputs[e.k] = el("input", { type: "date", value: cur[e.k] || "", id: "exp-" + e.k });
+      return el("label", { class: "exp-row", for: "exp-" + e.k }, [el("span", { text: e.label }), inputs[e.k]]);
+    });
+    var msg = el("p", { class: "hint", text: "Leave a date empty if this home doesn't use it. Tailscale keys last about 6 months unless key expiry is turned off for the hub in Tailscale's admin page." });
+    var close = el("button", { class: "btn quiet", type: "button", text: "Cancel" });
+    var saveB = el("button", { class: "btn primary", type: "button", text: "Save" });
+    var d = el("dialog", { class: "eng-sheet", "aria-labelledby": "exp-title" }, [el("div", { class: "sheet" }, [
+      el("div", { class: "sheet-head" }, [el("h2", { id: "exp-title", text: c.name + ": expiry dates" })]),
+      el("div", { class: "exp-fields" }, fields), msg,
+      el("div", { class: "sheet-actions eng-btns" }, [close, saveB])
+    ])]);
+    close.addEventListener("click", function () { d.close(); });
+    d.addEventListener("close", function () { d.remove(); });
+    saveB.addEventListener("click", function () {
+      var lines = String(c.desc || "").split(/\n/).filter(function (l) { return !/^\s*expires\s+(tailscale|nabu-casa|backblaze)\b/i.test(l); });
+      EXPIRY.forEach(function (e) { if (inputs[e.k].value) lines.push("expires " + e.k + " " + inputs[e.k].value); });
+      var desc = lines.join("\n").trim();
+      if (DEMO) { c.desc = desc; d.close(); renderHome(h); return; }
+      saveB.disabled = true; msg.textContent = "Saving…";
+      fetch(API + "/checks/" + encodeURIComponent(c.uuid), { method: "POST", headers: { "X-Api-Key": h.key, "Content-Type": "application/json" }, body: JSON.stringify({ desc: desc }), cache: "no-store", referrerPolicy: "no-referrer" })
+        .then(function (r) { if (!r.ok) throw new Error("http " + r.status); c.desc = desc; d.close(); renderHome(h); },
+          function () { throw new Error("network"); })
+        .catch(function (e) { saveB.disabled = false; msg.textContent = "Couldn't save (" + e.message + "). Check this device has the full API key for this project, not the read-only one."; });
+    });
+    document.body.appendChild(d);
+    d.showModal();
+  }
+  /* Remote access from here: can this device open the hub's own address right now? (no-cors: only "it answered") */
+  var remoteOk = {};
+  function checkRemote(h) {
+    var name = h.check.name, H = window.BushbyHubs, base = H && H.address(name);
+    if (!base || DEMO) return;
+    var r = remoteOk[name];
+    if (r && (r.busy || Date.now() - r.at < 10 * 60e3)) return;
+    remoteOk[name] = { busy: true, at: Date.now(), ok: r && r.ok };
+    var ctl = window.AbortController ? new AbortController() : null, tm = setTimeout(function () { if (ctl) ctl.abort(); }, 12000);
+    fetch(base.replace(/\/$/, "") + "/manifest.json?bz=" + Date.now(), { mode: "no-cors", cache: "no-store", referrerPolicy: "no-referrer", signal: ctl ? ctl.signal : undefined })
+      .then(function () { return true; }, function () { return false; })
+      .then(function (ok) { clearTimeout(tm); remoteOk[name] = { at: Date.now(), ok: ok }; renderHome(h); });
+  }
+
   // What changed between the version a hub has and the newest (13 Dec 2026, Matt: "When there is a model update I want
   // a short explanation of what the update includes"). log is hub-files.json's engine_log or files_log.
   function whatsNew(log, have, want, cmp, max) {
@@ -1096,6 +1178,7 @@
   function healthItems(h, p) {
     var now = Date.now(), c = h.check, items = [];
     function add(s, label, value, more, act) { items.push({ s: s, label: label, value: value, more: more || null, act: act || null }); }
+    if (!h.readOnly) checkRemote(h);
     // 1. the hub itself
     var seen = c.last_ping ? sinceText(c.last_ping, now) : null;
     add(h.kind === "offline" ? "bad" : h.kind === "late" ? "warn" : h.kind === "idle" ? "off" : "ok", "Hub online",
@@ -1129,6 +1212,39 @@
     }
     // 8. after the last update
     if (p.afterUpdate) add(p.afterUpdate.ok ? "ok" : "bad", "After update", p.afterUpdate.ok ? "Everything ran as before (checked " + fmtDay(p.afterUpdate.at.slice(0, 10)) + " " + p.afterUpdate.at.slice(11) + ")" : "Not working since the update", p.afterUpdate.ok ? null : p.afterUpdate.list);
+    // 8b. (13 Dec 2026, Matt "Yes to 1-6") safety sensors: a leak or smoke sensor offline is urgent
+    if (p.safety) add(p.safety.off.length ? "bad" : p.safety.total ? "ok" : "off", "Safety sensors",
+      p.safety.off.length ? plural(p.safety.off.length, "leak/smoke sensor", "leak/smoke sensors") + " offline: a leak or smoke there would go unnoticed" : p.safety.total ? "All " + p.safety.total + " online" : "None at this home",
+      p.safety.off.length ? p.safety.off : null);
+    // 8c. remote access: the Apps on the hub, and whether this device can reach the hub's address right now
+    if (p.remoteKnown !== undefined || remoteOk[c.name] !== undefined) {
+      var ra = p.remote || [], down = ra.filter(function (x) { return !x.up; }), reach = remoteOk[c.name];
+      var rv = down.length ? down.map(function (x) { return x.n; }).join(" and ") + " stopped" : ra.length ? ra.map(function (x) { return x.n; }).join(" and ") + " running" : p.remoteKnown ? "No remote-access App on the hub" : "Apps not reported";
+      if (reach) rv += reach.ok ? " · reachable from here (" + clock(reach.at) + ")" : " · couldn't reach it from here (" + clock(reach.at) + ")";
+      add(down.length || (reach && !reach.ok) ? "bad" : ra.length ? "ok" : "off", "Remote access", rv, down.length ? ["The Bushby app and remote support can't reach this home until it runs again."] : null);
+    }
+    // 8d. phones that get the alerts
+    if (p.phones) {
+      var stale = p.phones.filter(function (x) { return x.d > 7; });
+      add(!p.phones.length ? "off" : stale.length ? "warn" : "ok", "Alert phones", !p.phones.length ? "No phone set up for alerts"
+        : stale.length ? plural(stale.length, "phone hasn't", "phones haven't") + " reported for over 7 days" : "All " + p.phones.length + " reporting (newest " + Math.min.apply(null, p.phones.map(function (x) { return x.d; })) + " days)",
+        stale.length ? stale.map(function (x) { return x.n + ": last reported " + Math.round(x.d) + " days ago. Its alerts may not arrive (new phone, app removed or signed out)."; }) : null);
+    }
+    // 8e. restarts nobody planned (power cut, crash or by hand)
+    if (p.restarts) add(p.restarts.length >= 2 ? "warn" : p.restarts.length ? "info" : "ok", "Restarts",
+      p.restarts.length ? plural(p.restarts.length, "restart", "restarts") + " in 7 days with no update around it" + (p.restarts.length > 1 ? "" : "") : "None unplanned in 7 days",
+      p.restarts.length ? p.restarts.map(function (x) { return fmtDay(x.slice(0, 10)) + " " + x.slice(11); }).concat(["Power cut, crash or a restart by hand. Several in a week usually means the hub's power supply."]) : null);
+    // 8f. Home Assistant's own Repairs list
+    if (p.repairs !== undefined) add(p.repairs === null ? "off" : p.repairs.some(function (x) { return x.sev !== "warning"; }) ? "bad" : p.repairs.length ? "warn" : "ok", "Repairs",
+      p.repairs === null ? "Not reported" : p.repairs.length ? plural(p.repairs.length, "warning", "warnings") + " in Home Assistant's Repairs" : "Nothing in Home Assistant's Repairs",
+      p.repairs && p.repairs.length ? p.repairs.map(function (x) { return x.t + (x.sev !== "warning" ? " (" + x.sev + ")" : ""); }) : null);
+    // 8g. expiry dates kept in the Healthchecks check's description (shared by every device)
+    var ex = expiries(c.desc), exAct = h.readOnly ? null : el("button", { class: "linkish", type: "button", text: ex.length ? "Change the dates…" : "Add the dates…", onclick: function () { openExpirySheet(h); } });
+    if (ex.length) {
+      var soon = ex.filter(function (x) { return x.days < 30; }), gone = ex.filter(function (x) { return x.days < 0; });
+      add(gone.length ? "bad" : soon.length ? "warn" : "ok", "Expiry dates", gone.length ? gone.map(function (x) { return x.label; }).join(", ") + " expired" : soon.length ? soon.map(function (x) { return x.label + " in " + plural(x.days, "day", "days"); }).join(", ") : "Nothing due in the next 30 days",
+        ex.map(function (x) { return x.label + ": " + fmtDay(x.date) + (x.days < 0 ? " (expired)" : " (" + plural(x.days, "day", "days") + ")"); }), exAct);
+    } else add("off", "Expiry dates", "Not recorded: Tailscale key, Nabu Casa, Backblaze key", null, exAct);
     // 9. updates (information)
     if (p.updates) add(p.updates.n ? "info" : "ok", "Updates", p.updates.n ? p.updates.n + " waiting" + (sumCats(p.updates.list, c.name, true) || "") : "Up to date", null);
     // 9b. signal (12 Dec 2026): weakest Zigbee link and weakest Wi-Fi device. Information: the dashboard has the detail.
@@ -1535,7 +1651,7 @@
   /* ---------- demo data (only with ?demo) ---------- */
   var DEMO_BODIES = {
     "bsh-demo1": "Home Assistant 2026.11.1\nDevices offline (2): Outdoor temp, Bedroom 3 Temp\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (2): Home Assistant Core 2026.12.0, Tailscale 0.31.1",
-    "bsh-demo2": "Home Assistant 2026.11.1\nDevices offline (0): none\nBatteries under 20% (1): Kitchen leak sensor battery (12%)\nBackup: Last backup 61 hours ago; Google Drive copy 70 hours old\nHeating (0): OK\nStorage: only 9% free (2.6 of 29 GB)\nHub temperature: 78 °C (over 75 °C)\nDevices watched (18)\nLowest battery: Kitchen leak sensor (12%)\nBackup times: hub " + new Date(Date.now() - 61 * 3600e3).toISOString() + ", Google Drive " + new Date(Date.now() - 70 * 3600e3).toISOString() + "\nIntegrations running (20 of 22)\nIntegrations failed (1): Hive (setup error)\nIntegrations retrying (1): Living room TV\nBushby files: status 2026-12-09d, updates missing\nZigbee signal (16): Garage door sensor 31, Garden leak sensor 44, Bedroom radiator 66, Hall radiator 69, Kitchen plug 72, Landing plug 72, Office radiator 75, Porch plug 75, Annex plug 78, Loft sensor 78, Utility plug 78, Lounge radiator 78, Bed 2 radiator 81, Lounge radiator 2 104, Bathroom sensor 120, Kitchen leak sensor no reading\nWi-Fi signal (1): Hot tub gateway -88",
+    "bsh-demo2": "Home Assistant 2026.11.1\nDevices offline (0): none\nBatteries under 20% (1): Kitchen leak sensor battery (12%)\nBackup: Last backup 61 hours ago; Google Drive copy 70 hours old\nHeating (0): OK\nStorage: only 9% free (2.6 of 29 GB)\nHub temperature: 78 °C (over 75 °C)\nDevices watched (18)\nLowest battery: Kitchen leak sensor (12%)\nBackup times: hub " + new Date(Date.now() - 61 * 3600e3).toISOString() + ", Google Drive " + new Date(Date.now() - 70 * 3600e3).toISOString() + "\nIntegrations running (20 of 22)\nIntegrations failed (1): Hive (setup error)\nIntegrations retrying (1): Living room TV\nBushby files: status 2026-12-09d, updates missing\nZigbee signal (16): Garage door sensor 31, Garden leak sensor 44, Bedroom radiator 66, Hall radiator 69, Kitchen plug 72, Landing plug 72, Office radiator 75, Porch plug 75, Annex plug 78, Loft sensor 78, Utility plug 78, Lounge radiator 78, Bed 2 radiator 81, Lounge radiator 2 104, Bathroom sensor 120, Kitchen leak sensor no reading\nWi-Fi signal (1): Hot tub gateway -88\nSafety sensors offline (1 of 4): Kitchen leak sensor\nRestarts not from an update, 7 days (2): 2026-12-10 03:12, 2026-12-12 21:40\nAlert phones (2): Owner phone 11.2 days, Host tablet 0.1 days\nRemote access apps: Tailscale running, Cloudflared stopped\nRepairs (2): Update Home Assistant Core to address orjson vulnerabilities, hacs: restart required",
     "bsh-demo3": "Home Assistant 2026.11.0\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK",
     "bsh-demo4": "Home Assistant 2026.12.0\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (0): none\nStorage: OK (64% free)\nHub temperature: 44 °C\nLowest battery: Front door (61%)\nBackup times: hub " + new Date(Date.now() - 5 * 3600e3).toISOString() + ", Google Drive not used\nBushby files: status 2026-12-12a, updates 2026-12-12a\nZigbee signal (5): Back door 88, Kitchen radiator 112, Plug 1 130, Plug 2 141, Lounge radiator 150\nWi-Fi signal (0): none",
     "bsh-demo6": "Home Assistant 2026.11.3\nDevices offline (0): none\nBatteries under 20% (0): none\nBackup: OK\nHeating (0): OK\nUpdates waiting (3): ESPHome Device Builder 2026.11.2, Kitchen temperature sensor Firmware 0x00001007, Home Assistant Core 2026.12.0",
