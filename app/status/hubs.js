@@ -32,7 +32,64 @@
     return u;
   }
   function signedIn(home) { return !!get(home, "tokens"); }
-  function forget(home) { ["url", "tokens"].forEach(function (w) { put(home, w, null); }); }
+
+  // 13 Dec 2026 (Matt: "this should be completely automatic, my bushby status should be linked"): when Studio makes a
+  // home's Bushby support login it also makes a long-lived key for this page, locks it with the check's unique key and
+  // puts the locked line in the check's description. Here it is unlocked and saved on this device, so the hub signs in
+  // by itself. Lock: SHA-256("bushby-vault-v1|" + unique key) -> HMAC keys "enc"/"mac"; HMAC-SHA256 counter stream; 16-byte tag.
+  var VAULT = /^bushby-vault:v1:([A-Za-z0-9+\/=]+)$/m;
+  function hmac(k, d) {
+    return crypto.subtle.importKey("raw", k, { name: "HMAC", hash: "SHA-256" }, false, ["sign"])
+      .then(function (ck) { return crypto.subtle.sign("HMAC", ck, d); }).then(function (b) { return new Uint8Array(b); });
+  }
+  function hex(buf) { return Array.prototype.map.call(new Uint8Array(buf), function (x) { return ("0" + x.toString(16)).slice(-2); }).join(""); }
+  function uniqueKey(check) {
+    if (check.unique_key) return Promise.resolve(check.unique_key);
+    if (!check.uuid) return Promise.resolve(null);
+    return crypto.subtle.digest("SHA-1", new TextEncoder().encode(check.uuid.replace(/-/g, "").slice(0, 16))).then(hex);
+  }
+  function unlock(secret, b64) {
+    var enc = new TextEncoder(), raw;
+    try { raw = Uint8Array.from(atob(b64), function (ch) { return ch.charCodeAt(0); }); } catch (e) { return Promise.resolve(null); }
+    if (raw.length < 33) return Promise.resolve(null);
+    var nonce = raw.slice(0, 16), ct = raw.slice(16, raw.length - 16), tag = raw.slice(raw.length - 16), kenc, kmac;
+    return crypto.subtle.digest("SHA-256", enc.encode("bushby-vault-v1|" + secret)).then(function (K) {
+      K = new Uint8Array(K);
+      return Promise.all([hmac(K, enc.encode("enc")), hmac(K, enc.encode("mac"))]);
+    }).then(function (ks) {
+      kenc = ks[0]; kmac = ks[1];
+      var nc = new Uint8Array(16 + ct.length); nc.set(nonce); nc.set(ct, 16);
+      return hmac(kmac, nc);
+    }).then(function (t2) {
+      var diff = 0; for (var i = 0; i < 16; i++) diff |= t2[i] ^ tag[i];
+      if (diff) return null;
+      var blocks = [];
+      for (var b = 0; b * 32 < ct.length; b++) {
+        var ib = new Uint8Array(20); ib.set(nonce); new DataView(ib.buffer).setUint32(16, b);
+        blocks.push(hmac(kenc, ib));
+      }
+      return Promise.all(blocks).then(function (ks) {
+        var pt = new Uint8Array(ct.length);
+        for (var i = 0; i < ct.length; i++) pt[i] = ct[i] ^ ks[i >> 5][i & 31];
+        try { return JSON.parse(new TextDecoder().decode(pt)); } catch (e) { return null; }
+      });
+    });
+  }
+  // Returns true when this home was linked (or relinked with a newer key) on this device.
+  function adoptVault(home, check) {
+    var m = VAULT.exec(String((check && check.desc) || ""));
+    if (!m || !window.crypto || !crypto.subtle) return Promise.resolve(false);
+    if (get(home, "vault") === m[1] && signedIn(home)) return Promise.resolve(false);
+    return uniqueKey(check).then(function (uk) { return uk ? unlock(uk, m[1]) : null; }).then(function (v) {
+      if (!v || !v.u || !v.t || normalise(v.u) !== v.u) return false;
+      put(home, "url", v.u);
+      put(home, "tokens", JSON.stringify({ hassUrl: v.u, clientId: null, access_token: v.t, refresh_token: "", token_type: "Bearer",
+        expires_in: 315360000, expires: Date.now() + 315360000000, linked: "studio" }));
+      put(home, "vault", m[1]);
+      return true;
+    }).catch(function () { return false; });
+  }
+  function forget(home) { ["url", "tokens", "vault"].forEach(function (w) { put(home, w, null); }); }
 
   function here() { return location.origin + location.pathname + (/[?&]demo\b/.test(location.search) ? "?demo" : ""); }
   function saver(home) { return function (t) { put(home, "tokens", t ? JSON.stringify(t) : null); }; }
@@ -154,7 +211,7 @@
 
   window.BushbyHubs = {
     template: template, statistics: statistics, historyOf: historyOf,
-    normalise: normalise, address: address, setAddress: setAddress, signedIn: signedIn, forget: forget,
+    normalise: normalise, address: address, setAddress: setAddress, signedIn: signedIn, forget: forget, adoptVault: adoptVault,
     signIn: signIn, finishSignIn: finishSignIn, read: read, install: install, engine: engine, files: files
   };
 })();
