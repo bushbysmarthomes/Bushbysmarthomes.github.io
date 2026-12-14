@@ -10,7 +10,7 @@
   var DEMO = /[?&]demo\b/.test(location.search);
   // Version shown on screen (13 Dec 2026, Matt: "start adding a version number"). Raise it with every change
   // that goes live; the rules and the list are in app/status/VERSIONS.md.
-  var APP_VERSION = "1.7";
+  var APP_VERSION = "2.0";
   if (/[?&]fresh=\d+/.test(location.search)) history.replaceState(null, "", location.pathname + location.search.replace(/[?&]fresh=\d+/, "").replace(/^&/, "?") + location.hash);
   var PAGE_LOADED = Date.now();
 
@@ -39,17 +39,21 @@
   function forget(name) { try { localStorage.removeItem(name); } catch (e) { /* ignore */ } }
 
   /* ---------- small DOM helpers ---------- */
+  // Huso HQ (14 Dec 2026, Huso rebrand): on-screen words say Huso. Only what is drawn on screen changes;
+  // what the hubs send and store (e.g. "Bushby files: status ...", bushby_ entity names) is read as before.
+  function brandText(v) { return typeof v === "string" ? v.replace(/\bBushby\b/g, "Huso") : v; }
   function el(tag, attrs, kids) {
     var n = document.createElement(tag);
     if (attrs) Object.keys(attrs).forEach(function (k) {
       var v = attrs[k];
       if (v === null || v === undefined || v === false) return;
-      if (k === "text") n.textContent = v;
+      if (k === "aria-label" || k === "title" || k === "placeholder") v = brandText(v);
+      if (k === "text") n.textContent = brandText(v);
       else if (k === "class") n.className = v;
       else if (k.slice(0, 2) === "on") n.addEventListener(k.slice(2), v);
       else n.setAttribute(k, v === true ? "" : v);
     });
-    (kids || []).forEach(function (c) { if (c) n.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
+    (kids || []).forEach(function (c) { if (c) n.appendChild(typeof c === "string" ? document.createTextNode(brandText(c)) : c); });
     return n;
   }
   function icon(d) {
