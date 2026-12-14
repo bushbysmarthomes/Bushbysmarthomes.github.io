@@ -1,8 +1,8 @@
-// Bushby Home app: signs in to the home's own Home Assistant and shows its 3D model.
+// Huso app (was Bushby Home app, renamed 14 Dec 2026; storage keys, device names and app_id stay bushby): signs in to the home's own Home Assistant and shows its 3D model.
 // Each home has its own folder (e.g. /app/copenhagen/) that sets window.BUSHBY_HOME = {name, key}.
 // Nothing here is home-specific or secret: the home's address and sign-in are kept only on this device.
 (function () {
-  const HOME = window.BUSHBY_HOME || { name: "Bushby Home", key: "home" };
+  const HOME = window.BUSHBY_HOME || { name: "Huso", key: "home" };
   // The shared app (HOME.generic) keeps a separate sign-in for each home the person adds (9 Dec 2026), so they can
   // switch homes without signing in again. Keys: ROOT+"homes" (the list), ROOT+"active", and each home's own keys
   // under ROOT+"h:<id>:". Per-home folders (/app/copenhagen/ etc.) keep one home, as before.
@@ -32,7 +32,7 @@
 
   // ---------- shell screens (sign-in, loading, problems) ----------
   const css = `
-  :root{--bg:#08131f;--card:#0f1d2b;--fg:#e8eef4;--muted:#8fa0b0;--teal:#15c7c1;--line:rgba(232,238,244,.12)}
+  :root{--bg:#0F1B2D;--card:#16263D;--fg:#F4EFE6;--muted:#B4BCC8;--teal:#F2B33D;--line:rgba(244,239,230,.12)}
   html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
   .bh-shell{min-height:100%;display:grid;place-items:center;padding:24px 16px;box-sizing:border-box}
   .bh-card{width:100%;max-width:420px;display:grid;gap:16px;text-align:center}
@@ -42,7 +42,7 @@
   .bh-card label{text-align:left;font-weight:600;font-size:14px;display:grid;gap:6px}
   .bh-card input{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;outline:none}
   .bh-card input:focus{border-color:var(--teal)}
-  .bh-card button{font:inherit;font-weight:700;border:0;border-radius:12px;padding:14px;background:var(--teal);color:#04201f;cursor:pointer}
+  .bh-card button{font:inherit;font-weight:700;border:0;border-radius:12px;padding:14px;background:var(--teal);color:#0F1B2D;cursor:pointer}
   .bh-card button.ghost{background:transparent;color:var(--muted);border:1px solid var(--line);font-weight:600}
   .bh-card small{color:var(--muted);font-size:13px}
   .bh-card .err{color:#ff9a8a;font-size:14px;text-align:left}
@@ -56,7 +56,7 @@
   .bh-card button.bh-eye[aria-pressed="true"]{color:var(--teal)}
   .bh-card button:disabled{opacity:.6;cursor:default}`;
   const st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
-  const ICON = new URL("icons/icon-192-v2.png", document.currentScript ? document.currentScript.src : location.href).href;
+  const ICON = new URL("icons/huso-icon-192.png", document.currentScript ? document.currentScript.src : location.href).href;
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   function screen(html) {
     let el = document.getElementById("bh-shell");
@@ -141,24 +141,24 @@
   // ---------- several homes (shared app only) ----------
   const LIGHT = `
   .bhx{position:fixed;inset:0;z-index:60;background:rgba(11,31,51,.45);display:flex;align-items:flex-end;justify-content:center}
-  .bhx-card{width:100%;max-width:520px;background:#FBFDFC;color:#0B1F33;border-radius:18px 18px 0 0;padding:16px 16px calc(env(safe-area-inset-bottom,0px) + 16px);box-sizing:border-box;font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .bhx-card{width:100%;max-width:520px;background:#F8F5EF;color:#0F1B2D;border-radius:18px 18px 0 0;padding:16px 16px calc(env(safe-area-inset-bottom,0px) + 16px);box-sizing:border-box;font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
   @media (min-width:700px){.bhx{align-items:center}.bhx-card{border-radius:18px}}
   .bhx-card h2{margin:0 0 10px;font-size:20px}
-  .bhx-b{display:flex;align-items:center;gap:12px;width:100%;min-height:50px;padding:0 12px;margin:0 0 6px;border:1px solid #CFE3DF;border-radius:12px;background:#fff;color:#0B1F33;font:600 15px system-ui,sans-serif;text-align:left;cursor:pointer;box-sizing:border-box}
-  .bhx-b small{margin-left:auto;color:#4A5B68;font-weight:500}
-  .bhx-b.go{background:#08807C;border-color:#08807C;color:#fff}
+  .bhx-b{display:flex;align-items:center;gap:12px;width:100%;min-height:50px;padding:0 12px;margin:0 0 6px;border:1px solid #E6DCCB;border-radius:12px;background:#fff;color:#0F1B2D;font:600 15px system-ui,sans-serif;text-align:left;cursor:pointer;box-sizing:border-box}
+  .bhx-b small{margin-left:auto;color:#5A6472;font-weight:500}
+  .bhx-b.go{background:#13294B;border-color:#13294B;color:#fff}
   .bhx-b.out{color:#A3261C}
-  .bhx-b:focus-visible{outline:3px solid #4FD1C0;outline-offset:2px}
-  .bho{min-height:100%;background:#FBFDFC;color:#0B1F33;font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:calc(env(safe-area-inset-top,0px) + 22px) 20px calc(env(safe-area-inset-bottom,0px) + 28px);box-sizing:border-box}
+  .bhx-b:focus-visible{outline:3px solid #13294B;outline-offset:2px}
+  .bho{min-height:100%;background:#F8F5EF;color:#0F1B2D;font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:calc(env(safe-area-inset-top,0px) + 22px) 20px calc(env(safe-area-inset-bottom,0px) + 28px);box-sizing:border-box}
   .bho-in{max-width:680px;margin:0 auto}
   .bho-head{display:flex;align-items:center;gap:12px}
   .bho-head img{width:36px;height:36px;border-radius:9px}
   .bho-head h1{margin:0;font-size:26px;letter-spacing:-.01em}
-  .bho-sum{color:#4A5B68;margin:6px 0 18px;font-size:15px}
-  .bho-list{border-top:1px solid #DCE7E5}
-  .bho-card{display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:12px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid #DCE7E5;padding:16px 2px;cursor:pointer;font:inherit;color:inherit}
-  .bho-card:active{background:#F1F6F5}
-  .bho-card:focus-visible{outline:3px solid #4FD1C0;outline-offset:-3px}
+  .bho-sum{color:#5A6472;margin:6px 0 18px;font-size:15px}
+  .bho-list{border-top:1px solid #E6DCCB}
+  .bho-card{display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:12px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid #E6DCCB;padding:16px 2px;cursor:pointer;font:inherit;color:inherit}
+  .bho-card:active{background:#F4EFE6}
+  .bho-card:focus-visible{outline:3px solid #13294B;outline-offset:-3px}
   .bho-card .chev{grid-row:1 / span 3;grid-column:2;color:#8A99A6;font-size:26px;line-height:1}
   .bho-top{display:flex;align-items:baseline;gap:10px;grid-column:1}
   .bho-top b{font-size:19px;font-weight:650}
@@ -166,9 +166,9 @@
   .bho-line{grid-column:1;margin:3px 0 2px;display:flex;align-items:flex-start;gap:8px;font-weight:600;font-size:15px}
   .bho-line::before{content:"";width:9px;height:9px;border-radius:50%;background:#2E9E6A;flex:none;margin-top:.5em}
   .bho-line.warn::before{background:#D9A21B}.bho-line.bad::before{background:#C0392B}.bho-line.off::before{background:#A9B5BE}
-  .bho-line.bad{color:#A3261C}.bho-line.warn{color:#7A5200}.bho-line.off{color:#4A5B68;font-weight:500}
-  .bho-chips{grid-column:1;color:#4A5B68;font-size:14.5px}
-  .bho-add{display:block;margin:18px auto 0;background:none;border:0;color:#08807C;font:600 15px system-ui,sans-serif;padding:10px;cursor:pointer}
+  .bho-line.bad{color:#A3261C}.bho-line.warn{color:#7A5200}.bho-line.off{color:#5A6472;font-weight:500}
+  .bho-chips{grid-column:1;color:#5A6472;font-size:14.5px}
+  .bho-add{display:block;margin:18px auto 0;background:none;border:0;color:#13294B;font:600 15px system-ui,sans-serif;padding:10px;cursor:pointer}
   .bho-foot{color:#8A99A6;font-size:13px;text-align:center;margin:6px 0 0}`;
   if (GEN) { const s2 = document.createElement("style"); s2.textContent = LIGHT; document.head.appendChild(s2); }
   const go = (q) => location.replace(location.pathname + q);
@@ -400,7 +400,7 @@
     return new Promise((resolve) => {
       const el = screen(`
         <p><b>Choose your own password</b></p>
-        <p>You signed in with the password Bushby Smart Homes sent you. Please choose a new one that only you know.</p>
+        <p>You signed in with the password Huso sent you. Please choose a new one that only you know.</p>
         ${pwBox("bh-old", "Password you were sent", "current-password")}
         ${pwBox("bh-new", "New password", "new-password")}
         ${pwBox("bh-new2", "New password again", "new-password")}
@@ -408,7 +408,7 @@
         <div class="err" id="bh-pwerr" role="alert"></div>
         <button id="bh-save" type="button">Save my new password</button>
         <button id="bh-later" class="ghost" type="button">Not now</button>
-        <small>Bushby Smart Homes never sees your new password. Lost the one you were sent? Email <a href="mailto:hello@bushbysmarthomes.co.uk" style="color:var(--teal)">hello@bushbysmarthomes.co.uk</a>.</small>`);
+        <small>Huso never sees your new password. Lost the one you were sent? Email <a href="mailto:support@husohome.co.uk" style="color:var(--teal)">support@husohome.co.uk</a>.</small>`);
       const v = (id) => el.querySelector(id).value;
       const showErr = (m) => { el.querySelector("#bh-pwerr").textContent = m; };
       el.querySelectorAll(".bh-eye").forEach((b) => {
@@ -509,14 +509,14 @@
       const p = Object.values(panels || {}).find((x) => x && x.component_name === "custom" && x.config && x.config._panel_custom && x.config._panel_custom.name === "bushby-home");
       if (p && p.config._panel_custom.module_url) moduleUrl = new URL(p.config._panel_custom.module_url, base + "/").href;
     } catch (e) {}
-    const notInstalled = () => showProblem("Your 3D home isn't installed yet", "Your home is connected, but its 3D model isn't set up in Home Assistant yet. Ask Bushby Smart Homes to install it.");
+    const notInstalled = () => showProblem("Your 3D home isn't installed yet", "Your home is connected, but its 3D model isn't set up in Home Assistant yet. Ask Huso to install it.");
     if (!moduleUrl) return notInstalled();
     try {
       const r = await fetch(new URL("home.html", moduleUrl).href, { method: "HEAD", cache: "no-cache" });
       if (!r.ok) return notInstalled();
     } catch (e) {
       return showProblem("One setting is missing at home",
-        "Home Assistant needs to allow the Bushby app to load your 3D model. In Home Assistant's HTTP settings, add this to the allowed CORS origins (Bushby Smart Homes can do this for you):",
+        "Home Assistant needs to allow the Huso app to load your 3D model. In Home Assistant's HTTP settings, add this to the allowed CORS origins (Huso can do this for you):",
         `<pre>${location.origin}</pre>`);
     }
 
