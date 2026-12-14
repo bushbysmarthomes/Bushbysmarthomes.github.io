@@ -20,3 +20,4 @@ Rules (13 Dec 2026, Matt: "start adding a version number"):
 | 2.0 | 14 Dec 2026 | Huso HQ: new name, icon (white roof, amber light) and navy/sand colours (amber in dark mode); on-screen "Bushby" reads "Huso" (hub reports and bushby_ names read as before) |
 | 2.1 | 14 Dec 2026 | A home opened in the "fine" list stays a row you can close: a refresh no longer swaps it for a full card |
 | 2.2 | 14 Dec 2026 | Manifest link carries a version number, so phones pick up the Huso HQ icon and name when installing |
+| 2.3 | 14 Dec 2026 | Light icon (sand tile, navy roof, amber light) so it looks different from the customer app; new icon file names |
