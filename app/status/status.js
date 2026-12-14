@@ -10,7 +10,7 @@
   var DEMO = /[?&]demo\b/.test(location.search);
   // Version shown on screen (13 Dec 2026, Matt: "start adding a version number"). Raise it with every change
   // that goes live; the rules and the list are in app/status/VERSIONS.md.
-  var APP_VERSION = "2.4";
+  var APP_VERSION = "2.5";
   if (/[?&]fresh=\d+/.test(location.search)) history.replaceState(null, "", location.pathname + location.search.replace(/[?&]fresh=\d+/, "").replace(/^&/, "?") + location.hash);
   var PAGE_LOADED = Date.now();
 
@@ -435,6 +435,7 @@
 
   /* ---------- Board / Dashboard switch (12 Dec 2026) ---------- */
   var STORE_VIEW = "bushby-status:view";
+  var STORE_FOLD = "bushby-status:folded"; // home id -> true when its card is folded up (14 Dec 2026)
   function renderView() {
     var v = state.view || "board";
     document.querySelectorAll("#views [data-view]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-view") === v)); });
@@ -1187,14 +1188,35 @@
       ])
     ]);
 
-    var kids = [head];
+    var kids = [];
     if (x.issue) kids.push(el("p", { class: "issue", text: x.issue }));
     if (x.next) kids.push(el("p", { class: "next", text: x.next }));
     var rep = buildReport(h, p, body);
     if (rep) kids.push(rep);
     var foot = metaBits(h, true);
     if (foot.length) kids.push(el("div", { class: "home-foot" }, foot));
-    return el("article", { class: "home " + h.kind, id: homeId(h) }, kids);
+
+    // 14 Dec 2026 (Matt: "I want to be able to hide each home with a drop down"): each home card folds up to its
+    // name and state line. The choice is kept in this browser per home, so it stays folded after a refresh.
+    var id = homeId(h), folded = !!load(STORE_FOLD, {})[id];
+    var bodyEl = el("div", { class: "home-body", id: id + "-body" }, kids);
+    bodyEl.hidden = folded;
+    var fold = el("button", { class: "foldbtn", type: "button", "aria-expanded": String(!folded), "aria-controls": id + "-body",
+      "aria-label": (folded ? "Show " : "Hide ") + (c.name || "this home") });
+    function setFold(f) {
+      var all = load(STORE_FOLD, {});
+      if (f) all[id] = true; else delete all[id];
+      save(STORE_FOLD, all);
+      bodyEl.hidden = f; card.classList.toggle("folded", f);
+      fold.setAttribute("aria-expanded", String(!f));
+      fold.setAttribute("aria-label", (f ? "Show " : "Hide ") + brandText(c.name || "this home"));
+    }
+    fold.addEventListener("click", function (e) { e.stopPropagation(); setFold(!bodyEl.hidden); });
+    head.appendChild(fold);
+    head.classList.add("foldable");
+    head.addEventListener("click", function (e) { if (!e.target.closest("a,button,input")) setFold(!bodyEl.hidden); });
+    var card = el("article", { class: "home " + h.kind + (folded ? " folded" : ""), id: id }, [head, bodyEl]);
+    return card;
   }
 
   /* ---------- health panel: one LED per check ---------- */
