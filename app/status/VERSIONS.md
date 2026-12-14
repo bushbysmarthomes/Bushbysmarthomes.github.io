@@ -18,3 +18,4 @@ Rules (13 Dec 2026, Matt: "start adding a version number"):
 | 1.6 | 13 Dec 2026 | Each house's Updates fold-out also lists its 3D model engine and Bushby files updates, with the same press-and-hold buttons as the Homes tab |
 | 1.7 | 13 Dec 2026 | A moving progress bar while a hub installs updates, the 3D model engine or Bushby files; after an engine install it says "Installed engine x" instead of offering the update again until the hub next reports |
 | 2.0 | 14 Dec 2026 | Huso HQ: new name, icon (white roof, amber light) and navy/sand colours (amber in dark mode); on-screen "Bushby" reads "Huso" (hub reports and bushby_ names read as before) |
+| 2.1 | 14 Dec 2026 | A home opened in the "fine" list stays a row you can close: a refresh no longer swaps it for a full card |

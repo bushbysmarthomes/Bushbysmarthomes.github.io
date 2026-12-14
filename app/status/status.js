@@ -10,7 +10,7 @@
   var DEMO = /[?&]demo\b/.test(location.search);
   // Version shown on screen (13 Dec 2026, Matt: "start adding a version number"). Raise it with every change
   // that goes live; the rules and the list are in app/status/VERSIONS.md.
-  var APP_VERSION = "2.0";
+  var APP_VERSION = "2.1";
   if (/[?&]fresh=\d+/.test(location.search)) history.replaceState(null, "", location.pathname + location.search.replace(/[?&]fresh=\d+/, "").replace(/^&/, "?") + location.hash);
   var PAGE_LOADED = Date.now();
 
@@ -1161,6 +1161,13 @@
 
   function renderHome(h) {
     var old = document.getElementById(homeId(h));
+    // A home in the "fine" or "not reporting" list is a row with its own open/close button (14 Dec 2026 fix:
+    // a refresh used to swap the row for a full card, which could then not be closed). Refresh its panel only.
+    if (old && old.tagName === "LI") {
+      var panel = old.querySelector(".row-health");
+      if (panel && !panel.hidden) fillRowHealth(h, panel);
+      return;
+    }
     if (old) old.replaceWith(buildHome(h));
     else if (h.kind !== "ok" && h.kind !== "idle") render();
   }
