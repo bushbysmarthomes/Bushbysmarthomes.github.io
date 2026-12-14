@@ -10,8 +10,8 @@
   "background_color": "#0F1B2D",
   "theme_color": "#0F1B2D",
   "icons": [
-    { "src": "../icons/huso-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "../icons/huso-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "../icons/huso-icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "../icons/huso-bold-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "../icons/huso-bold-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "../icons/huso-bold-icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }
