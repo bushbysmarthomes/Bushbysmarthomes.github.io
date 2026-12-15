@@ -243,7 +243,7 @@ ul.ticks li::before{content:"";position:absolute;left:2px;top:10px;width:7px;hei
 @media (max-width:900px){.rail{display:none}}
 
 .stills{position:absolute;inset:0;z-index:0}
-.still{position:absolute;inset:0;background:var(--sand) 50% 50%/cover no-repeat;opacity:0;transition:opacity .6s ease}
+.still{position:absolute;inset:0;background:var(--sand) 50% 50%/cover no-repeat;opacity:0;will-change:opacity}
 .still.on{opacity:1}
 .lite3d .stage{cursor:default}.lite3d .s-play .toggles,.lite3d .hint{display:none}
 @media (prefers-reduced-motion:reduce){.still{transition:none}}
