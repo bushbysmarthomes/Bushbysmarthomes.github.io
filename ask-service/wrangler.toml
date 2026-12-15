@@ -1,4 +1,5 @@
-# Ask HQ Worker. Cloudflare builds it from this folder when main changes.
+# Ask HQ Worker. NOT built from GitHub: the one-file build (esbuild worker.js --bundle --minify) is put in the
+# huso-ask code editor in Cloudflare by hand, so nothing pushed to this public repo can change it.
 # Secrets (ANTHROPIC_API_KEY, HQ_PASSCODE) are typed by Matt in the Cloudflare dashboard, never here.
 name = "huso-ask"
 main = "worker.js"
