@@ -10,7 +10,7 @@
   var DEMO = /[?&]demo\b/.test(location.search);
   // Version shown on screen (13 Dec 2026, Matt: "start adding a version number"). Raise it with every change
   // that goes live; the rules and the list are in app/status/VERSIONS.md.
-  var APP_VERSION = "2.12";
+  var APP_VERSION = "2.13";
   if (/[?&]fresh=\d+/.test(location.search)) history.replaceState(null, "", location.pathname + location.search.replace(/[?&]fresh=\d+/, "").replace(/^&/, "?") + location.hash);
   var PAGE_LOADED = Date.now();
 
@@ -422,7 +422,7 @@
       sub.textContent = "Couldn't refresh at " + clock(state.failedAt) + ". Showing the board from " + clock(state.loadedAt) + ".";
       sub.className = "subline stale";
     } else {
-      sub.textContent = (state.loadedAt ? "Checked at " + clock(state.loadedAt) + " · updates every minute while open · " : "") + "v" + APP_VERSION;
+      sub.textContent = (state.loadedAt ? "Checked at " + clock(state.loadedAt) + " · updates every minute · " : "") + "v" + APP_VERSION;
       sub.className = "subline";
     }
 
@@ -466,6 +466,21 @@
     if (window.BushbyDash) window.BushbyDash.draw();
   }
 
+  /* ---------- pinned top (v2.13): its height changes with the text, so the page is told it ---------- */
+  function watchPin() {
+    var pin = $("pin"), root = document.documentElement;
+    function set() {
+      var tall = pin.offsetHeight, tabs = $("views").hidden ? tall : pin.getBoundingClientRect().bottom - $("views").getBoundingClientRect().top + 8;
+      // Short screens (phone on its side): only the tabs stay, or the pinned part would fill the screen
+      var skip = tall > window.innerHeight * 0.5 ? Math.max(0, Math.round(tall - tabs)) : 0;
+      root.style.setProperty("--pin-skip", -skip + "px");
+      root.style.setProperty("--pin-h", tall - skip + "px");
+    }
+    set();
+    if (window.ResizeObserver) new ResizeObserver(set).observe(pin);
+    window.addEventListener("resize", set);
+  }
+
   /* ---------- Board / Dashboard switch (12 Dec 2026) ---------- */
   var STORE_VIEW = "bushby-status:view";
   var STORE_FOLD = "bushby-status:folded"; // home id -> true when its card is folded up (14 Dec 2026)
@@ -480,6 +495,7 @@
   }
   function setView(v) {
     state.view = v; save(STORE_VIEW, v); renderView();
+    window.scrollTo(0, 0); // the tabs stay pinned, so a new tab has to start at its own top
     if (v === "dash" && window.BushbyDash) window.BushbyDash.draw();
     else if (v === "board") renderMap(mapHomes);
   }
@@ -1960,5 +1976,6 @@
       if (home) setTimeout(openUpdates, 1500);
     });
   }
+  watchPin();
   start();
 })();
