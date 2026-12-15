@@ -312,6 +312,8 @@ dialog::backdrop { background: rgba(15, 27, 45, .45); }
 .marker .dot.warn { background: var(--dot-warn); color: #2A1D00; }
 .marker .dot.down { background: var(--dot-down); }
 .marker .dot.idle { background: var(--dot-idle); }
+.marker .dot.mixed { background: radial-gradient(circle, var(--surface) 0 8px, transparent 8.5px), var(--split); color: var(--text); }
+.marker.beside { width: 28px; margin-left: -14px; } .marker.beside .label { left: 29px; } .marker.beside.flip .label { left: auto; right: 29px; }
 .marker .label {
   position: absolute; left: 34px; z-index: 1; top: 50%; transform: translateY(-50%); white-space: nowrap;
   padding: 2px 8px; border-radius: 6px; background: var(--surface); color: var(--text);

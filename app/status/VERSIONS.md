@@ -27,3 +27,4 @@ Rules (13 Dec 2026, Matt: "start adding a version number"):
 | 2.7 | 15 Dec 2026 | Ask HQ reviews updates: reads the release notes for the exact version and saves a verdict (safe, check first, wait) on this device; "Review with Ask HQ" on each home in the Updates tab |
 | 2.8 | 15 Dec 2026 | After a one-tap update HQ follows the hub's own check and shows the result in a card (running as before, or what stopped), with Ask HQ's list of what to check by hand; still there if HQ was closed in between |
 | 2.9 | 15 Dec 2026 | Ask HQ reads each home's Repairs live from its hub, in full, and has Fix (Home Assistant's own fix steps) and Ignore buttons for them |
+| 2.10 | 15 Dec 2026 | Map: homes close together in different states show side by side in their own colours (or a ring split by state), and only a home with a problem is named |

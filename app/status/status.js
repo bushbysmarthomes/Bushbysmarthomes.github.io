@@ -10,7 +10,7 @@
   var DEMO = /[?&]demo\b/.test(location.search);
   // Version shown on screen (13 Dec 2026, Matt: "start adding a version number"). Raise it with every change
   // that goes live; the rules and the list are in app/status/VERSIONS.md.
-  var APP_VERSION = "2.9";
+  var APP_VERSION = "2.10";
   if (/[?&]fresh=\d+/.test(location.search)) history.replaceState(null, "", location.pathname + location.search.replace(/[?&]fresh=\d+/, "").replace(/^&/, "?") + location.hash);
   var PAGE_LOADED = Date.now();
 
@@ -1635,6 +1635,19 @@
       if (g) { g.items.push(p); if (MAP_WORST[p.s] < MAP_WORST[g.s]) g.s = p.s; }
       else groups.push({ px: p.px, py: p.py, s: p.s, items: [p] });
     });
+    // Homes in different states never share one colour (15 Dec 2026: a fine home looked faulty beside an offline one).
+    // Two or three sit side by side, each in its own colour; more, or no room, show a ring split by state.
+    var split = [];
+    groups.forEach(function (g) {
+      var n = g.items.length;
+      g.mixed = g.items.some(function (p) { return p.s !== g.s; });
+      var half = (n - 1) * 14, room = g.px - half > 14 && g.px + half < W - 14 && !groups.some(function (q) { return q !== g && Math.abs(q.px - g.px) < half + 34 && Math.abs(q.py - g.py) < 30; });
+      if (!g.mixed || n > 3 || !room) { split.push(g); return; }
+      g.items.slice().sort(function (a, b) { return MAP_WORST[b.s] - MAP_WORST[a.s]; }).forEach(function (p, i) {
+        split.push({ px: g.px - half + i * 28, py: g.py, s: p.s, items: [p], beside: true });
+      });
+    });
+    groups = split;
     groups.sort(function (a, b) { return MAP_WORST[a.s] - MAP_WORST[b.s]; }); // worst first in tab order; z-index puts it on top
 
     // Place name labels beside problem dots without covering another dot or label.
@@ -1647,7 +1660,7 @@
     }
     groups.slice().sort(function (a, b) { return MAP_WORST[a.s] - MAP_WORST[b.s]; }).forEach(function (g) {
       if (g.s === "ok") return;
-      var names = g.items.map(function (p) { return p.h.check.name || "Home"; });
+      var names = g.items.filter(function (p) { return p.s !== "ok"; }).map(function (p) { return p.h.check.name || "Home"; }); // only the ones with something wrong
       g.text = names.length === 1 ? names[0] : names.length === 2 && (names[0] + ", " + names[1]).length <= 26 ? names[0] + ", " + names[1] : names.length + " homes";
       var w = textWidth(g.text) + 20, half = 12, gap = g.items.length === 1 ? (g.s === "down" ? 15 : 12) : 17;
       var right = { g: g, x0: g.px + gap, x1: g.px + gap + w, y0: g.py - half, y1: g.py + half };
@@ -1667,9 +1680,15 @@
         : g.items.length + " homes here: " + ["down", "warn", "idle", "ok"].filter(function (k) { return counts[k]; })
             .map(function (k) { return counts[k] + " " + MAP_WORD[k]; }).join(", ") + ". Zoom in.";
       var kids = [el("span", { class: "dot " + g.s, text: single ? "" : String(g.items.length) })];
+      if (g.mixed && !single) {
+        var at = 0, cut = ["down", "warn", "idle", "ok"].filter(function (k) { return counts[k]; }).map(function (k) {
+          var from = at; at += counts[k] / g.items.length * 100; return "var(--dot-" + k + ") " + from + "% " + at + "%";
+        });
+        kids[0].className = "dot mixed"; kids[0].style.setProperty("--split", "conic-gradient(" + cut.join(", ") + ")");
+      }
       if (g.side) kids.push(el("span", { class: "label", "aria-hidden": "true", text: g.text }));
       var b = el("button", {
-        class: "marker" + (single ? "" : " cluster") + (single && g.s === "down" ? " single-down" : "") + (g.side === "left" ? " flip" : ""),
+        class: "marker" + (single ? "" : " cluster") + (single && g.s === "down" ? " single-down" : "") + (g.beside ? " beside" : "") + (g.side === "left" ? " flip" : ""),
         type: "button", "aria-label": label,
         onclick: function () {
           if (single) { focusHome(h); return; }
