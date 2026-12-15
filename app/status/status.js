@@ -10,7 +10,7 @@
   var DEMO = /[?&]demo\b/.test(location.search);
   // Version shown on screen (13 Dec 2026, Matt: "start adding a version number"). Raise it with every change
   // that goes live; the rules and the list are in app/status/VERSIONS.md.
-  var APP_VERSION = "2.7";
+  var APP_VERSION = "2.8";
   if (/[?&]fresh=\d+/.test(location.search)) history.replaceState(null, "", location.pathname + location.search.replace(/[?&]fresh=\d+/, "").replace(/^&/, "?") + location.hash);
   var PAGE_LOADED = Date.now();
 
@@ -329,7 +329,7 @@
         return runLimited(todo, 4, function (h) {
           return loadBody(h).then(function () { if (h.kind !== "ok") renderHome(h); });
         });
-      }).then(function () { renderUpdates(); if (window.BushbyDash) window.BushbyDash.draw(); });
+      }).then(function () { renderUpdates(); followJobs(); if (window.BushbyDash) window.BushbyDash.draw(); });
     }).catch(function () {
       state.failedAt = Date.now();
       state.errors = ["Something went wrong loading the board."];
@@ -581,7 +581,7 @@
     if (withUpd.length && state.review) {
       var all = [];
       withUpd.forEach(function (x) { x.u.list.forEach(function (t) { all.push(reviewOf(t, x.h.check.name).cat); }); });
-      notes.push("Reviewed " + fmtDay(state.review.reviewed) + ": " + CATS.map(function (c) {
+      if (all.length) notes.push("Reviewed " + fmtDay(state.review.reviewed) + ": " + CATS.map(function (c) {
         var n = all.filter(function (k) { return k === c.key; }).length;
         return n ? n + " " + c.label.toLowerCase() : null;
       }).filter(Boolean).join(", ") + ".");
@@ -751,7 +751,7 @@
           hubInfo[name] = { at: Date.now(), info: Object.assign({}, prev, { progress: "Home Assistant is restarting to finish the update. This takes a few minutes…" }) };
         } else hubInfo[name] = { at: Date.now(), error: e && e.message === "signed out" ? "signed out" : "unreachable", detail: e && e.message };
       })
-      .then(function () { pollHub.busy[name] = false; redrawAct(h); redrawEngine(h); redrawFiles(h); });
+      .then(function () { pollHub.busy[name] = false; followJob(h); redrawAct(h); redrawEngine(h); redrawFiles(h); });
   }
   function watchHub(h) {
     var name = h.check.name;
@@ -764,13 +764,97 @@
       if (i && i.info && !i.info.running) { clearInterval(hubPolls[name]); delete hubPolls[name]; setTimeout(refresh, 20000); }
     }, 5000);
   }
+  /* ---------- after an update (15 Dec 2026, Matt: "will ask hq check after updates that things are ok") ----------
+     HQ remembers what it just installed and follows the hub's own check, which runs 10 minutes after the run finishes
+     (bushby_updates.yaml). The pass or fail always comes from the hub, word for word; Ask HQ only adds what to do and what
+     to check by hand. Kept on this device, so it is still there if HQ was closed in between. */
+  var STORE_JOBS = "bushby-status:after-updates", jobs = null;
+  function allJobs() { if (!jobs) { jobs = load(STORE_JOBS, {}) || {}; } return jobs; }
+  function saveJobs() { save(STORE_JOBS, allJobs()); drawAfter(); }
+  function newJob(h, ids) {
+    var i = DEMO ? demoHub(h.check.name) : (hubInfo[h.check.name] || {}).info || {};
+    var names = ids.map(function (id) { return ((i.waiting || []).filter(function (w) { return w.id === id; })[0] || {}).label; }).filter(Boolean);
+    allJobs()[h.check.name] = { at: Date.now(), names: names, before: i.progress || "", step: "run", say: "Starting…" };
+    saveJobs();
+  }
+  function followJob(h) {
+    var name = h.check.name, j = allJobs()[name], i = DEMO ? { info: demoHub(name) } : hubInfo[name], m;
+    if (!j || j.step === "done" || !i || !i.info) return;
+    var pr = i.info.progress || "";
+    if (i.info.running) j.say = pr || "Installing…";
+    else if (pr === j.before) return; // the line from the run before this one
+    else if ((m = /^Finished (\d+ \w+ \d+:\d+): (.*)$/.exec(pr))) { j.step = "wait"; j.say = m[2]; }
+    else if ((m = /^Checked (\d+ \w+ \d+:\d+): (.*)$/.exec(pr))) {
+      j.step = "done"; j.when = m[1]; j.say = m[2];
+      j.result = /^everything is running as before/.test(m[2]) ? "ok" : /^not working since the update/.test(m[2]) ? "bad" : "unknown";
+      j.left = j.names.filter(function (n) { return (i.info.waiting || []).some(function (w) { return w.label === n; }); });
+      j.notes = j.names.filter(function (n) { return j.left.indexOf(n) < 0; }).map(function (n) { return { n: n, t: reviewOf(n, name).note }; });
+      saveJobs(); adviseJob(name);
+      return;
+    } else j.say = pr || j.say;
+    saveJobs();
+  }
+  function adviseJob(name) {
+    var j = allJobs()[name];
+    if (!j || j.step !== "done" || j.advice || (j.failed || 0) >= 3 || DEMO || !window.HQAsk || !window.HQAsk.ready()) return;
+    if (!j.notes.length && j.result === "ok") return;
+    if (adviseJob.busy) return; // one at a time; not kept in storage, so closing HQ halfway can't block it
+    adviseJob.busy = name; drawAfter();
+    window.HQAsk.advise({ home: name, installed: j.notes, left: j.left, says: j.say, result: j.result }).then(function (t) { j.advice = t; }, function () { j.failed = (j.failed || 0) + 1; })
+      .then(function () { adviseJob.busy = null; saveJobs(); });
+  }
+  function drawAfter() {
+    var box = $("after"), all = allJobs(), names = Object.keys(all);
+    box.textContent = "";
+    box.hidden = !names.length;
+    names.forEach(function (name) {
+      var j = all[name], old = j.step !== "done" && Date.now() - j.at > 2 * 3600e3, kids = [];
+      var p = function (t, c) { kids.push(el("p", { class: c || "", text: t })); };
+      var title = j.step === "run" ? "Updating " + name : j.step === "wait" ? name + ": waiting for the hub's check"
+        : j.result === "ok" ? name + " is running as before" : j.result === "bad" ? name + ": something stopped working" : name + ": the hub couldn't check";
+      if (old) title = name + ": no check result yet";
+      if (old) p("It's over 2 hours since the updates started. Look at " + name + " below, and check the hub is online.");
+      else if (j.step === "run") p(j.say);
+      else if (j.step === "wait") { p(cap(j.say) + (/[.!]$/.test(j.say) ? "" : ".")); p("The hub checks everything about 10 minutes after it finishes. You can close HQ; the result will be here when you come back.", "muted"); }
+      else {
+        p(j.result === "ok" ? "The hub checked at " + j.when + " (its own time): nothing that worked before has gone offline." : cap(j.say));
+        if (j.result === "bad") p("The backup from just before the updates is on the hub if you need it.", "muted");
+        if (j.left && j.left.length) p("Not installed, still waiting: " + j.left.join(", ") + ".", "warn");
+        if (adviseJob.busy === name) p("Ask HQ is working out what to check by hand…", "muted");
+        else if (j.advice) kids.push(window.HQAsk.rich(j.advice));
+        else if (j.notes && j.notes.some(function (x) { return x.t; })) {
+          p("From the reviews, to check by hand:");
+          kids.push(el("ul", null, j.notes.filter(function (x) { return x.t; }).map(function (x) { return el("li", { text: x.n + ": " + x.t.replace(/^Ask HQ, [^:]*: /, "") }); })));
+        }
+      }
+      var done = j.step === "done" || old;
+      box.appendChild(el("article", { class: "after-card " + (old ? "unknown" : j.step === "done" ? j.result : "busy") }, [
+        el("h3", { text: title, role: "status" }), el("div", { class: "after-body" }, kids),
+        done ? el("div", { class: "after-acts" }, [
+          el("button", { class: "btn", type: "button", text: "Clear", onclick: function () { delete allJobs()[name]; saveJobs(); } }),
+          j.result === "bad" && window.HQAsk ? el("button", { class: "btn", type: "button", text: "Ask about this home", onclick: function () { window.HQAsk.open(name); } }) : null
+        ].filter(Boolean)) : null
+      ].filter(Boolean)));
+    });
+  }
+  function followJobs() { // with every refresh, also after HQ was closed
+    Object.keys(allJobs()).forEach(function (name) {
+      var h = state.homes.filter(function (x) { return x.check.name === name; })[0], H = window.BushbyHubs;
+      if (!h) return;
+      if (allJobs()[name].step === "done") adviseJob(name);
+      else if (DEMO) followJob(h);
+      else if (H && H.signedIn(name)) pollHub(h);
+    });
+  }
+
   function startInstall(h, ids) {
     var name = h.check.name;
+    newJob(h, ids);
     if (DEMO) { var d = demoHub(name); d.running = true; d.step = 0; d.ids = ids; d.progress = "Backing up before " + plural(ids.length, "update", "updates"); redrawAct(h); return; }
     hubInfo[name] = { at: Date.now(), info: Object.assign({}, (hubInfo[name] || {}).info, { running: true, progress: "Starting…" }) };
     redrawAct(h);
     window.BushbyHubs.install(name, ids).then(function () { setTimeout(function () { pollHub(h); }, 1500); },
-      function (e) { hubInfo[name] = { at: Date.now(), error: e && e.message === "signed out" ? "signed out" : "unreachable" }; redrawAct(h); });
+      function (e) { delete allJobs()[name]; saveJobs(); hubInfo[name] = { at: Date.now(), error: e && e.message === "signed out" ? "signed out" : "unreachable" }; redrawAct(h); });
   }
   function demoStep(h) {
     var d = demoHub(h.check.name);
@@ -779,11 +863,12 @@
     if (d.step > d.ids.length) {
       d.running = false; d.progress = "Finished " + clock(Date.now()) + ": " + d.ids.length + " of " + d.ids.length + " installed";
       d.waiting = d.waiting.filter(function (w) { return d.ids.indexOf(w.id) < 0; });
+      setTimeout(function () { d.progress = "Checked 15 Dec 10:51: everything is running as before the update."; followJob(h); redrawAct(h); }, 6000);
     } else {
       var w = d.waiting.filter(function (x) { return x.id === d.ids[d.step - 1]; })[0];
       d.progress = "Installing " + d.step + " of " + d.ids.length + ": " + (w ? w.label : "");
     }
-    redrawAct(h);
+    followJob(h); redrawAct(h);
   }
 
   /* ---------- signal strength (12 Dec 2026) ----------
@@ -1751,6 +1836,7 @@
     if (window.BushbyHistory) window.BushbyHistory.attach(dashHooks);
     if (window.HQAsk) window.HQAsk.attach({ el: el, allHomes: function () { return state.homes; }, cachedBody: cachedBody, parseBody: parseBody,
       explain: explain, ago: ago, label: function (k) { return STATE_LABEL[k]; }, isCanary: isCanary, reviewOf: reviewOf, rollout: rollout, updatesOf: updatesOf, redraw: function () { renderUpdates(); } });
+    if (DEMO) jobs = {}; else drawAfter();
     forget("bushby-status:filter"); // older versions remembered a filter; it could hide homes
     $("refresh").addEventListener("click", refresh);
     $("updates-jump").addEventListener("click", openUpdates);

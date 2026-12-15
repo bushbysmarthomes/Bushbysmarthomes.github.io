@@ -25,3 +25,4 @@ Rules (13 Dec 2026, Matt: "start adding a version number"):
 | 2.5 | 14 Dec 2026 | Each home card on the board folds up to its name and state with the arrow (or a tap on its heading); kept per home in this browser |
 | 2.6 | 15 Dec 2026 | Ask HQ: ask Claude about the homes, read-only, through ask-service/worker.js; "Ask about this home" on each home card |
 | 2.7 | 15 Dec 2026 | Ask HQ reviews updates: reads the release notes for the exact version and saves a verdict (safe, check first, wait) on this device; "Review with Ask HQ" on each home in the Updates tab |
+| 2.8 | 15 Dec 2026 | After a one-tap update HQ follows the hub's own check and shows the result in a card (running as before, or what stopped), with Ask HQ's list of what to check by hand; still there if HQ was closed in between |

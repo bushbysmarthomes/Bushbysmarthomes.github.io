@@ -101,6 +101,17 @@
 
   function ready() { if (window.HQ_ASK_REVIEW) return true; try { return !!localStorage.getItem(STORE); } catch (e) { return false; } }
 
+  // After a one-tap update: the hub has already said whether things run as before; ask only for what comes next.
+  function advise(j) {
+    learnNames();
+    var q = "I just installed updates at " + j.home + ". The hub's own check afterwards says: " + j.says.slice(0, 260) +
+      (j.left.length ? "\nNot installed, still waiting: " + j.left.join(", ").slice(0, 200) : "") +
+      "\nInstalled, with their review notes:\n" + j.installed.slice(0, 6).map(function (x) { return "- " + x.n.slice(0, 80) + ": " + (x.t || "no note").slice(0, 120 + Math.floor(600 / Math.min(j.installed.length, 6))); }).join("\n").slice(0, 1100) +
+      (j.result === "bad" ? "\nFirst say what most likely went wrong and what to do, simplest step first." : "") +
+      "\nThen give a short bullet list of only what I must check by hand for these updates, because the hub can't see it. Under 90 words. Don't repeat the hub's result.";
+    return viaWorker({ snapshot: snapshot(), messages: [{ role: "user", content: hide(q).slice(0, 2000) }] }, {}).then(function (r) { return show(r.text); });
+  }
+
   function ask(q) {
     q = q.trim();
     if (!q || busy) return;
@@ -210,5 +221,5 @@
     box.addEventListener("input", grow);
     box.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer: coarse)").matches) { e.preventDefault(); if (!busy) { fail(); ask(box.value); } } });
   }
-  window.HQAsk = { attach: attach, open: open, reviewFor: reviewFor, ask: function (q) { if (ready()) { fail(); ask(q); } }, forget: function () { try { localStorage.removeItem(STORE); } catch (e) { /* ignore */ } turns = []; }, _snapshot: function () { learnNames(); return snapshot(); } };
+  window.HQAsk = { attach: attach, open: open, ready: ready, rich: rich, advise: advise, reviewFor: reviewFor, ask: function (q) { if (ready()) { fail(); ask(q); } }, forget: function () { try { localStorage.removeItem(STORE); } catch (e) { /* ignore */ } turns = []; }, _snapshot: function () { learnNames(); return snapshot(); } };
 })();
