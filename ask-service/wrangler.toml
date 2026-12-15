@@ -1,0 +1,8 @@
+# Ask HQ Worker. Cloudflare builds it from this folder when main changes.
+# Secrets (ANTHROPIC_API_KEY, HQ_PASSCODE) are typed by Matt in the Cloudflare dashboard, never here.
+name = "huso-ask"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "ask.bushbysmarthomes.co.uk", custom_domain = true }]
