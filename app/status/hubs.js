@@ -216,7 +216,37 @@
     return rest(home, "GET", "/api/history/period/" + encodeURIComponent(startISO) + "?filter_entity_id=" + encodeURIComponent(ids.join(",")) + "&end_time=" + encodeURIComponent(new Date().toISOString()) + "&minimal_response&no_attributes");  // without end_time the hub returns only one day
   }
 
+  // Repairs (15 Dec 2026, Matt: "So fix it"): Home Assistant's own Repairs list with its full wording, and its own fix
+  // steps. Reading changes nothing; fixing and ignoring only happen from a button Matt presses in Ask HQ.
+  function repairs(home) {
+    return auth(home).then(function (a) {
+      return window.HAWS.createConnection({ auth: a, setupRetry: 0 }).then(function (conn) {
+        var close = function (v) { try { conn.close(); } catch (e) { /* ignore */ } return v; };
+        return conn.sendMessagePromise({ type: "repairs/list_issues" }).then(function (r) {
+          var list = ((r && r.issues) || []).filter(function (i) { return !i.ignored; });
+          var doms = list.map(function (i) { return i.issue_domain || i.domain; }).concat(list.map(function (i) { return i.domain; })).filter(function (d, n, all) { return all.indexOf(d) === n; });
+          if (!doms.length) return { list: [], words: {} };
+          return conn.sendMessagePromise({ type: "frontend/get_translations", language: "en", category: "issues", integration: doms })
+            .then(function (t) { return { list: list, words: (t && t.resources) || {} }; });
+        }).then(close, function (e) { close(); throw new Error((e && e.message) || "no answer"); });
+      }, function () { throw new Error("no connection"); });
+    });
+  }
+  function ignoreRepair(home, i) {
+    return auth(home).then(function (a) {
+      return window.HAWS.createConnection({ auth: a, setupRetry: 0 }).then(function (conn) {
+        var close = function () { try { conn.close(); } catch (e) { /* ignore */ } };
+        return conn.sendMessagePromise({ type: "repairs/ignore_issue", domain: i.domain, issue_id: i.issue_id, ignore: true })
+          .then(close, function (e) { close(); throw new Error((e && e.message) || "no answer"); });
+      });
+    });
+  }
+  function fixRepair(home, i) { return rest(home, "POST", "/api/repairs/issues/fix", { handler: i.domain, issue_id: i.issue_id }); }
+  function fixStep(home, flow, data) { return rest(home, "POST", "/api/repairs/issues/fix/" + encodeURIComponent(flow), data || {}); }
+  function fixCancel(home, flow) { return rest(home, "DELETE", "/api/repairs/issues/fix/" + encodeURIComponent(flow)); }
+
   window.BushbyHubs = {
+    repairs: repairs, ignoreRepair: ignoreRepair, fixRepair: fixRepair, fixStep: fixStep, fixCancel: fixCancel,
     template: template, statistics: statistics, historyOf: historyOf,
     normalise: normalise, address: address, setAddress: setAddress, signedIn: signedIn, forget: forget, adoptVault: adoptVault, seen: markSeen,
     signIn: signIn, finishSignIn: finishSignIn, read: read, install: install, engine: engine, files: files

@@ -30,6 +30,7 @@
         var o = { home: "HOME_" + (i + 1), test_home: D.isCanary(h), state: D.label(h.kind), last_check_in: c.last_ping ? D.ago(c.last_ping, now) : "never" };
         if (x.issue) o.board_says = x.issue;
         if (x.next) o.board_suggests = x.next;
+        var lr = repairNote(c.name); if (lr) o.live_repairs = lr;
         if (!p) { o.report = "not loaded or never sent"; return o; }
         // only lines the board understands; phone names are people's names, so they are numbered
         o.report = body.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(function (l) {
@@ -43,6 +44,112 @@
         return o;
       })
     }));
+  }
+
+  /* ---------- repairs: read live from the hub, fixed from here (15 Dec 2026, Matt: "So fix it") ----------
+     Claude only explains. Fix runs Home Assistant's own fix steps and shows its wording before anything happens;
+     both buttons act only on Matt's tap. */
+  var rep = {}; // home name -> { at, list: [{ i, title, text, step, note }], error }
+  function words(w, key, ph) {
+    var t = w[key];
+    if (typeof t !== "string") return "";
+    Object.keys(ph || {}).forEach(function (k) { t = t.split("{" + k + "}").join(String(ph[k])); });
+    return t.replace(/!?\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/<[^>]+>/g, "").trim();
+  }
+  function base(i) { return "component." + i.domain + ".issues." + (i.translation_key || i.issue_id) + "."; }
+  function firstStep(w, i, ph) { // hub repairs keep their wording in the fix steps, under a name that differs for each one
+    var k = Object.keys(w).filter(function (x) { return x.indexOf(base(i) + "fix_flow.step.") === 0 && /\.description$/.test(x); }).sort()[0];
+    return k ? words(w, k, ph) : "";
+  }
+  function loadRepairs(name, force) {
+    var H = window.BushbyHubs, r = rep[name];
+    if (!H || !H.address(name)) { rep[name] = { error: "setup" }; return Promise.resolve(); }
+    if (!H.signedIn(name)) { rep[name] = { error: "signed out" }; return Promise.resolve(); }
+    if (r && r.list) {
+      if (r.list.some(function (x) { return x.busy || (x.step && !x.step.done); })) return Promise.resolve(); // mid-fix: leave it alone
+      if (!force && Date.now() - r.at < 60000 && !r.list.some(function (x) { return x.step; })) return Promise.resolve();
+    }
+    var late = new Promise(function (ok, no) { setTimeout(function () { no(new Error("no answer in 12 s")); }, 12000); });
+    var guests = H.template(name, "{{ is_state('input_boolean.guests_staying', 'on') }}").then(function (t) { return /true/i.test(String(t)); }, function () { return false; });
+    return Promise.race([Promise.all([H.repairs(name), guests]), late]).then(function (a) {
+      var d = a[0];
+      rep[name] = { at: Date.now(), w: d.words, guests: a[1], list: d.list.map(function (i) {
+        var ph = i.translation_placeholders, t = words(d.words, base(i) + "title", ph);
+        var say = words(d.words, base(i) + "description", ph) || firstStep(d.words, i, ph);
+        return { i: i, title: t || (i.domain + ": " + (i.translation_key || i.issue_id)).replace(/_/g, " ").replace(/^./, function (c) { return c.toUpperCase(); }), text: say };
+      }) };
+    }, function (e) { rep[name] = { error: (e && e.message) || "no answer" }; });
+  }
+  function repairHomes() {
+    return D.allHomes().filter(function (h) {
+      var b = D.cachedBody(h), p = b ? D.parseBody(b) : null;
+      return h.kind !== "offline" && p && p.repairs && p.repairs.length;
+    }).map(function (h) { return h.check.name; });
+  }
+  function repairNote(name) { // what Claude is told
+    var r = rep[name];
+    if (!r) return undefined;
+    if (r.error) return r.error === "signed out" || r.error === "setup" ? "HQ isn't signed in to this hub, so it can't read or fix repairs. The owner signs in under the key icon, One-tap updates." : "HQ couldn't read the repairs just now.";
+    return r.list.slice(0, 12).map(function (x) { return { title: x.title, says: x.text.slice(0, 700), from: x.i.domain, severity: x.i.severity, hq_can_fix: !!x.i.is_fixable }; });
+  }
+  function stepOf(x, w, f) { // one step of Home Assistant's fix: what it says and the buttons for it
+    if (!f) return { done: true, bad: true, text: "Home Assistant didn't answer. Press Check again." };
+    var k = base(x.i) + "fix_flow.", ph = Object.assign({}, x.i.translation_placeholders, f.description_placeholders);
+    if (f.type === "create_entry") return { done: true, text: "Fixed. Home Assistant accepted it." };
+    if (f.type === "abort") return { done: true, bad: true, text: words(w, k + "abort." + f.reason, ph) || "Home Assistant stopped: " + String(f.reason).replace(/_/g, " ") + "." };
+    var s = k + "step." + f.step_id + ".", say = words(w, s + "description", ph) || words(w, s + "title", ph) || x.text || x.title;
+    if (f.type === "menu") {
+      var o = f.menu_options || [], ids = Array.isArray(o) ? o : Object.keys(o);
+      return { flow: f.flow_id, pick: true, text: say, go: ids.map(function (id) { return { label: words(w, s + "menu_options." + id, ph) || (!Array.isArray(o) && o[id]) || id.replace(/_/g, " "), data: { next_step_id: id } }; }) };
+    }
+    if (f.type === "form" && !(f.data_schema || []).length) {
+      var er = f.errors && f.errors.base;
+      return { flow: f.flow_id, text: (er ? (words(w, k + "error." + er, ph) || "That didn't work: " + er.replace(/_/g, " ") + ".") + " " : "") + say, go: [{ label: "Yes, do it", data: {} }] };
+    }
+    return { flow: f.flow_id, hand: true, text: "This one asks questions HQ can't show. Finish it in Home Assistant." };
+  }
+  function act(name, x, run, after) {
+    x.busy = true; draw();
+    run().then(after, function (e) { x.step = { done: true, bad: true, text: "That didn't work: " + ((e && e.message) || "no answer") + "." }; })
+      .then(function () { x.busy = false; draw(); });
+  }
+  function repairCard(name) {
+    var el = D.el, H = window.BushbyHubs, r = rep[name] || {}, kids = [el("h3", { text: "Repairs at " + name })];
+    var btn = function (t, f, c) { return el("button", { class: "btn" + (c || ""), type: "button", text: t, onclick: f }); };
+    var again = function () { r.busy = true; draw(); loadRepairs(name, true).then(draw); };
+    if (r.error) {
+      var out = r.error === "signed out" || r.error === "setup";
+      kids.push(el("p", { text: out ? "HQ isn't signed in to this hub, so it can't read or fix these." : "Couldn't read them: " + r.error + "." }));
+      kids.push(out ? btn("Sign in to " + name, function () { dlg.close(); D.openSettings(name); }) : btn("Check again", again));
+      return el("section", { class: "rep" }, kids);
+    }
+    if (!r.list) return el("section", { class: "rep" }, kids.concat(el("p", { text: "Reading them from the hub…" })));
+    if (r.guests && r.list.length) kids.push(el("p", { class: "rep-warn", text: "Guests are staying. A fix can restart the hub, so leave it until they've gone unless it's urgent." }));
+    if (!r.list.length) kids.push(el("p", { text: "Nothing left to repair." }));
+    r.list.forEach(function (x) {
+      var box = [el("h4", { text: x.title })], s = x.step, acts = [];
+      if (s) {
+        var t = rich(s.text); if (s.bad) t.classList.add("bad"); box.push(t);
+        (s.go || []).forEach(function (g) {
+          acts.push(btn(g.label, function () { act(name, x, function () { return H.fixStep(name, s.flow, g.data); }, function (f) { x.step = stepOf(x, r.w, f); }); }, s.pick ? "" : " primary"));
+        });
+        if (s.hand) acts.push(el("a", { class: "btn", href: H.address(name) + "/config/repairs", target: "_blank", rel: "noopener", text: "Open Home Assistant" }));
+        if (s.flow) acts.push(btn("Cancel", function () { H.fixCancel(name, s.flow).catch(function () {}); delete x.step; draw(); }));
+      } else {
+        if (x.text) box.push(el("details", null, [el("summary", { text: "What Home Assistant says" }), rich(x.text)]));
+        if (x.i.is_fixable) acts.push(btn("Fix", function () { act(name, x, function () { return H.fixRepair(name, x.i); }, function (f) { x.step = stepOf(x, r.w, f); }); }, " primary"));
+        if (!x.i.is_fixable) box.push(el("p", { class: "rep-note", text: "No automatic fix. Ignore hides it in Home Assistant too." }));
+        acts.push(btn(x.sure ? "Tap again to ignore" : "Ignore", function () {
+          if (!x.sure) { x.sure = true; draw(); setTimeout(function () { if (x.sure) { x.sure = false; draw(); } }, 5000); return; }
+          act(name, x, function () { return H.ignoreRepair(name, x.i); }, function () { x.sure = false; x.step = { done: true, text: "Ignored. It's hidden in Home Assistant until a later version raises it again." }; });
+        }));
+      }
+      if (x.busy) box.push(el("p", { class: "ask-wait", text: "Working…" }));
+      else if (acts.length) box.push(el("div", { class: "rep-acts" }, acts));
+      kids.push(el("div", { class: "rep-item" }, box));
+    });
+    if (r.list.some(function (x) { return x.step && x.step.done; })) kids.push(btn("Check again", function () { r.list.forEach(function (x) { if (x.step && x.step.done) delete x.step; }); again(); }));
+    return el("section", { class: "rep", "aria-label": "Repairs at " + name }, kids);
   }
 
   /* ---------- getting an answer ---------- */
@@ -125,10 +232,19 @@
     msgs = msgs.map(function (t) { return { role: t.role, content: hide(t.content).slice(0, t.role === "user" ? 2000 : 8000) }; });
     Promise.resolve().then(function () {
       if (wantsReview(q) && !window.HQ_ASK_REVIEW) return runReview(q, { signal: ctl.signal, onWait: function (t) { if (busy === mine) { mine.wait = t; draw(); } } });
+      var rh = window.HQ_ASK_REVIEW ? [] : repairHomes(), named = rh.filter(function (n) { return q.toLowerCase().indexOf(n.toLowerCase()) >= 0; });
+      mine.homes = named.length ? named : rh;
+      return Promise.all(rh.map(function (n) { return loadRepairs(n); }));
+    }).then(function (r) {
+      if (r && r.text !== undefined) return r; // a review has already answered
+      if (busy !== mine) return { text: "" };
       return (window.HQ_ASK_REVIEW || viaWorker)({ snapshot: snapshot(), messages: msgs }, { signal: ctl.signal, onText: function (t) { if (busy === mine) { mine.text = show(t); draw(); } } });
     }).then(function (r) {
       if (busy !== mine) return;
-      turns.push({ role: "assistant", content: show(r.text) + (r.truncated ? "\n\n(Cut short. Ask me to carry on.)" : "") });
+      // show the repairs themselves when that is what this is about; "fix it" counts only straight after talk of repairs
+      var prev = turns.slice(-3, -1).map(function (t) { return t.content; }).join(" "), about = /\brepairs?\b/i;
+      var cards = about.test(q) || about.test(r.text) || (/\b(fix|sort|do) (it|them|this|that|those)\b/i.test(q) && about.test(prev)) ? mine.homes : null;
+      turns.push({ role: "assistant", cards: cards && cards.length ? cards : null, content: show(r.text) + (r.truncated ? "\n\n(Cut short. Ask me to carry on.)" : "") });
     }, function (e) {
       if (busy !== mine) return;
       // take the question back out of the chat and put it back in the box, so nothing is lost
@@ -179,19 +295,24 @@
     document.getElementById("ask-setup").hidden = set;
     document.getElementById("ask-form").hidden = !set;
     document.getElementById("ask-new").hidden = !turns.length;
+    var top = list.scrollTop; // redrawing empties the list, which would throw the reader back to the top
     list.textContent = "";
     if (set && !turns.length) {
       list.appendChild(el("div", { class: "ask-tips" }, suggestions().map(function (s) {
         return el("button", { type: "button", class: "ask-tip", text: s, onclick: function () { fail(); ask(s); } });
       })));
     }
-    turns.forEach(function (t) { list.appendChild(t.role === "user" ? el("p", { class: "ask-q", text: t.content }) : rich(t.content)); });
+    var last = turns.filter(function (t) { return t.cards; }).pop(); // live buttons once only, under the newest answer about repairs
+    turns.forEach(function (t) {
+      list.appendChild(t.role === "user" ? el("p", { class: "ask-q", text: t.content }) : rich(t.content));
+      if (t === last) t.cards.forEach(function (n) { list.appendChild(repairCard(n)); });
+    });
     if (busy) { list.appendChild(busy.text ? rich(busy.text) : el("p", { class: "ask-wait", text: busy.wait || "Reading the reports…" })); }
     list.setAttribute("aria-busy", String(!!busy));
     send.textContent = busy ? "Stop" : "Ask";
     var qs = list.querySelectorAll(".ask-q"), q = qs[qs.length - 1];
     // when a question is asked, put it at the top once; after that leave the scrolling to the reader
-    if (q && qs.length !== scrolled) q.scrollIntoView({ block: "start" });
+    if (q && qs.length !== scrolled) q.scrollIntoView({ block: "start" }); else list.scrollTop = top;
     scrolled = qs.length;
   }
   function grow() { box.style.height = "auto"; box.style.height = Math.min(box.scrollHeight + 2, 140) + "px"; }
