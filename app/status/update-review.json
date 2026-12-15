@@ -39,18 +39,18 @@
     },
     {
       "match": "Kitchen temperature sensor Firmware 0x00001007",
-      "category": "safe",
-      "note": "Sonoff 1.0.7: better battery life and stability. Battery sensors only take it when woken: press the button on the next visit."
+      "category": "wait",
+      "note": "Sonoff 1.0.7: better battery life and stability. Not from here: a sleeping battery sensor holds up the other updates for up to 45 minutes. Do it on the next visit, pressing its button to wake it."
     },
     {
       "match": "Annex temperature sensor Firmware 0x00001007",
-      "category": "safe",
-      "note": "Sonoff 1.0.7: better battery life and stability. Battery sensors only take it when woken: press the button on the next visit."
+      "category": "wait",
+      "note": "Sonoff 1.0.7: better battery life and stability. Not from here: a sleeping battery sensor holds up the other updates for up to 45 minutes. Do it on the next visit, pressing its button to wake it."
     },
     {
       "match": "Bathroom temperature sensor Firmware 0x00001007",
-      "category": "safe",
-      "note": "Sonoff 1.0.7: better battery life and stability. Battery sensors only take it when woken: press the button on the next visit."
+      "category": "wait",
+      "note": "Sonoff 1.0.7: better battery life and stability. Not from here: a sleeping battery sensor holds up the other updates for up to 45 minutes. Do it on the next visit, pressing its button to wake it."
     }
   ]
 }
