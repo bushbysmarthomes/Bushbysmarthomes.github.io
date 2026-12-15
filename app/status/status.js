@@ -10,7 +10,7 @@
   var DEMO = /[?&]demo\b/.test(location.search);
   // Version shown on screen (13 Dec 2026, Matt: "start adding a version number"). Raise it with every change
   // that goes live; the rules and the list are in app/status/VERSIONS.md.
-  var APP_VERSION = "2.10";
+  var APP_VERSION = "2.11";
   if (/[?&]fresh=\d+/.test(location.search)) history.replaceState(null, "", location.pathname + location.search.replace(/[?&]fresh=\d+/, "").replace(/^&/, "?") + location.hash);
   var PAGE_LOADED = Date.now();
 
@@ -909,7 +909,10 @@
     if (!cp || !cp.files || cp.files.status !== hf.status || cp.files.updates !== hf.updates) return { ok: false, why: "Update " + cname + " to these Bushby files first." };
     if (c.kind === "offline" || c.kind === "late") return { ok: false, why: cname + " isn't reporting right now, so this waits." };
     if (cp.afterUpdate && !cp.afterUpdate.ok) return { ok: false, why: "On hold: something stopped working at " + cname + " after its last update." };
-    var hit = canaryLog().filter(function (e) { return e.t === "Bushby files " + [hf.status, hf.updates].filter(function (x, i, a) { return a.indexOf(x) === i; }).join("/"); })[0];
+    // each file counts from when it first went on there, and the newer of the two decides (one file can be updated alone)
+    var hit = [hf.status, hf.updates].map(function (v) {
+      return canaryLog().filter(function (e) { return /^Bushby files /.test(e.t) && e.t.slice(13).split("/").indexOf(v) >= 0; }).sort(function (a, b) { return a.date < b.date ? -1 : 1; })[0];
+    }).filter(Boolean).sort(function (a, b) { return a.date < b.date ? 1 : -1; })[0];
     if (hit && dayDiff(hit.date) < SOAK_DAYS) return { ok: false, why: cname + " has run them since " + fmtDay(hit.date) + ". Ready here on " + fmtDay(addDays(hit.date, SOAK_DAYS)) + "." };
     return { ok: true };
   }

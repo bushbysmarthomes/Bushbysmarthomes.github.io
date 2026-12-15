@@ -70,56 +70,32 @@ rest_command:
     timeout: 20
 
 shell_command:
-  # 13 Dec 2026 (Matt: track remote access and Home Assistant's own warnings): read-only, from inside Home Assistant.
-  # Asks the Supervisor which remote-access Apps are running (Tailscale, Cloudflared) and Home Assistant for its
-  # Repairs list (Settings > Repairs), using the token Home Assistant itself is given; the Supervisor only lets
-  # Apps use the websocket, so then it reads the Repairs list Home Assistant saves in .storage (read only).
-  # Prints one line of JSON.
+  # 13 Dec 2026 (Matt: track remote access): read-only, from inside Home Assistant. Asks the Supervisor which
+  # remote-access Apps are running (Tailscale, Cloudflared). 15 Dec 2026: over the Supervisor's own socket, which
+  # needs no token. Home Assistant raised a repair about the old way and drops it in 2027.6.0; the old way is only
+  # used on a hub too old to have the socket. Prints one line of JSON.
   bushby_health: |-
-    python3 -c 'import os, json, asyncio, urllib.request
-    T = os.environ.get("SUPERVISOR_TOKEN", "")
-    out = {"apps": None, "repairs": None}
+    python3 -c 'import os, json, socket, http.client, urllib.request
+    out = {"apps": None}
     try:
-        r = urllib.request.Request("http://supervisor/addons", headers={"Authorization": "Bearer " + T})
-        a = json.loads(urllib.request.urlopen(r, timeout=10).read())["data"]["addons"]
+        p = os.environ.get("SUPERVISOR_SOCKET", "")
+        if p:
+            c = http.client.HTTPConnection("localhost", timeout=10)
+            c.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            c.sock.settimeout(10)
+            c.sock.connect(p)
+            c.request("GET", "/addons")
+            raw = c.getresponse().read()
+            out["via"] = "socket"
+        else:
+            r = urllib.request.Request("http://supervisor/addons", headers={"Authorization": "Bearer " + os.environ.get("SUPERVISOR_TOKEN", "")})
+            raw = urllib.request.urlopen(r, timeout=10).read()
+            out["via"] = "token"
+        d = json.loads(raw)["data"]
+        a = d.get("addons") or d.get("apps") or []
         out["apps"] = [{"n": x["name"], "up": x["state"] == "started"} for x in a if "tailscale" in x["slug"] or "cloudflared" in x["slug"]]
     except Exception as e:
         out["apps_err"] = str(e)[:80]
-    async def rep():
-        import aiohttp
-        async with aiohttp.ClientSession() as s:
-            async with s.ws_connect("http://supervisor/core/websocket", timeout=15) as ws:
-                await ws.receive_json()
-                await ws.send_json({"type": "auth", "access_token": T})
-                if (await ws.receive_json()).get("type") != "auth_ok":
-                    return None
-                await ws.send_json({"id": 1, "type": "repairs/list_issues"})
-                m = await ws.receive_json()
-                l = []
-                for i in m.get("result", {}).get("issues", []):
-                    if i.get("dismissed_version") or i.get("ignored"):
-                        continue
-                    t = (i.get("translation_placeholders") or {}).get("title") or (i.get("issue_domain") or i.get("domain")) + ": " + (i.get("translation_key") or i.get("issue_id") or "").replace("_", " ")
-                    l.append({"t": t.replace(",", " ")[:90], "sev": i.get("severity") or "warning"})
-                return l
-    try:
-        out["repairs"] = asyncio.run(asyncio.wait_for(rep(), 20))
-    except Exception as e:
-        out["repairs_err"] = str(e)[:80]
-    if out["repairs"] is None:
-        # The Supervisor only lets Apps use the websocket, so read the Repairs list Home Assistant saves (read only)
-        try:
-            reg = json.load(open(os.environ.get("BZ_ROOT", "/config") + "/.storage/repairs.issue_registry"))
-            l = []
-            for i in reg.get("data", {}).get("issues", []):
-                if i.get("dismissed_version"):
-                    continue
-                d, k = i.get("domain") or "", i.get("issue_id") or ""
-                t = ("Home Assistant alert: " + k.split(".")[0]) if d == "homeassistant_alerts" else d.replace("_", " ") + ": " + k.replace("_", " ")
-                l.append({"t": t.replace(",", " ")[:90], "sev": "warning"})
-            out["repairs"] = l
-        except Exception as e:
-            out["repairs_err2"] = str(e)[:80]
     print(json.dumps(out))'
 
 automation:
@@ -133,7 +109,7 @@ automation:
       - platform: homeassistant
         event: start
     variables:
-      files_version: "2026-12-13e"   # this file's version: change it on every change (and app/status/hub-files.json)
+      files_version: "2026-12-15a"   # this file's version: change it on every change (and app/status/hub-files.json)
       battery_limit: 20
       hub_temp_limit: 75   # °C: above this at a ping, the hub counts as running hot
       radios: ['zha', 'matter', 'mqtt']   # device integrations to watch (ZHA Zigbee, Matter/Thread, Zigbee2MQTT)
@@ -357,7 +333,16 @@ automation:
           apps_line: >-
             {% set a = health.apps if health.apps is defined else none %}
             {% if a is none %}not reported{% elif not a %}none{% else %}{% for x in a %}{{ x.n }} {{ 'running' if x.up else 'stopped' }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}
-          repairs_list: "{{ health.repairs if health.repairs is defined and health.repairs is list else none }}"
+          # Home Assistant's live Repairs list (15 Dec 2026): the saved copy read before kept repairs that had already gone.
+          # Ignored ones are left out. Ask HQ shows the full wording.
+          repairs_list: >-
+            {% set ns = namespace(l=[]) %}
+            {% for i in issues().values() if not i.dismissed_version %}
+              {% set k = i.issue_id | string | replace('_', ' ') | replace(',', ' ') | regex_replace('\\b(?=\\w*\\d)\\w{10,}\\b', '') | trim %}
+              {% set t = 'Home Assistant alert: ' ~ k.split('.')[0] if i.domain == 'homeassistant_alerts' else 'hub system' ~ (': ' ~ k if k) if i.domain == 'hassio' else (i.domain | replace('_', ' ')) ~ (': ' ~ k if k) %}
+              {% set ns.l = ns.l + [{'t': t[:90], 'sev': i.severity | default('warning', true) | string}] %}
+            {% endfor %}
+            {{ ns.l }}
           problems2: >-
             {{ problems | int + (safety_sensors.off | count)
                + ((health.apps | default([]) or []) | rejectattr('up') | list | count if health.apps is defined and health.apps is list else 0) }}

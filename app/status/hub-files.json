@@ -1,10 +1,10 @@
 {
   "about": "The newest version of the Bushby files every hub should run (app/pi/bushby_status.yaml and app/pi/bushby_updates.yaml). Change the matching number here whenever one of those files changes, copy each file to app/hubfiles/<name>-<version>.txt and put its md5 in status_md5 / updates_md5 (the hub checks it before using it; 12 Dec 2026). \"engine\" is the newest 3D model engine (Engine 3.0); a home whose model reports an older one is flagged. \"engine_md5\" is the check number of app/engine/engine-<engine>.txt, which the hub checks before using it; \"engine_notes\" is shown in the update sheet. \"engine_log\" and \"files_log\" (13 Dec 2026, Matt: \"a short explanation of what the update includes\"): one plain line per version, in words a homeowner would use; the board lists every entry newer than what the hub has, under its light and in the update sheet. Add a line here with every new version.",
-  "status": "2026-12-13e",
-  "status_md5": "15fa1d84cc217b4e4765c237424cf6a7",
+  "status": "2026-12-15a",
+  "status_md5": "679a74b25691b9c061a6bb7696b69ce1",
   "updates": "2026-12-13b",
   "updates_md5": "60e314ef775c19be46373551b58910b9",
-  "files_notes": "2026-12-13d: reports offline leak/smoke sensors (urgent), unplanned restarts, how recently each alert phone reported, the remote-access Apps and Home Assistant's Repairs.",
+  "files_notes": "2026-12-15a: reads the remote-access Apps without the old Supervisor token (ends in Home Assistant 2027.6.0) and reports only repairs that are really open.",
   "engine": "3.17.0",
   "engine_md5": "f20c1cde33eee841414049327fc36110",
   "engine_notes": "3.17.0: the Huso look (navy, sand and amber, Huso logo; on a phone the round logo is the Menu button). Includes 3.10-3.16: tidier phone top bar with floors and Heating in the Menu, Alerts & automations in the Menu, the clock hidden in customer previews, and a first-visit hint to the Menu on previews. The signal map is Studio only.",
@@ -27,6 +27,7 @@
     "3.1.0": "Furniture lowers in steps with the walls; the version label shows engine and model."
   },
   "files_log": {
+    "2026-12-15a": "Only repairs that are really open are reported, and the hub checks its Apps the way Home Assistant now wants.",
     "2026-12-13b": "Devices with no signal reading yet (just after a restart) are listed as \"no reading yet\" instead of offline.",
     "2026-12-13e": "Home Assistant's Repairs list is read from the list Home Assistant saves (the live one is only open to Apps).",
     "2026-12-13d": "Reports offline leak and smoke sensors (urgent), restarts with no update around them, how recently each alert phone reported, whether Tailscale/Cloudflared are running, and Home Assistant's Repairs list.",
