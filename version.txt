@@ -1,1 +1,1 @@
-Huso Host v3.0, 2026-12-15, build 2026-12-15k
+Huso Host v4.0, 2026-12-15, build 2026-12-15o

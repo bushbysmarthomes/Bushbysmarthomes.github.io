@@ -906,7 +906,7 @@ html.hplay #labels .lbl.lsel{box-shadow:0 0 0 2px #13294B}
   M.ROOMS.forEach(function(r){if(r.cv)window.__places.rooms[r.id]=[r.cv.x,r.cv.z,r.f];});
   function cls(el,c,on){if(el&&el.classList.contains(c)!==!!on)el.classList.toggle(c,!!on);}
   var lowd=0;
-  function playStep(p){cls(document.documentElement,'hplay',1);if(!lowd){lowd=1;if(front&&front.p)front.p.y=0.75;M.PLAN.forEach(function(d){if(d.cat==='leak'&&d.p)d.p.y+=/washing/.test(d.name)?0.9:0.3;});}  // the front door pin sits lower, clear of the WC pins behind it; leak pins sit higher, clear of the water
+  function playStep(p){cls(document.documentElement,'hplay',1);if(!lowd){lowd=1;if(front&&front.p){front.p.y0=front.p.y;front.p.y=0.75;}M.PLAN.forEach(function(d){if(d.cat==='leak'&&d.p){d.p.y0=d.p.y;d.p.y+=/washing/.test(d.name)?0.9:0.3;}});}  // the front door pin sits lower, clear of the WC pins behind it; leak pins sit higher, clear of the water
 
     M.ROOMS.forEach(function(r){var t=p.temps[r.id],rm=M.roomMesh&&M.roomMesh[r.id],mat=rm&&rm.material;if(t===undefined){cls(r.lbl,'lsel',0);return;}
       if(mat&&mat.color){var k=Math.max(0,Math.min(1,(t-14)/7));mat.color.copy(COOL).lerp(WARM,k);mat.opacity=r.id===p.room?0.42:0.24;}
@@ -917,6 +917,10 @@ html.hplay #labels .lbl.lsel{box-shadow:0 0 0 2px #13294B}
       if(!q){var o=WETAT[d.name]||[0,0],m=new T.MeshBasicMaterial({color:0x1F7FD0,transparent:true,opacity:0.8,depthWrite:false,toneMapped:false});
         q=ppud[d.name]={k:0,m:new T.Mesh(new T.CircleGeometry(0.42,40),m)};q.m.rotation.x=-Math.PI/2;q.m.position.set(d.p.x+o[0],(d.f?M.LVL[1]:0)+0.06,d.p.z+o[1]);q.m.renderOrder=9;M.scene.add(q.m);}
       q.k+=(w-q.k)*(reduce?1:0.06);q.m.visible=q.k>0.02&&(FT.cur===d.f);q.m.scale.setScalar(Math.max(q.k,0.001));});}
+  // Huso Home v3.4: the tour scrolls out of 'Try it' again, so pins, names, floors and puddles go back to normal
+  function playEnd(){lowd=0;cls(document.documentElement,'hplay',0);
+    M.PLAN.forEach(function(d){if(d.el)['psel','phov','pbad'].forEach(function(c){cls(d.el,c,0);});if(d.p&&d.p.y0!==undefined)d.p.y=d.p.y0;var q=ppud[d.name];if(q){q.k=0;q.m.visible=false;}});
+    M.ROOMS.forEach(function(r){if(pkey[r.id]===undefined)return;r.__k=undefined;r.lbl.innerHTML=r.__name;r.lbl.className='lbl';var rm=M.roomMesh&&M.roomMesh[r.id];if(rm&&rm.material)rm.material.opacity=0;});pkey={};}
   // what is under this point: a pin, a room name, or the floor of a room on the shown level
   var ray=new T.Raycaster(),rv=new T.Vector2();
   window.__pick=function(x,y,reach){var best=null,bd=reach||22,fl=FT.cur;
@@ -949,7 +953,7 @@ html.hplay #labels .lbl.lsel{box-shadow:0 0 0 2px #13294B}
       var lt=s.lights||0;sky(Math.max(s.night||0,lt*0.7));fog(s);
       var k=(s.cats||[]).join();if(k!==catKey){catKey=k;var on={};(s.cats||[]).forEach(function(c){(CATMAP[c]||[c]).forEach(function(x){on[x]=1;});});Object.keys(M.catOn).forEach(function(x){M.catOn[x]=!!on[x];});}
       var show=Math.max(s.heat||0,s.away||0)>0.45;
-      if(s.play)playStep(s.play);else M.ROOMS.forEach(function(r){var H=HEATED[r.id],rm=M.roomMesh&&M.roomMesh[r.id],mat=rm&&rm.material;
+      if(!s.play&&lowd)playEnd();if(s.play)playStep(s.play);else M.ROOMS.forEach(function(r){var H=HEATED[r.id],rm=M.roomMesh&&M.roomMesh[r.id],mat=rm&&rm.material;
         if(mat&&mat.color){var a=H?Math.max((s.heat||0)*H[2]*(1-(s.away||0)),s.away||0):0;
           if(a>0.01){mat.color.copy(WARM).lerp(COOL,s.away||0);mat.opacity=0.26*a;}else if(mat.opacity){mat.opacity=0;}}
         if(!H)return;var base=H[0]+(H[1]-H[0])*(s.heat||0),temp=Math.round(base+(AWAY-base)*(s.away||0)),key=show?temp+(s.away>0.5?'c':(H[2]?'w':'')):'';
