@@ -798,13 +798,27 @@ html.bzmove .dev,html.bzmove .lbl{opacity:0!important;transition:opacity .12s!im
     else{k='x'+w+'x'+h;if(k!==OFS){OFS=k;cam.setViewOffset(w,h,-Math.round(w*0.19),0,w,h);cam.updateProjectionMatrix();}}}
   addEventListener('resize',function(){OFS='';setTimeout(offset,0);});
   // evening: the engine's own sky and evening light sheets, set from a clock time (20 March, day 11:00, dusk 16:00 to 21:30)
-  // website look: no sky dome; the garden fades into warm sand by day and midnight blue at dusk, so there is no horizon line
-  var SAND=new T.Color(0xF4EFE6),MID=new T.Color(0x0F1B2D),BG=new T.Color(0xF4EFE6);M.scene.background=BG;
-  M.scene.traverse(function(o){if(o.isMesh&&o.material&&o.material.isShaderMaterial&&o.material.side===T.BackSide)o.visible=false;});
+  // website look (15 Dec 2026, Matt: 'misty, doesn't sell it'): a clear sky, deeper blue at the top and pale at the horizon (the engine's own sky colours, dusk colours in the evening); the garden meets the pale horizon only far off, so the house and garden stay crisp
+  var DOME=null;M.scene.traverse(function(o){if(o.isMesh&&o.material&&o.material.isShaderMaterial&&o.material.side===T.BackSide){DOME=o;o.visible=false;}});
+  var SKYC=document.createElement('canvas');SKYC.width=1024;SKYC.height=512;var NIGHT=0;var SKYX=SKYC.getContext('2d'),SKYT=new T.CanvasTexture(SKYC);
+  if('colorSpace' in SKYT)SKYT.colorSpace=T.SRGBColorSpace;else SKYT.encoding=T.sRGBEncoding;M.scene.background=SKYT;
+  var BG=new T.Color(0xCFE3F3),TOP=new T.Color(0x3A78C4);
+  function paintSky(){var el=M.renderer.domElement,asp=Math.max(0.3,Math.min(4,(el.clientWidth||16)/(el.clientHeight||10))),H=512,W=Math.round(H*asp);
+    if(SKYC.width!==W){SKYC.width=W;SKYC.height=H;}
+    var g=SKYX.createLinearGradient(0,0,0,H),a=TOP.clone().lerp(BG,0.2),m=TOP.clone().lerp(BG,0.6);
+    g.addColorStop(0,'#'+a.getHexString());g.addColorStop(0.3,'#'+m.getHexString());g.addColorStop(0.55,'#'+BG.getHexString());g.addColorStop(1,'#'+BG.getHexString());
+    SKYX.fillStyle=g;SKYX.fillRect(0,0,W,H);
+    // v3.2 (15 Dec 2026): no clouds (Matt tried them: 'those clouds look awful')
+    SKYT.needsUpdate=true;
+    // warmer, brighter sunshine by day: a gentle warm grade on the 3D picture only (pins and names are not touched)
+    var k=Math.max(0,1-NIGHT*1.6);el.style.filter=k>0.01?'brightness('+(1+0.1*k).toFixed(3)+') saturate('+(1+0.3*k).toFixed(3)+') sepia('+(0.12*k).toFixed(3)+') contrast('+(1+0.05*k).toFixed(3)+')':'';}
+  addEventListener('resize',function(){setTimeout(paintSky,0);});
+  paintSky();
   function sky(n){if(Math.abs(n-nightWas)<0.02&&!(n===0&&nightWas!==0))return;nightWas=n;
     var h=n<=0?11:16+n*5.5,d=new Date(Date.UTC(2026,2,20,Math.floor(h),Math.round((h%1)*60)));window.__fakeTime=d.getTime();M.applySky();
-    BG.copy(SAND).lerp(MID,Math.min(1,n*1.15));M.scene.background=BG;if(M.scene.fog)M.scene.fog.color.copy(BG);try{M.renderer.setClearColor(BG,1);}catch(e){}}
-  function fog(s){var f=M.scene.fog;if(!f)return;var d=Math.hypot(s.p[0]-s.t[0],s.p[1]-s.t[1],s.p[2]-s.t[2]);f.near=d+3;f.far=d+24;f.color.copy(BG);}
+    if(DOME&&DOME.material.uniforms){TOP.copy(DOME.material.uniforms.top.value);BG.copy(DOME.material.uniforms.hor.value);}
+    NIGHT=n;if(M.scene.fog)M.scene.fog.color.copy(BG);paintSky();try{M.renderer.setClearColor(BG,1);}catch(e){}}
+  function fog(s){var f=M.scene.fog;if(!f)return;var d=Math.hypot(s.p[0]-s.t[0],s.p[1]-s.t[1],s.p[2]-s.t[2]);f.near=d+10;f.far=d+32;f.color.copy(BG);}
   // smooth change between floors: the first floor lifts off or lands; names and pins rest while it moves
   var labelsEl=document.getElementById('labels');if(labelsEl)labelsEl.style.transition='opacity .25s';
   var FT={cur:null,phase:0,t0:0,to:0,hold:0},UP1=6.5;
