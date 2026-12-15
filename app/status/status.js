@@ -10,7 +10,7 @@
   var DEMO = /[?&]demo\b/.test(location.search);
   // Version shown on screen (13 Dec 2026, Matt: "start adding a version number"). Raise it with every change
   // that goes live; the rules and the list are in app/status/VERSIONS.md.
-  var APP_VERSION = "2.6";
+  var APP_VERSION = "2.7";
   if (/[?&]fresh=\d+/.test(location.search)) history.replaceState(null, "", location.pathname + location.search.replace(/[?&]fresh=\d+/, "").replace(/^&/, "?") + location.hash);
   var PAGE_LOADED = Date.now();
 
@@ -498,6 +498,9 @@
       if (it.home && it.home !== home) return;
       if (!hit || (it.home && !hit.home)) hit = it;
     });
+    // 15 Dec 2026: no review from the site, so use Ask HQ's own (kept on this device, same exact name and version)
+    var ai = !hit && window.HQAsk && window.HQAsk.reviewFor(text);
+    if (ai) return { cat: ai.cat, note: "Ask HQ, " + fmtDay(ai.date) + ": " + ai.note, ai: true };
     var cat = hit && CATS.some(function (c) { return c.key === hit.category; }) ? hit.category : "new";
     return { cat: cat, note: hit ? hit.note || "" : "" };
   }
@@ -595,7 +598,7 @@
     }).forEach(function (x) {
       var home = x.h.check.name;
       var rated = x.u.list.map(function (t) {
-        var r = reviewOf(t, home), o = { t: t, cat: r.cat, note: r.note };
+        var r = reviewOf(t, home), o = { t: t, cat: r.cat, note: r.note, ai: r.ai };
         var ro = rollout(x.h, o); o.ok = ro.ok; o.why = ro.why;
         return o;
       });
@@ -634,6 +637,8 @@
         ]),
         el("div", { class: "updbody" }, [
           bzBox,
+          window.HQAsk && rated.some(function (r) { return r.cat === "new"; }) ? el("button", { class: "btn ask-review", type: "button",
+            text: "Review with Ask HQ", onclick: function () { window.HQAsk.open(); window.HQAsk.ask("Review the updates at " + home); } }) : null,
           blocks.length ? el("div", { class: "cats" }, blocks) : null,
           x.u.n ? hubAction(x.h, rated.filter(function (r) { return r.ok; }).map(function (r) { return r.t; })) : null
         ].filter(Boolean))
@@ -670,6 +675,7 @@
     }
     var atCanary = c && (updatesOf(c) || { list: [] }).list.indexOf(r.t) >= 0;
     if (atCanary) return { ok: false, why: "Install it at " + cname + " first." };
+    if (r.ai) return { ok: false, why: cname + " doesn't use it, and only Ask HQ has reviewed it. Install it by hand." };
     if (r.cat === "safe") return { ok: true, why: cname + " doesn't use it. Included because it's reviewed safe." };
     return { ok: false, why: cname + " doesn't use it, so install it by hand (or ask Claude)." };
   }
@@ -1744,7 +1750,7 @@
     if (window.BushbyDash) window.BushbyDash.attach(dashHooks);
     if (window.BushbyHistory) window.BushbyHistory.attach(dashHooks);
     if (window.HQAsk) window.HQAsk.attach({ el: el, allHomes: function () { return state.homes; }, cachedBody: cachedBody, parseBody: parseBody,
-      explain: explain, ago: ago, label: function (k) { return STATE_LABEL[k]; }, isCanary: isCanary, reviewOf: reviewOf, rollout: rollout });
+      explain: explain, ago: ago, label: function (k) { return STATE_LABEL[k]; }, isCanary: isCanary, reviewOf: reviewOf, rollout: rollout, updatesOf: updatesOf, redraw: function () { renderUpdates(); } });
     forget("bushby-status:filter"); // older versions remembered a filter; it could hide homes
     $("refresh").addEventListener("click", refresh);
     $("updates-jump").addEventListener("click", openUpdates);

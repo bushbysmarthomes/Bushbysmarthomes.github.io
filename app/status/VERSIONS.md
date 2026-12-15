@@ -24,3 +24,4 @@ Rules (13 Dec 2026, Matt: "start adding a version number"):
 | 2.4 | 14 Dec 2026 | Home-screen icon only: bolder roof and larger light (hq-bold-*); the header logo inside the page is unchanged |
 | 2.5 | 14 Dec 2026 | Each home card on the board folds up to its name and state with the arrow (or a tap on its heading); kept per home in this browser |
 | 2.6 | 15 Dec 2026 | Ask HQ: ask Claude about the homes, read-only, through ask-service/worker.js; "Ask about this home" on each home card |
+| 2.7 | 15 Dec 2026 | Ask HQ reviews updates: reads the release notes for the exact version and saves a verdict (safe, check first, wait) on this device; "Review with Ask HQ" on each home in the Updates tab |

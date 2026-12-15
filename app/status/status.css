@@ -654,6 +654,7 @@ rect[data-tip]:hover, circle[data-tip]:hover { opacity: .8; }
 .ask-open { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 18px 6px 14px; border-radius: 999px; border: 1px solid var(--brand); background: var(--brand); color: #fff; font-weight: 800; font-size: var(--t-s); cursor: pointer; }
 .ask-open svg { width: 18px; height: 18px; }
 .ask-home { margin: 12px 0; }
+.ask-review { margin: 4px 0 12px; }
 .ask { width: min(640px, 100vw); max-width: none; height: min(760px, 100dvh); max-height: none; padding: 0; overflow: hidden; }
 .ask[open] { display: flex; flex-direction: column; }
 .ask-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 18px; border-bottom: 1px solid var(--line); }

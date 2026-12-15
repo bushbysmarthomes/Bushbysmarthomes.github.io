@@ -3,7 +3,7 @@
    It goes to Matt's own Worker (ask-service/worker.js), which holds the Claude key. Answers are shown as text, never HTML. */
 (function () {
   "use strict";
-  var URL_ASK = "https://ask.bushbysmarthomes.co.uk/ask", STORE = "bushby-status:ask";
+  var URL_ASK = "https://ask.bushbysmarthomes.co.uk", STORE = "bushby-status:ask";
   var D = null, turns = [], busy = null, dlg, list, box, send, names = [], scrolled = 0;
   var ERR = {
     passcode: "That password wasn't accepted. Type it again: it's the HQ_PASSCODE you saved in Cloudflare. Your question is kept.", credits: "This month's Claude credits or spend limit are used up.",
@@ -37,7 +37,7 @@
         });
         if (p.phones) o.alert_phones_last_seen_days = p.phones.map(function (f) { return f.d; });
         o.updates = p.updates ? p.updates.list.map(function (t) {
-          var r = D.reviewOf(t, c.name), g = D.rollout(h, { t: t, cat: r.cat, note: r.note });
+          var r = D.reviewOf(t, c.name), g = D.rollout(h, { t: t, cat: r.cat, note: r.note, ai: r.ai });
           return { name: t, review: r.cat, note: r.note || undefined, allowed: g.ok, why: g.why || undefined };
         }) : "not reported";
         return o;
@@ -46,11 +46,59 @@
   }
 
   /* ---------- getting an answer ---------- */
-  function viaWorker(req, opts) {
+  function viaWorker(req, opts, path) {
     var pass = ""; try { pass = localStorage.getItem(STORE) || ""; } catch (e) { /* ignore */ }
-    return fetch(URL_ASK, { method: "POST", signal: opts.signal, referrerPolicy: "no-referrer", headers: { "content-type": "application/json", authorization: "Bearer " + pass }, body: JSON.stringify(req) })
+    return fetch(URL_ASK + (path || "/ask"), { method: "POST", signal: opts.signal, referrerPolicy: "no-referrer", headers: { "content-type": "application/json", authorization: "Bearer " + pass }, body: JSON.stringify(req) })
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw { code: j.error }; return j; }); });
   }
+  /* ---------- update reviews (15 Dec 2026, Matt: "I wanted it to review the updates") ----------
+     The Worker reads the release notes for the exact version; the verdict is kept on this device by update name.
+     A review on the site (update-review.json) always wins over one of these. */
+  var STORE_REV = "bushby-status:ask-reviews", revs = null, WORD = { safe: "safe to install", check: "check first", wait: "wait" };
+  function reviews() {
+    if (!revs) { try { revs = JSON.parse(localStorage.getItem(STORE_REV)) || {}; } catch (e) { revs = {}; } }
+    return revs;
+  }
+  function reviewFor(t) { var r = Object.prototype.hasOwnProperty.call(reviews(), t) ? reviews()[t] : null; return r && WORD[r.cat] && r.note && r.date ? r : null; }
+  function keep(t, r) {
+    var d = new Date(), old = Date.now() - 120 * 864e5, all = reviews();
+    Object.keys(all).forEach(function (k) { if (!(Date.parse(all[k].date) > old)) delete all[k]; });
+    all[t] = { cat: r.cat, note: show(r.note), url: r.url, date: d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2) };
+    try { localStorage.setItem(STORE_REV, JSON.stringify(all)); } catch (e) { /* kept until the page closes */ }
+  }
+  function wantsReview(q) { return /\breview\b/i.test(q) && /\bupdates?\b/i.test(q); }
+  function runReview(q, opts) {
+    var hs = D.allHomes(), named = hs.filter(function (h) { return h.check.name && q.toLowerCase().indexOf(h.check.name.toLowerCase()) >= 0; });
+    var seen = {}, jobs = [], lines = [], saved = 0, snap = JSON.parse(snapshot()).homes;
+    (named.length ? named : hs).forEach(function (h) {
+      var u = D.updatesOf(h), list = ((u && u.list) || []).filter(function (t) {
+        var r = D.reviewOf(t, h.check.name); // not reviewed, or only by Ask HQ: read it (again)
+        return (r.cat === "new" || (r.ai && named.length)) && !seen[t] && (seen[t] = 1);
+      });
+      var s = snap[hs.indexOf(h)]; delete s.updates;
+      for (var i = 0; i < list.length; i += 3) jobs.push({ report: JSON.stringify(s).slice(0, 20000), updates: list.slice(i, i + 3) });
+    });
+    var total = Object.keys(seen).length, done = 0;
+    if (!total) return Promise.resolve({ text: "There's nothing left to review" + (named.length ? " at " + named.map(function (h) { return h.check.name; }).join(" or ") : "") + ". Every update waiting already has a review in the Updates tab." });
+    return jobs.reduce(function (p, job) {
+      return p.then(function () {
+        opts.onWait("Reading the release notes (" + (done + 1) + " of " + total + ")…");
+        return viaWorker(job, opts, "/review").then(function (j) {
+          done += job.updates.length;
+          (j.reviews || []).forEach(function (r) {
+            if (job.updates.indexOf(r.name) < 0) return;
+            if (WORD[r.cat]) { keep(r.name, r); saved++; lines.push("- **" + r.name + ": " + WORD[r.cat] + ".** " + show(r.note)); }
+            else lines.push("- **" + r.name + ": not reviewed.** " + (r.why === "no_source" ? "I don't know where its release notes are." : r.why === "no_notes" ? "I couldn't find the notes for this exact version." : "I didn't get a clear verdict. Try again."));
+          });
+          D.redraw();
+        });
+      });
+    }, Promise.resolve()).then(function () {
+      return { text: "I read the release notes for " + saved + " of " + total + (total === 1 ? " update" : " updates") + ".\n" + lines.join("\n") +
+        (saved ? "\n\nSaved in the Updates tab on this device. Nothing has been installed." : "") };
+    });
+  }
+
   function ready() { if (window.HQ_ASK_REVIEW) return true; try { return !!localStorage.getItem(STORE); } catch (e) { return false; } }
 
   function ask(q) {
@@ -65,6 +113,7 @@
     while (msgs.length && msgs[0].role !== "user") msgs.shift();
     msgs = msgs.map(function (t) { return { role: t.role, content: hide(t.content).slice(0, t.role === "user" ? 2000 : 8000) }; });
     Promise.resolve().then(function () {
+      if (wantsReview(q) && !window.HQ_ASK_REVIEW) return runReview(q, { signal: ctl.signal, onWait: function (t) { if (busy === mine) { mine.wait = t; draw(); } } });
       return (window.HQ_ASK_REVIEW || viaWorker)({ snapshot: snapshot(), messages: msgs }, { signal: ctl.signal, onText: function (t) { if (busy === mine) { mine.text = show(t); draw(); } } });
     }).then(function (r) {
       if (busy !== mine) return;
@@ -126,7 +175,7 @@
       })));
     }
     turns.forEach(function (t) { list.appendChild(t.role === "user" ? el("p", { class: "ask-q", text: t.content }) : rich(t.content)); });
-    if (busy) { list.appendChild(busy.text ? rich(busy.text) : el("p", { class: "ask-wait", text: "Reading the reports…" })); }
+    if (busy) { list.appendChild(busy.text ? rich(busy.text) : el("p", { class: "ask-wait", text: busy.wait || "Reading the reports…" })); }
     list.setAttribute("aria-busy", String(!!busy));
     send.textContent = busy ? "Stop" : "Ask";
     var qs = list.querySelectorAll(".ask-q"), q = qs[qs.length - 1];
@@ -161,5 +210,5 @@
     box.addEventListener("input", grow);
     box.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer: coarse)").matches) { e.preventDefault(); if (!busy) { fail(); ask(box.value); } } });
   }
-  window.HQAsk = { attach: attach, open: open, forget: function () { try { localStorage.removeItem(STORE); } catch (e) { /* ignore */ } turns = []; }, _snapshot: function () { learnNames(); return snapshot(); } };
+  window.HQAsk = { attach: attach, open: open, reviewFor: reviewFor, ask: function (q) { if (ready()) { fail(); ask(q); } }, forget: function () { try { localStorage.removeItem(STORE); } catch (e) { /* ignore */ } turns = []; }, _snapshot: function () { learnNames(); return snapshot(); } };
 })();
