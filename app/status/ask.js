@@ -86,6 +86,7 @@
       return h.kind !== "offline" && p && p.repairs && p.repairs.length;
     }).map(function (h) { return h.check.name; });
   }
+  var REPAIR_NOTE = "\n\n[How HQ works now, for anything about repairs: live_repairs in the report is Home Assistant's full wording, read seconds ago. Use it, not the older Repairs line. Right under your answer HQ shows a Fix button on each repair with hq_can_fix true, and an Ignore button on every one. For each repair say in a line what it means, whether it matters, and which to press, or the exact steps if it needs doing at the device or in another app. Suggest Ignore only for information or a choice I've made, and say what I lose. Don't send me to Home Assistant to look, and don't say it can't be fixed because you are read-only: I press the buttons. If live_repairs is a sentence, tell me what it says. If my question isn't about repairs, ignore this note.]";
   function repairNote(name) { // what Claude is told
     var r = rep[name];
     if (!r) return undefined;
@@ -238,6 +239,9 @@
     }).then(function (r) {
       if (r && r.text !== undefined) return r; // a review has already answered
       if (busy !== mine) return { text: "" };
+      if (mine.homes && mine.homes.length) { // goes with the question, so it holds whichever prompt the Worker has
+        var m = msgs[msgs.length - 1]; m.content = m.content.slice(0, 1100) + REPAIR_NOTE;
+      }
       return (window.HQ_ASK_REVIEW || viaWorker)({ snapshot: snapshot(), messages: msgs }, { signal: ctl.signal, onText: function (t) { if (busy === mine) { mine.text = show(t); draw(); } } });
     }).then(function (r) {
       if (busy !== mine) return;
