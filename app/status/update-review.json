@@ -12,7 +12,7 @@
       "match": "Home Assistant Core 2026.12.2",
       "home": "Worthing",
       "category": "check",
-      "note": "Critical security fix, but Worthing jumps from 2026.11. Full backup first; Zigbee and Matter devices may be renamed, so check the 3D model and status board. No guests until 24 Dec."
+      "note": "Critical security fix, but Worthing jumps from 2026.11. Full backup first; Zigbee and Matter devices may be renamed, so check the 3D model and status board."
     },
     {
       "match": "HA-MCP — Manage Home Assistant with AI v9.5.0",
