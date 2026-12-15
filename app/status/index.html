@@ -17,13 +17,14 @@
 <link rel="apple-touch-icon" href="../icons/hq-bold-apple-touch-icon.png">
 <link rel="icon" type="image/png" href="../icons/hq-light-icon-192.png">
 <link rel="preload" href="../fonts/nunito-sans-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="status.css?v=20261214hq6">
+<link rel="stylesheet" href="status.css?v=20261215ask">
 <script src="europe.js?v=20261119d" defer></script>
 <script src="../haws.umd.js" defer></script>
 <script src="hubs.js?v=20261213p" defer></script>
 <script src="dash.js?v=20261213k" defer></script>
 <script src="history.js?v=20261213d" defer></script>
-<script src="status.js?v=20261214hq6" defer></script>
+<script src="ask.js?v=20261215ask" defer></script>
+<script src="status.js?v=20261215ask" defer></script>
 </head>
 <body>
 <header class="top">
@@ -45,7 +46,10 @@
   <section class="summary" id="summary">
     <h2 id="headline" aria-live="polite">Loading…</h2>
     <p class="subline" id="subline"></p>
-    <button class="jump" id="updates-jump" type="button" hidden></button>
+    <div class="jumps">
+      <button class="jump" id="updates-jump" type="button" hidden></button>
+      <button class="ask-open" id="ask-open" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H4l2.2-3A8 8 0 1 1 21 12z"/></svg>Ask HQ</button>
+    </div>
   </section>
 
   <nav class="views" id="views" aria-label="View" hidden>
@@ -109,6 +113,29 @@
     <button class="btn primary" id="empty-add" type="button">Add a key</button>
   </section>
 </main>
+
+<dialog id="ask" class="ask" aria-labelledby="ask-title">
+  <div class="ask-head">
+    <h2 id="ask-title">Ask HQ</h2>
+    <button class="btn quiet" id="ask-new" type="button" hidden>New chat</button>
+    <button class="icon-btn" id="ask-close" type="button" aria-label="Close">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <div class="ask-list" id="ask-list" aria-live="polite" tabindex="-1"></div>
+  <p class="form-error ask-error" id="ask-error" role="alert" hidden></p>
+  <form class="ask-setup" id="ask-setup" novalidate hidden>
+    <p class="ask-intro" id="ask-intro">Type the Ask HQ password once. It stays on this device.</p>
+    <label class="field"><span>Ask HQ password</span><span class="ask-passrow"><input id="ask-pass" type="password" maxlength="200" autocomplete="current-password" autocapitalize="off" spellcheck="false"><button class="icon-btn" id="ask-eye" type="button" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></span></label>
+    <button class="btn primary" type="submit">Save on this device</button>
+  </form>
+  <form class="ask-form" id="ask-form" novalidate>
+    <label class="sr-only" for="ask-box">Your question</label>
+    <textarea id="ask-box" rows="1" maxlength="2000" placeholder="Ask about any home"></textarea>
+    <button class="btn primary" id="ask-send" type="submit">Ask</button>
+    <p class="ask-note">Claude can get things wrong, and can't change anything. Home names, map positions and phone names on the board aren't sent.</p>
+  </form>
+</dialog>
 
 <dialog id="settings" aria-labelledby="settings-title">
   <form id="settings-form" class="sheet" novalidate>

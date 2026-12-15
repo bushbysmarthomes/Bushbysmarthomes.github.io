@@ -10,7 +10,7 @@
   var DEMO = /[?&]demo\b/.test(location.search);
   // Version shown on screen (13 Dec 2026, Matt: "start adding a version number"). Raise it with every change
   // that goes live; the rules and the list are in app/status/VERSIONS.md.
-  var APP_VERSION = "2.5";
+  var APP_VERSION = "2.6";
   if (/[?&]fresh=\d+/.test(location.search)) history.replaceState(null, "", location.pathname + location.search.replace(/[?&]fresh=\d+/, "").replace(/^&/, "?") + location.hash);
   var PAGE_LOADED = Date.now();
 
@@ -1191,6 +1191,7 @@
     var kids = [];
     if (x.issue) kids.push(el("p", { class: "issue", text: x.issue }));
     if (x.next) kids.push(el("p", { class: "next", text: x.next }));
+    if (window.HQAsk) kids.push(el("button", { class: "btn ask-home", type: "button", text: "Ask about this home", onclick: function () { window.HQAsk.open(c.name); } }));
     var rep = buildReport(h, p, body);
     if (rep) kids.push(rep);
     var foot = metaBits(h, true);
@@ -1742,6 +1743,8 @@
     };
     if (window.BushbyDash) window.BushbyDash.attach(dashHooks);
     if (window.BushbyHistory) window.BushbyHistory.attach(dashHooks);
+    if (window.HQAsk) window.HQAsk.attach({ el: el, allHomes: function () { return state.homes; }, cachedBody: cachedBody, parseBody: parseBody,
+      explain: explain, ago: ago, label: function (k) { return STATE_LABEL[k]; }, isCanary: isCanary, reviewOf: reviewOf, rollout: rollout });
     forget("bushby-status:filter"); // older versions remembered a filter; it could hide homes
     $("refresh").addEventListener("click", refresh);
     $("updates-jump").addEventListener("click", openUpdates);
@@ -1763,7 +1766,7 @@
       }).observe($("map-frame"));
     }
     armed($("forget-all"), "Forget all keys on this device", "Tap again to forget every key", function () {
-      state.keys = []; state.homes = []; state.loadedAt = null; bodies = {}; lastHeadline = ""; forget(STORE_KEYS);
+      state.keys = []; state.homes = []; state.loadedAt = null; bodies = {}; lastHeadline = ""; forget(STORE_KEYS); if (window.HQAsk) window.HQAsk.forget();
       renderKeys(); render();
     });
     document.addEventListener("visibilitychange", function () {
