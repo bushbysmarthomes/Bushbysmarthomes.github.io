@@ -83,7 +83,7 @@
   function repairHomes() {
     return D.allHomes().filter(function (h) {
       var b = D.cachedBody(h), p = b ? D.parseBody(b) : null;
-      return h.kind !== "offline" && p && p.repairs && p.repairs.length;
+      return h.kind !== "offline" && !(h.kind === "setup" && h.check.status === "down") && p && p.repairs && p.repairs.length;
     }).map(function (h) { return h.check.name; });
   }
   var REPAIR_NOTE = "\n\n[How HQ works now, for anything about repairs: live_repairs in the report is Home Assistant's full wording, read seconds ago. Use it, not the older Repairs line. Right under your answer HQ shows a Fix button on each repair with hq_can_fix true, and an Ignore button on every one. For each repair say in a line what it means, whether it matters, and which to press, or the exact steps if it needs doing at the device or in another app. Suggest Ignore only for information or a choice I've made, and say what I lose. Don't send me to Home Assistant to look, and don't say it can't be fixed because you are read-only: I press the buttons. If live_repairs is a sentence, tell me what it says. If my question isn't about repairs, ignore this note.]";

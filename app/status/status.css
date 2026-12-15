@@ -701,3 +701,12 @@ rect[data-tip]:hover, circle[data-tip]:hover { opacity: .8; }
 .rep-note { color: var(--muted); font-size: var(--t-s); } .rep .ask-a.bad { color: var(--bad); }
 .rep-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; } .rep a.btn { color: inherit; text-decoration: none; }
 .rep-warn { color: var(--late); font-weight: 700; }
+
+/* Homes being set up (v2.12): a hollow dot, so it never reads as a fault */
+:root { --dot-setup: #2F62B0; }
+@media (prefers-color-scheme: dark) { :root { --dot-setup: #86B0F2; } }
+.marker .dot.setup, .key.setup, .group-dot.setup { background: var(--surface); border: 4px solid var(--dot-setup); box-sizing: border-box; }
+.marker .dot.setup { color: var(--text); }
+.fill-setup { fill: var(--dot-setup); background: var(--dot-setup); }
+.setup-box { margin: 4px 0 10px; } .setup-box .muted-note { margin: 6px 0 0; }
+.setup-box .btn { color: var(--brand-ink); text-decoration: underline; text-underline-offset: 3px; }

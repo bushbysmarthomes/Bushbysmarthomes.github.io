@@ -17,14 +17,14 @@
 <link rel="apple-touch-icon" href="../icons/hq-bold-apple-touch-icon.png">
 <link rel="icon" type="image/png" href="../icons/hq-light-icon-192.png">
 <link rel="preload" href="../fonts/nunito-sans-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="status.css?v=20261215map">
+<link rel="stylesheet" href="status.css?v=20261215setup">
 <script src="europe.js?v=20261119d" defer></script>
 <script src="../haws.umd.js" defer></script>
 <script src="hubs.js?v=20261215rep" defer></script>
-<script src="dash.js?v=20261213k" defer></script>
+<script src="dash.js?v=20261215setup" defer></script>
 <script src="history.js?v=20261213d" defer></script>
-<script src="ask.js?v=20261215rep2" defer></script>
-<script src="status.js?v=20261215soak" defer></script>
+<script src="ask.js?v=20261215setup" defer></script>
+<script src="status.js?v=20261215setup" defer></script>
 </head>
 <body>
 <header class="top">
@@ -76,6 +76,7 @@
         <li><span class="key warn"></span>Needs attention or late</li>
         <li><span class="key down"></span>Hub offline</li>
         <li><span class="key idle"></span>Not reporting</li>
+        <li><span class="key setup"></span>Being set up</li>
       </ul>
       <p class="map-hint" id="map-hint" hidden></p>
       <p class="sr-only" id="map-live" aria-live="polite"></p>
@@ -87,6 +88,11 @@
     <details class="group" id="fine-group" hidden>
       <summary><span class="group-dot ok" aria-hidden="true"></span><span id="fine-title"></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
       <ul class="rows" id="fine-list"></ul>
+    </details>
+
+    <details class="group" id="setup-group" hidden>
+      <summary><span class="group-dot setup" aria-hidden="true"></span><span id="setup-title"></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+      <ul class="rows" id="setup-list"></ul>
     </details>
 
     <details class="group" id="idle-group" hidden>

@@ -29,3 +29,4 @@ Rules (13 Dec 2026, Matt: "start adding a version number"):
 | 2.9 | 15 Dec 2026 | Ask HQ reads each home's Repairs live from its hub, in full, and has Fix (Home Assistant's own fix steps) and Ignore buttons for them |
 | 2.10 | 15 Dec 2026 | Map: homes close together in different states show side by side in their own colours (or a ring split by state), and only a home with a problem is named |
 | 2.11 | 15 Dec 2026 | The 2-day wait for the hub files counts each file on its own, so updating one alone at the test home still makes the other homes wait |
+| 2.12 | 15 Dec 2026 | Homes being set up: mark a home (Setup tag in Healthchecks.io) and it moves to its own group, with its own map dot, and is never counted as offline or needing attention |

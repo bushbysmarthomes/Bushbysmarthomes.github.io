@@ -10,12 +10,12 @@
   var DEMO = /[?&]demo\b/.test(location.search);
   // Version shown on screen (13 Dec 2026, Matt: "start adding a version number"). Raise it with every change
   // that goes live; the rules and the list are in app/status/VERSIONS.md.
-  var APP_VERSION = "2.11";
+  var APP_VERSION = "2.12";
   if (/[?&]fresh=\d+/.test(location.search)) history.replaceState(null, "", location.pathname + location.search.replace(/[?&]fresh=\d+/, "").replace(/^&/, "?") + location.hash);
   var PAGE_LOADED = Date.now();
 
-  var ORDER = { offline: 0, attention: 1, late: 2, idle: 3, ok: 4 };
-  var STATE_LABEL = { offline: "Hub offline", attention: "Needs attention", late: "Late", ok: "All good", idle: "Not reporting" };
+  var ORDER = { offline: 0, attention: 1, late: 2, idle: 3, setup: 4, ok: 5 };
+  var STATE_LABEL = { offline: "Hub offline", attention: "Needs attention", late: "Late", ok: "All good", idle: "Not reporting", setup: "Being set up" };
   var ICON = {
     offline: "M2 2l20 20M8.5 16.5a5 5 0 0 1 7 0M5 12.86a10 10 0 0 1 5.17-2.69M19 12.86a10 10 0 0 0-2.01-1.55M2 8.82a15 15 0 0 1 4.17-2.65M22 8.82a15 15 0 0 0-11.29-3.76M12 20h.01",
     attention: "M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0zM12 9v4M12 17h.01",
@@ -189,6 +189,7 @@
       next: ""
     };
     if (k === "ok") return { issue: "", next: "" };
+    if (k === "setup") return { issue: "Being set up, not live yet. Being switched off or unfinished is expected and is not a fault.", next: "" };
     // attention
     if (h.readOnly) return { issue: "The hub reported a problem.", next: "Add this project's full key in Settings to see what it is." };
     if (!p) return { issue: "The hub reported a problem.", next: "Loading its report…" };
@@ -306,7 +307,7 @@
       if (res.lists.some(function (l) { return l !== null; })) {
         var homes = [];
         res.lists.forEach(function (l) { (l || []).forEach(function (h) { homes.push(h); }); });
-        homes.forEach(function (h) { h.kind = classify(h.check, now); });
+        homes.forEach(function (h) { h.kind = isSetup(h) ? "setup" : classify(h.check, now); });
         state.homes = homes;
         state.loadedAt = now;
         state.failedAt = res.errors.length ? now : null;
@@ -350,6 +351,36 @@
 
   /* ---------- rendering ---------- */
   function homeId(h) { return "home-" + (h.project + "-" + (h.check.uuid || h.check.unique_key || h.check.name)).replace(/[^A-Za-z0-9_-]/g, "_"); }
+  /* Homes being set up (15 Dec 2026, Matt: "it is in setup mode"): a Setup tag on the home's check in Healthchecks.io,
+     so every device sees the same. Off, late or unfinished is expected there, so it is never counted as a problem. */
+  function isSetup(h) { return tagsOf(h).some(function (t) { return t.toLowerCase() === "setup"; }); }
+  function setSetup(h, on) {
+    function change(tags) {
+      var t = String(tags || "").split(/\s+/).filter(function (x) { return x && x.toLowerCase() !== "setup"; });
+      if (on) t.push("Setup");
+      return t.join(" ");
+    }
+    if (DEMO) { h.check.tags = change(h.check.tags); h.kind = isSetup(h) ? "setup" : classify(h.check, Date.now()); render(); return Promise.resolve(); }
+    var path = "/checks/" + encodeURIComponent(h.check.uuid);
+    // read the tags fresh, so a tag added elsewhere since the last refresh isn't lost; no JSON header: their server turns it away from a web page
+    return api(h.key, path).then(function (c) {
+      return fetch(API + path, { method: "POST", headers: { "X-Api-Key": h.key }, body: JSON.stringify({ tags: change(c.tags) }), cache: "no-store", referrerPolicy: "no-referrer" });
+    }).then(function (r) {
+      if (!r.ok) throw new Error("http " + r.status);
+      return r.json();
+    }).then(function (c) { h.check.tags = c.tags; h.kind = isSetup(h) ? "setup" : classify(h.check, Date.now()); render(); });
+  }
+  function setupToggle(h) {
+    if (h.readOnly || !h.check.uuid || isCanary(h)) return null;
+    var on = isSetup(h), label = on ? "Set-up finished, it's live" : "This home is being set up";
+    var note = el("p", { class: "muted-note", role: "status", hidden: "" });
+    var b = el("button", { class: "btn quiet setup-btn", type: "button", text: label });
+    armed(b, label, on ? "Tap again: start watching it" : "Tap again: stop flagging it", function () {
+      b.disabled = true; b.textContent = "Saving…";
+      setSetup(h, !on).catch(function () { b.disabled = false; b.textContent = label; note.hidden = false; note.textContent = "Couldn't save that. Check your connection and try again."; });
+    });
+    return el("div", { class: "setup-box" }, [b, note]);
+  }
   function tagsOf(h) { return String(h.check.tags || "").split(/\s+/).filter(Boolean); }
   function byStatusThenName(a, b) {
     return (ORDER[a.kind] - ORDER[b.kind]) || String(a.check.name).localeCompare(String(b.check.name), "en", { numeric: true });
@@ -360,7 +391,7 @@
     $("empty").hidden = hasKeys;
     $("summary").hidden = !hasKeys;
     if (!hasKeys) {
-      ["filters", "map", "notice", "fine-group", "idle-group"].forEach(function (id) { $(id).hidden = true; });
+      ["filters", "map", "notice", "fine-group", "setup-group", "idle-group"].forEach(function (id) { $(id).hidden = true; });
       $("problems").textContent = "";
       return;
     }
@@ -371,7 +402,7 @@
     if (state.project !== "all" && projects.indexOf(state.project) < 0) state.project = "all";
     var homes = state.homes.filter(function (h) { return state.project === "all" || h.project === state.project; });
 
-    var n = { offline: 0, attention: 0, late: 0, ok: 0, idle: 0 };
+    var n = { offline: 0, attention: 0, late: 0, ok: 0, idle: 0, setup: 0 };
     homes.forEach(function (h) { n[h.kind]++; });
 
     // Headline: what needs Matt, in plain words
@@ -382,6 +413,7 @@
     var headline = !state.loadedAt ? "Loading…" :
       !homes.length ? "No homes on the board yet" :
       parts.length ? cap(parts.join(", ")) :
+      !n.ok ? "No live homes reporting yet" :
       (n.ok === 1 ? "The home is fine" : "All " + n.ok + " homes are fine");
     if (headline !== lastHeadline) { $("headline").textContent = headline; lastHeadline = headline; }
 
@@ -428,6 +460,7 @@
 
     // Folded groups
     fillGroup("fine", homes.filter(function (h) { return h.kind === "ok"; }), n.ok === 1 ? "1 home is fine" : n.ok + " homes are fine");
+    fillGroup("setup", homes.filter(function (h) { return h.kind === "setup"; }), plural(n.setup, "home", "homes") + " being set up");
     fillGroup("idle", homes.filter(function (h) { return h.kind === "idle"; }), plural(n.idle, "home", "homes") + " not reporting yet");
     renderUpdates();
     if (window.BushbyDash) window.BushbyDash.draw();
@@ -1223,6 +1256,10 @@
 
   function fillRowHealth(h, panel) {
     panel.textContent = "";
+    if (h.kind === "setup") {
+      panel.appendChild(el("p", { class: "muted-note", text: "Not live yet, so being switched off or unfinished isn't flagged here." }));
+      var st = setupToggle(h); if (st) panel.appendChild(st);
+    }
     var body = cachedBody(h);
     if (h.readOnly) { panel.appendChild(el("p", { class: "muted-note", text: "This key can't read the hub's report. Add the project's full API key in Settings to see the checks." })); return; }
     if (!h.check.n_pings) { panel.appendChild(el("p", { class: "muted-note", text: "No reports from this hub yet." })); return; }
@@ -1240,7 +1277,7 @@
 
   function metaBits(h, withLink) {
     var bits = [];
-    var tags = tagsOf(h).filter(function (t) { return !/^engine-ok-/.test(t); }); // engine sign-off tags stay out of sight
+    var tags = tagsOf(h).filter(function (t) { return !/^(engine-ok-.*|setup)$/i.test(t); }); // engine sign-off tags stay out of sight
     if (state.keys.length > 1 || DEMO) { if (!sameWord(tags, h.project)) tags.unshift(h.project); }
     if (tags.length) bits.push(el("span", { class: "tags" }, tags.map(function (t) { return el("span", { class: "tag", text: t }); })));
     if (withLink && h.check.uuid && !DEMO) bits.push(el("a", {
@@ -1264,7 +1301,7 @@
       return;
     }
     if (old) old.replaceWith(buildHome(h));
-    else if (h.kind !== "ok" && h.kind !== "idle") render();
+    else if (h.kind !== "ok" && h.kind !== "idle" && h.kind !== "setup") render();
   }
 
   function buildHome(h) {
@@ -1288,6 +1325,7 @@
     if (window.HQAsk) kids.push(el("button", { class: "btn ask-home", type: "button", text: "Ask about this home", onclick: function () { window.HQAsk.open(c.name); } }));
     var rep = buildReport(h, p, body);
     if (rep) kids.push(rep);
+    var tog = setupToggle(h); if (tog) kids.push(tog);
     var foot = metaBits(h, true);
     if (foot.length) kids.push(el("div", { class: "home-foot" }, foot));
 
@@ -1330,7 +1368,7 @@
     if (!h.readOnly) checkRemote(h);
     // 1. the hub itself
     var seen = c.last_ping ? sinceText(c.last_ping, now) : null;
-    add(h.kind === "offline" ? "bad" : h.kind === "late" ? "warn" : h.kind === "idle" ? "off" : "ok", "Hub online",
+    add(h.kind === "offline" ? "bad" : h.kind === "late" ? "warn" : h.kind === "idle" || (h.kind === "setup" && c.status === "down") ? "off" : "ok", "Hub online",
       h.kind === "offline" ? "No report since " + (seen ? seen.at : "it was set up") : h.kind === "late" ? "Report is late (last " + (seen ? seen.text : "?") + ")" : seen ? "Reported " + seen.text + " · every 15 min" : "No reports yet");
     // 2. devices
     if (p.offline) add(p.offline.n ? "warn" : "ok", "Devices", p.offline.n ? plural(p.offline.n, "device offline", "devices offline") : (p.devicesTotal ? "All " + p.devicesTotal + " online" : "All online"), p.offline.n ? p.offline.list : null);
@@ -1557,8 +1595,8 @@
 
   /* ---------- map ---------- */
   var MAP_DEFAULT = { x: -1900, y: -1750, w: 3700, h: 3300 }; // most of Europe, in projected km
-  var MAP_WORST = { down: 0, warn: 1, idle: 2, ok: 3 };
-  var MAP_WORD = { down: "hub offline", warn: "needs attention or late", idle: "not reporting", ok: "all good" };
+  var MAP_WORST = { down: 0, warn: 1, idle: 2, setup: 3, ok: 4 };
+  var MAP_WORD = { down: "hub offline", warn: "needs attention or late", idle: "not reporting", setup: "being set up", ok: "all good" };
   var measureCtx = null;
   function textWidth(t) {
     try {
@@ -1580,7 +1618,7 @@
     var k = Math.sqrt(2 / (1 + Math.sin(p0) * Math.sin(p) + Math.cos(p0) * Math.cos(p) * Math.cos(l - l0)));
     return [R * k * Math.cos(p) * Math.sin(l - l0), -R * k * (Math.cos(p0) * Math.sin(p) - Math.sin(p0) * Math.cos(p) * Math.cos(l - l0))];
   }
-  function mapStatus(kind) { return kind === "offline" ? "down" : kind === "attention" || kind === "late" ? "warn" : kind === "idle" ? "idle" : "ok"; }
+  function mapStatus(kind) { return kind === "offline" ? "down" : kind === "attention" || kind === "late" ? "warn" : kind === "idle" || kind === "setup" ? kind : "ok"; }
   function fitBox(b, W, H) {
     var cx = b.x + b.w / 2, cy = b.y + b.h / 2, w = b.w, h = b.h;
     if (w / h < W / H) w = h * W / H; else h = w * H / W;
@@ -1618,7 +1656,7 @@
     reset.hidden = !state.mapView;
     if (state.mapView) {
       var away = pts.filter(function (p) {
-        return p.s !== "ok" && (p.x < view.x || p.x > view.x + view.w || p.y < view.y || p.y > view.y + view.h);
+        return p.s !== "ok" && p.s !== "setup" && (p.x < view.x || p.x > view.x + view.w || p.y < view.y || p.y > view.y + view.h);
       });
       var awayDown = away.filter(function (p) { return p.s === "down"; }).length;
       reset.textContent = !away.length ? "Show all homes" :
@@ -1662,8 +1700,8 @@
         placed.some(function (o) { return o.x0 < r.x1 && o.x1 > r.x0 && o.y0 < r.y1 && o.y1 > r.y0; });
     }
     groups.slice().sort(function (a, b) { return MAP_WORST[a.s] - MAP_WORST[b.s]; }).forEach(function (g) {
-      if (g.s === "ok") return;
-      var names = g.items.filter(function (p) { return p.s !== "ok"; }).map(function (p) { return p.h.check.name || "Home"; }); // only the ones with something wrong
+      if (g.s === "ok" || g.s === "setup") return;
+      var names = g.items.filter(function (p) { return p.s !== "ok" && p.s !== "setup"; }).map(function (p) { return p.h.check.name || "Home"; }); // only the ones with something wrong
       g.text = names.length === 1 ? names[0] : names.length === 2 && (names[0] + ", " + names[1]).length <= 26 ? names[0] + ", " + names[1] : names.length + " homes";
       var w = textWidth(g.text) + 20, half = 12, gap = g.items.length === 1 ? (g.s === "down" ? 15 : 12) : 17;
       var right = { g: g, x0: g.px + gap, x1: g.px + gap + w, y0: g.py - half, y1: g.py + half };
@@ -1680,11 +1718,11 @@
       g.items.forEach(function (p) { counts[p.s] = (counts[p.s] || 0) + 1; });
       var label = single
         ? (h.check.name || "Home") + ": " + STATE_LABEL[h.kind] + ". Show this home."
-        : g.items.length + " homes here: " + ["down", "warn", "idle", "ok"].filter(function (k) { return counts[k]; })
+        : g.items.length + " homes here: " + ["down", "warn", "idle", "setup", "ok"].filter(function (k) { return counts[k]; })
             .map(function (k) { return counts[k] + " " + MAP_WORD[k]; }).join(", ") + ". Zoom in.";
       var kids = [el("span", { class: "dot " + g.s, text: single ? "" : String(g.items.length) })];
       if (g.mixed && !single) {
-        var at = 0, cut = ["down", "warn", "idle", "ok"].filter(function (k) { return counts[k]; }).map(function (k) {
+        var at = 0, cut = ["down", "warn", "idle", "setup", "ok"].filter(function (k) { return counts[k]; }).map(function (k) {
           var from = at; at += counts[k] / g.items.length * 100; return "var(--dot-" + k + ") " + from + "% " + at + "%";
         });
         kids[0].className = "dot mixed"; kids[0].style.setProperty("--split", "conic-gradient(" + cut.join(", ") + ")");
@@ -1838,6 +1876,7 @@
       mk("bsh-demo3", "down", 190, "Customer Ring2", 400),
       mk("bsh-demo4", "up", 6, "Customer Ring1", 77),
       mk("bsh-demo5", "grace", 22, "Customer Ring2", 50),
+      mk("bsh-demo7", "down", 1500, "Customer Setup", 40),
       mk("bsh-demo6", "up", 11, "Customer Ring2", 64),
       mk("Copenhagen", "up", 2, "Own", 30),
       mk("Worthing", "new", null, "Own", 0)

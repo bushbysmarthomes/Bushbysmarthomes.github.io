@@ -85,7 +85,7 @@
   function rows() {
     var homes = S.homes();
     return homes.map(function (h) {
-      var b = h.readOnly ? null : S.cachedBody(h);
+      var b = h.readOnly || h.kind === "setup" ? null : S.cachedBody(h); // a home being set up stays out of the figures
       var p = b ? S.parseBody(b) : null;
       return { h: h, name: h.check.name || "(unnamed)", kind: h.kind, p: p && p.known ? p : null };
     }).sort(function (a, b) { return a.name.localeCompare(b.name, "en", { numeric: true }); });
@@ -97,7 +97,8 @@
     { k: "attention", label: "Needs attention", cls: "warn" },
     { k: "late", label: "Late", cls: "warn" },
     { k: "offline", label: "Hub offline", cls: "down" },
-    { k: "idle", label: "Not reporting", cls: "idle" }
+    { k: "idle", label: "Not reporting", cls: "idle" },
+    { k: "setup", label: "Being set up", cls: "setup" }
   ];
   function fleetCard(R) {
     var n = {}; KINDS.forEach(function (x) { n[x.k] = 0; });
@@ -209,7 +210,7 @@
     }));
     var body = hit.length ? [list] : [el("p", { class: "dgood", text: "No problems at any home." })];
     if (none.length && hit.length) body.push(el("p", { class: "dnote", text: "No home has: " + none.map(function (i) { return i.label.toLowerCase(); }).join(", ") + "." }));
-    if (R.some(function (r) { return !r.p && r.kind !== "offline" && r.kind !== "late"; })) body.push(el("p", { class: "dnote", text: "Homes without a full report (read-only key or not reporting yet) only count for offline and late." }));
+    if (R.some(function (r) { return !r.p && r.kind !== "offline" && r.kind !== "late" && r.kind !== "setup"; })) body.push(el("p", { class: "dnote", text: "Homes without a full report (read-only key or not reporting yet) only count for offline and late." }));
     return card("Problems now", "How many homes have each, worst first", body,
       { head: ["Issue", "Homes", "Which"], rows: hit.map(function (i) { return [i.label, by[i.k].length, by[i.k].join(", ")]; }) });
   }
