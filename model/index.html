@@ -772,6 +772,17 @@ body>*:not(#stage):not(#labels):not(#doorping){display:none!important}
 .dev,.lbl{transition:opacity .3s}
 .lbl{z-index:8!important}  /* v1.13: room names sit above the pins */
 html.bzmove .dev,html.bzmove .lbl{opacity:0!important;transition:opacity .12s!important}
+/* Huso Host v2.3 (15 Dec 2026): the house you can use (s.play). Bigger pins, the picked one ringed in white, open doors and leaks in the alert colour */
+html.hplay #labels .dev{width:30px!important;height:30px!important}
+html.hplay #labels .dev svg{width:16px!important;height:16px!important}
+@media (max-width:760px){html.hplay #labels .dev{width:24px!important;height:24px!important}html.hplay #labels .dev svg{width:13px!important;height:13px!important}}
+html.hplay #labels .dev.phov{box-shadow:0 0 0 3px rgba(255,255,255,.75)}
+html.hplay #labels .dev.psel{box-shadow:0 0 0 3px #fff,0 4px 12px rgba(15,27,45,.5);z-index:7!important}
+html.hplay #labels .dev.pbad{--c:#E0702B!important;background:#E0702B!important;border-color:#fff!important;z-index:9!important}
+html.hplay #labels .dev.pbad svg{stroke:#fff!important}
+html.hplay #labels .dev.pbad::before{content:"";position:absolute;left:50%;top:50%;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;border:3px solid #E0702B;animation:dping 1.8s ease-out infinite}
+@media (prefers-reduced-motion:reduce){html.hplay #labels .dev.pbad::before{animation:none;opacity:0}}
+html.hplay #labels .lbl.lsel{box-shadow:0 0 0 2px #13294B}
 </style>
 <script>
 /* Website driver for the Engine 3 house (13 Dec 2026). js/home3d.js and js/hero3d.js call window.__drive(state) every frame:
@@ -885,6 +896,38 @@ html.bzmove .dev,html.bzmove .lbl{opacity:0!important;transition:opacity .12s!im
     [-0.17,0.17].forEach(function(o){var pt=add(new T.Mesh(new T.CylinderGeometry(0.09,0.12,0.38,14),pot));pt.position.set(st.position.x,top+0.29,st.position.z+o*(cd/0.66));});
     G.traverse(function(o){o.layers.set(0);o.frustumCulled=false;});
   }
+  // Huso Host v2.3 (15 Dec 2026, Matt: 'better if it was interactive'): the host page's house can be used. s.play holds
+  // temps {room: degrees now}, sel (picked pin), room (picked room), hov (pin under the mouse), open {door: 1}, wet {leak sensor: 1}.
+  var DOORS=/door sensor$|doors sensor$/,ppud={},pkey={};
+  function at(d){return new T.Vector3(d.p.x,d.p.y,d.p.z);}
+  var WETAT={'Leak sensor, washing machine':[-0.95,-0.5],'Leak sensor, WC':[-0.05,0.1],'Leak sensor, bathroom':[0.6,-0.4]};  // metres from the sensor to clear floor
+  window.__places={pins:{},rooms:{}};
+  M.PLAN.forEach(function(d){if(d.p)window.__places.pins[d.name]=[d.p.x,d.p.z,d.f];});
+  M.ROOMS.forEach(function(r){if(r.cv)window.__places.rooms[r.id]=[r.cv.x,r.cv.z,r.f];});
+  function cls(el,c,on){if(el&&el.classList.contains(c)!==!!on)el.classList.toggle(c,!!on);}
+  var lowd=0;
+  function playStep(p){cls(document.documentElement,'hplay',1);if(!lowd){lowd=1;if(front&&front.p)front.p.y=0.75;M.PLAN.forEach(function(d){if(d.cat==='leak'&&d.p)d.p.y+=/washing/.test(d.name)?0.9:0.3;});}  // the front door pin sits lower, clear of the WC pins behind it; leak pins sit higher, clear of the water
+
+    M.ROOMS.forEach(function(r){var t=p.temps[r.id],rm=M.roomMesh&&M.roomMesh[r.id],mat=rm&&rm.material;if(t===undefined){cls(r.lbl,'lsel',0);return;}
+      if(mat&&mat.color){var k=Math.max(0,Math.min(1,(t-14)/7));mat.color.copy(COOL).lerp(WARM,k);mat.opacity=r.id===p.room?0.42:0.24;}
+      var n=Math.round(t),key=n+(n<=15?'c':'w');if(pkey[r.id]!==key){pkey[r.id]=key;r.__k='';r.lbl.innerHTML=r.__name+'<b>'+n+'°</b>';}
+      var cn=n<=15?'cool':'warm';cls(r.lbl,'cool',cn==='cool');cls(r.lbl,'warm',cn==='warm');cls(r.lbl,'lsel',r.id===p.room);});
+    M.PLAN.forEach(function(d){if(!d.el)return;cls(d.el,'psel',d.name===p.sel||(!!p.room&&d.cat==='heat'&&d.room===p.room));cls(d.el,'phov',d.name===p.hov);cls(d.el,'pbad',p.open[d.name]||p.wet[d.name]);
+      if(d.cat!=='leak'||!d.p)return;var w=p.wet[d.name]||0,q=ppud[d.name];if(!w&&!q)return;
+      if(!q){var o=WETAT[d.name]||[0,0],m=new T.MeshBasicMaterial({color:0x1F7FD0,transparent:true,opacity:0.8,depthWrite:false,toneMapped:false});
+        q=ppud[d.name]={k:0,m:new T.Mesh(new T.CircleGeometry(0.42,40),m)};q.m.rotation.x=-Math.PI/2;q.m.position.set(d.p.x+o[0],(d.f?M.LVL[1]:0)+0.06,d.p.z+o[1]);q.m.renderOrder=9;M.scene.add(q.m);}
+      q.k+=(w-q.k)*(reduce?1:0.06);q.m.visible=q.k>0.02&&(FT.cur===d.f);q.m.scale.setScalar(Math.max(q.k,0.001));});}
+  // what is under this point: a pin, a room name, or the floor of a room on the shown level
+  var ray=new T.Raycaster(),rv=new T.Vector2();
+  window.__pick=function(x,y,reach){var best=null,bd=reach||22,fl=FT.cur;
+    M.PLAN.forEach(function(d){var e=d.el;if(!e||e.style.display==='none')return;if(d.cat!=='secure'&&d.cat!=='leak'&&d.cat!=='heat')return;
+      var r=e.getBoundingClientRect();if(!r.width)return;var q=Math.hypot(x-(r.left+r.right)/2,y-(r.top+r.bottom)/2);if(q<bd){bd=q;best={pin:d.name,cat:d.cat,room:d.room||null};}});
+    if(best)return best;
+    M.ROOMS.forEach(function(r){var e=r.lbl;if(best||!e||e.style.display==='none')return;var q=e.getBoundingClientRect();if(q.width&&x>=q.left-4&&x<=q.right+4&&y>=q.top-6&&y<=q.bottom+6)best={room:r.id};});
+    if(best||!M.roomMesh)return best;
+    var b=M.stage.getBoundingClientRect();rv.set((x-b.left)/b.width*2-1,1-(y-b.top)/b.height*2);ray.setFromCamera(rv,cam);
+    var L=[];M.ROOMS.forEach(function(r){var m=M.roomMesh[r.id];if(r.f===fl&&m&&m.isMesh){m.__rid=r.id;L.push(m);}});
+    var h=ray.intersectObjects(L,false)[0];return h?{room:h.object.__rid,floor:1}:null;};
   function start(){
     // v1.10 (13 Dec 2026): pins and room names fade out while the house is turning or moving and come back once it
     // stops, so nothing shakes. Moving = the camera travelled more than a hair since the last call.
@@ -906,7 +949,7 @@ html.bzmove .dev,html.bzmove .lbl{opacity:0!important;transition:opacity .12s!im
       var lt=s.lights||0;sky(Math.max(s.night||0,lt*0.7));fog(s);
       var k=(s.cats||[]).join();if(k!==catKey){catKey=k;var on={};(s.cats||[]).forEach(function(c){(CATMAP[c]||[c]).forEach(function(x){on[x]=1;});});Object.keys(M.catOn).forEach(function(x){M.catOn[x]=!!on[x];});}
       var show=Math.max(s.heat||0,s.away||0)>0.45;
-      M.ROOMS.forEach(function(r){var H=HEATED[r.id],rm=M.roomMesh&&M.roomMesh[r.id],mat=rm&&rm.material;
+      if(s.play)playStep(s.play);else M.ROOMS.forEach(function(r){var H=HEATED[r.id],rm=M.roomMesh&&M.roomMesh[r.id],mat=rm&&rm.material;
         if(mat&&mat.color){var a=H?Math.max((s.heat||0)*H[2]*(1-(s.away||0)),s.away||0):0;
           if(a>0.01){mat.color.copy(WARM).lerp(COOL,s.away||0);mat.opacity=0.26*a;}else if(mat.opacity){mat.opacity=0;}}
         if(!H)return;var base=H[0]+(H[1]-H[0])*(s.heat||0),temp=Math.round(base+(AWAY-base)*(s.away||0)),key=show?temp+(s.away>0.5?'c':(H[2]?'w':'')):'';
@@ -919,16 +962,17 @@ html.bzmove .dev,html.bzmove .lbl{opacity:0!important;transition:opacity .12s!im
       if(now-lastKick>4000){lastKick=now;dispatchEvent(new Event('keydown'));}
     };
     window.__ready=true;
-    try{if(window.parent!==window)parent.postMessage({huso:'ready'},'*');}catch(e){}
+    try{if(window.parent!==window)parent.postMessage({huso:'ready',places:window.__places},'*');}catch(e){}
   }
   var wait=setInterval(function(){var r=window.__bzModelReady;if(!r)return;clearInterval(wait);if(r.meshes)start();},100);
 })();
 </script>
 <script>
 (function(){if(window.parent===window)return;
-function ready(){try{parent.postMessage({huso:'ready'},'*');}catch(e){}}
+function ready(){try{parent.postMessage({huso:'ready',places:window.__places},'*');}catch(e){}}
 addEventListener('message',function(e){var d=e.data;if(e.source!==window.parent||!d||typeof d!=='object')return;
  if(d.huso==='ping'){if(window.__drive)ready();}
+ else if(d.huso==='pick'&&window.__pick){var k=null;try{k=window.__pick(+d.x,+d.y,+d.reach||22);}catch(x){}try{parent.postMessage({huso:'picked',id:d.id,hit:k},'*');}catch(x){}}
  else if(d.huso==='drive'&&window.__drive){window.__avoid=Array.isArray(d.avoid)?d.avoid:[];try{window.__drive(d.state);}catch(x){}try{parent.postMessage({huso:'drawn'},'*');}catch(x){}}});})();
 </script>
 </body></html>
