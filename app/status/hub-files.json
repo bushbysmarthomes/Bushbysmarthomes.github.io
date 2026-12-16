@@ -5,9 +5,10 @@
   "updates": "2026-12-16a",
   "updates_md5": "736503776d6ef934f778910610d0adc7",
   "files_notes": "2026-12-15a: reads the remote-access Apps without the old Supervisor token (ends in Home Assistant 2027.6.0) and reports only repairs that are really open.",
-  "pages": "2026-12-16c",
-  "pages_md5": "9cc9f729867643e6e0fc42245060d93c",
+  "pages": "2026-12-16e",
+  "pages_md5": "76ec50cd7907542b227b262ba768b7c5",
   "pages_log": {
+    "2026-12-16e": "Custom alert: pick a sensor and be told on your phone when it passes a level. Alerts and automations carry on properly after the hub restarts. Timers and heating that run past midnight on chosen days now switch off the next morning.",
     "2026-12-16c": "Alerts & automations always fits the phone screen, even with long device names.",
     "2026-12-16b": "The Menu now opens the newest Alerts & automations page, so Custom automation shows.",
     "2026-12-16a": "Custom automation: add your own, e.g. when humidity goes above 60%, switch on the dehumidifier's plug."

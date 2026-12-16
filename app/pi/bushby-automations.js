@@ -89,8 +89,40 @@ const tell = (f, title, message, tag, urgent) => (f.phones || []).map((p) => ({
   data: { title: homeName() + ": " + title, message, data: Object.assign({ tag }, urgent ? { priority: "high", ttl: 0 } : {}) },
 }));
 const DAYS = { "Every day": null, Weekdays: ["mon", "tue", "wed", "thu", "fri"], Weekends: ["sat", "sun"], "Fridays to Sundays": ["fri", "sat", "sun"] };
-// A restart or a sensor dropping out re-arms a numeric_state trigger, so skip runs that start from unavailable.
-const real = [{ condition: "template", value_template: "{{ trigger.from_state is not none and trigger.from_state.state not in ['unavailable', 'unknown'] }}" }];
+// ---------- after a hub restart (16 Dec 2026) ----------
+// A restart (every update is one) forgets waits, hold times and temporary scenes, and a trigger doesn't fire for something
+// that was already true. So each choice also runs once when Home Assistant starts (trigger id "start"), looks at how things
+// are, and finishes the job or says what is still wrong. Only START is added to the triggers: upgradeOld() relies on that.
+const WEEK = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+const START = { trigger: "homeassistant", event: "start", id: "start" };
+const tpl = (t) => ({ condition: "template", value_template: "{{ " + t + " }}" });
+// Ends the whole run. A plain condition inside an "if" only ends that part, and the alert after it would still be sent.
+const only = (t) => ({ if: [tpl(`not (${t})`)], then: [{ stop: "Nothing to do after the restart" }] });
+const onStart = (start, normal) => [{ choose: [{ conditions: [{ condition: "trigger", id: "start" }], sequence: start }], default: normal }];
+// A sensor dropping out and coming back re-arms a numeric_state trigger, so skip runs that start from unavailable
+// (a start has no from_state: there the actions look for themselves).
+const realOrStart = [tpl("trigger.id == 'start' or (trigger.from_state is not none and trigger.from_state.state not in ['unavailable', 'unknown'])")];
+// Zigbee devices can take a few minutes to report after a start
+const settled = (ids) => ({ wait_template: `{{ ${JSON.stringify(ids)} | reject('has_value') | list | count == 0 }}`, timeout: "00:10:00", continue_on_timeout: true });
+const BEGAN = { variables: { began: "{{ now().isoformat() }}" } };
+const sinceStart = "states[repeat.item].last_changed <= as_datetime(began)"; // anything that changes later has its own trigger
+const each = (ids, test, then) => ({ repeat: { for_each: ids, sequence: [{ if: [tpl(test)], then }] } });
+const itemName = "{{ state_attr(repeat.item, 'friendly_name') or repeat.item }}";
+// The newest switching time that has passed, if this automation hasn't run since: "on", "off" or "" (nothing missed).
+// moments: [id, template for that time today, days]. limit: hours after which it is too late to catch up (0 = never too late).
+const missed = (moments, late, limit) => `{% set ns = namespace(t=0, w='') %}` +
+  moments.map(([id, at, days]) => `{% set days = ${JSON.stringify(days || WEEK)} %}{% set at = ${at} %}{% if at is not none %}{% for back in [0, 1] %}{% set t = at - timedelta(days=back) %}{% if t <= now() and ${JSON.stringify(WEEK)}[t.weekday()] in days and as_timestamp(t) > ns.t %}{% set ns.t = as_timestamp(t) %}{% set ns.w = '${id}' %}{% endif %}{% endfor %}{% endif %}`).join("") +
+  `{% set last = as_timestamp(this.attributes.last_triggered, 0) if this is defined and this and this.attributes.last_triggered else 0 %}` +
+  `{% set limit = ${JSON.stringify(limit)}[ns.w] if ns.w else 0 %}{{ ns.w if ns.w and last > 0 and last < ns.t - ${late} and (limit == 0 or as_timestamp(now()) - ns.t < limit * 3600) else '' }}`;
+const clock = (t) => `today_at('${t}')`;
+// The chosen days are the days it comes on. If it goes off after midnight, that is the day after.
+const dayAfter = (d, on, off) => (DAYS[d] ? (off < on ? DAYS[d].map((x) => WEEK[(WEEK.indexOf(x) + 1) % 7]) : DAYS[d]) : null);
+const dayOrMissed = (d, offDays) => [{ condition: "or", conditions: [
+  { condition: "and", conditions: [tpl(offDays ? "trigger.id not in ['start', 'off']" : "trigger.id != 'start'"), ...dayCond(d)] },
+  ...(offDays ? [{ condition: "and", conditions: [{ condition: "trigger", id: "off" }, { condition: "time", weekday: offDays }] }] : []),
+  tpl("trigger.id == 'start' and missed != ''")] }];
+const isOn = [tpl("trigger.id == 'on' or (trigger.id == 'start' and missed == 'on')")];
+const waitIfStart = (ids) => ({ if: [{ condition: "trigger", id: "start" }], then: [settled(ids)] });
 const dayCond = (d) => (DAYS[d] ? [{ condition: "time", weekday: DAYS[d] }] : []);
 const phonesF = { id: "phones", label: "Send the alert to", type: "phones" };
 const offset = (o) => { const a = Math.abs(+o); return (+o < 0 ? "-" : "") + `${String(Math.floor(a / 60)).padStart(2, "0")}:${String(a % 60).padStart(2, "0")}:00`; };
@@ -171,32 +203,74 @@ function customBuild(f) {
   return { triggers, conditions: [], actions: [{ choose }], mode: "queued", max: 10 };
 }
 // Keeps the form in step with the sensor picked: the right words, units and limits, only the boxes that apply, and the live sentence.
-function customWire(slot, read, isNew) {
+function customWire(slot, read, isNew, t) {
   const q = (n) => slot.querySelector(`[name="${n}"]`), row = (n) => q(n) && q(n).closest("label");
   const sens = q("sensor"), when = q("when"); if (!sens || !when) return;
   const out = document.createElement("div"); out.className = "ba-sum"; out.setAttribute("aria-live", "polite");
   slot.querySelector(".ba-form").appendChild(out);
   const touched = new Set();
   let kind = dc(sens.value);
-  const levels = () => { const c = scaleOf(sens.value); if (!c || !c[when.value]) return; ["level", "backlevel"].forEach((n, i) => { if (!touched.has(n)) q(n).value = c[when.value][i]; }); };
+  const levels = () => { const c = scaleOf(sens.value); if (!touched.has("mins")) q("mins").value = c ? 5 : 0; if (!c || !c[when.value]) return; ["level", "backlevel"].forEach((n, i) => { if (q(n) && !touched.has(n)) q(n).value = c[when.value][i]; }); };
   const words = (keep) => { const w = WHEN(sens.value); when.innerHTML = Object.keys(w).map((k) => `<option value="${k}" ${k === keep ? "selected" : ""}>${esc(w[k])}</option>`).join(""); };
   const refresh = () => {
     const c = scaleOf(sens.value), back = q("back").checked, v = read();
-    for (const n of ["level", "backlevel"]) { const e = q(n); if (c) { e.min = c.min; e.max = c.max; e.step = c.step; } e.nextElementSibling.textContent = unitOf(sens.value); }
-    row("level").hidden = !c; row("backlevel").hidden = !c || !back; row("backmins").hidden = !!c || !back;
-    row("backlevel").firstChild.textContent = when.value === "above" ? "Switch back once it's below" : "Switch back once it's above";
+    for (const n of ["level", "backlevel"]) { const e = q(n); if (!e) continue; if (c) { e.min = c.min; e.max = c.max; e.step = c.step; } e.nextElementSibling.textContent = unitOf(sens.value); }
+    row("level").hidden = !c;
+    if (row("backlevel")) row("backlevel").hidden = !c || !back;
+    if (row("backmins")) row("backmins").hidden = !!c || !back;
+    if (row("backlevel")) row("backlevel").firstChild.textContent = when.value === "above" ? "Switch back once it's below" : "Switch back once it's above";
     const st = (hass().states[sens.value] || {}).state, live = c && st !== undefined && !isNaN(parseFloat(st)) ? ` It reads ${withUnit(Math.round(parseFloat(st) * 10) / 10, sens.value)} now.` : "";
-    const bad = customProblem(v), hint = bad ? "" : customHint(v);
-    out.innerHTML = bad ? `<div class="ba-err">${esc(bad)}</div>` : `<div class="ba-say">${esc(customSummary(v) + live)}</div>${hint ? `<div class="ba-also">${esc(hint)}</div>` : ""}`;
+    const bad = t.check(v), hint = bad || t.kind === "alert" ? "" : customHint(v);
+    out.innerHTML = bad ? `<div class="ba-err">${esc(bad)}</div>` : `<div class="ba-say">${esc(t.summary(v) + live)}</div>${hint ? `<div class="ba-also">${esc(hint)}</div>` : ""}`;
   };
   words(when.value);
-  if (isNew) levels(); else { touched.add("level"); touched.add("backlevel"); }
+  if (isNew) levels(); else ["level", "backlevel", "mins"].forEach((n) => touched.add(n));
   sens.addEventListener("change", () => { if (dc(sens.value) !== kind) { kind = dc(sens.value); touched.clear(); words(when.value); levels(); } refresh(); });
-  when.addEventListener("change", () => { touched.clear(); levels(); refresh(); });
-  ["level", "backlevel"].forEach((n) => q(n).addEventListener("input", () => touched.add(n)));
+  when.addEventListener("change", () => { ["level", "backlevel"].forEach((n) => touched.delete(n)); levels(); refresh(); });
+  ["level", "backlevel", "mins"].filter(q).forEach((n) => q(n).addEventListener("input", () => touched.add(n)));
   slot.querySelector(".ba-form").addEventListener("input", refresh);
   slot.querySelector(".ba-form").addEventListener("change", refresh);
   refresh();
+}
+
+// ---------- "Custom alert": the same choices, but it tells your phone (Matt, 16 Dec 2026) ----------
+const plain = (t) => String(t || "").replace(/[{}]/g, "").trim(); // typed words are never read as a template
+const DID = (id) => (DOORS(id) ? { on: "has opened", off: "has closed" } : MOTION(id) ? { on: "has seen movement", off: "has stopped seeing movement" } : { on: "is wet", off: "is dry again" });
+const alertProblem = (f) => customProblem(Object.assign({}, f, { back: false }));
+// "Back to normal" is a little past the level, so a reading hovering on it doesn't send message after message.
+function normalLevel(f) {
+  const c = scaleOf(f.sensor), n = f.when === "above" ? +f.level - c.gap : +f.level + c.gap;
+  return f.when === "above" ? (n > c.min ? n : +f.level) : n < c.max ? n : +f.level;
+}
+function alertSummary(f) {
+  const n = +f.mins, level = isLevel(f);
+  return `When ${nameOf(f.sensor)} ${(WHEN(f.sensor)[f.when] || "").toLowerCase()}${level ? " " + withUnit(f.level === "" ? "…" : +f.level, f.sensor) : ""}${n ? ` for ${n} min` : ""}${f.from && f.to ? `, between ${f.from} and ${f.to}` : ""}, send ${f.urgent ? "an urgent alert" : "an alert"}.${f.back ? " Send another when it's back to normal." : ""}`;
+}
+function alertBuild(f) {
+  const level = isLevel(f), hold = +f.mins > 0 ? { for: mins(+f.mins) } : {}, other = { above: "below", below: "above", on: "off", off: "on" }[f.when];
+  const win = f.from && f.to ? [{ condition: "time", after: f.from + ":00", before: f.to + ":00" }] : [];
+  const reached = level ? { condition: "numeric_state", entity_id: f.sensor, [f.when]: +f.level } : { condition: "state", entity_id: f.sensor, state: f.when };
+  const unit = unitOf(f.sensor), now = `{{ states('${f.sensor}') | float(0) | round(1) | string | regex_replace('\\.0$', '') }}${unit === "%" ? "%" : " " + unit}`, who = plain(nameOf(f.sensor)), name = plain(f.name);
+  const say = plain(f.text), tag = "custom-" + f.sensor;
+  const msg = (say ? say + (/[.!?]$/.test(say) ? " " : ". ") : "") + (level ? `${who} is ${now}.` : `${who} ${DID(f.sensor)[f.when]}.`);
+  const again = level || (LEAKS(f.sensor) && f.when === "on"); // worth saying again after a hub restart; "the door opened" isn't
+  const triggers = [level ? { trigger: "numeric_state", entity_id: f.sensor, [f.when]: +f.level, ...hold, id: "reached" } : { trigger: "state", entity_id: f.sensor, from: f.when === "on" ? "off" : "on", to: f.when, ...hold, id: "reached" }];
+  if (win.length) triggers.push({ trigger: "time", at: f.from + ":00", id: "from" });
+  if (again) triggers.push(START);
+  // A sensor dropping out and coming back isn't news (same rule as the standard alerts).
+  const fresh = [{ condition: "template", value_template: "{{ trigger.id in ['from', 'start'] or (trigger.from_state is not none and trigger.from_state.state not in ['unavailable', 'unknown']) }}" }];
+  const actions = [...(again ? [{ if: [{ condition: "trigger", id: "start" }], then: [settled([f.sensor]), ...(+f.mins > 0 ? [{ delay: mins(+f.mins) }] : [])] }] : []), reached, ...win, ...tell(f, name, msg, tag, f.urgent)]; // looked at again here, so saving it checks straight away
+  if (f.back) actions.push({ wait_for_trigger: [level ? { trigger: "numeric_state", entity_id: f.sensor, [other]: normalLevel(f) } : { trigger: "state", entity_id: f.sensor, to: other }], timeout: { days: 7 }, continue_on_timeout: false },
+    ...tell(f, name + ": back to normal", level ? `${who} is ${now}.` : `${who} ${DID(f.sensor)[other]}.`, tag, false));
+  return { triggers, conditions: fresh, actions, mode: "single", max_exceeded: "silent" };
+}
+
+const WINMEM = "input_text.huso_window_heating";
+// Makes a small helper on the hub if it isn't there yet (needs an admin, like saving does).
+async function helper(domain, name) {
+  const id = domain + "." + name.toLowerCase().replace(/ /g, "_");
+  if (B.demo || hass().states[id]) return;
+  await hass().callWS({ type: domain + "/create", name, max: 255 });
 }
 
 // ---------- the standard list ----------
@@ -204,24 +278,41 @@ function customWire(slot, read, isNew) {
 // also: words in other automations' names that mean this home may already do it another way.
 const STD = [
   // ---- Alerts ----
+  { key: "custom_alert", kind: "alert", icon: "bell", title: "Custom alert", multi: true, addLabel: "Add an alert", needs: has(CUSTOM_SENSOR),
+    desc: "Pick a sensor and what it has to do, and your phone is told when it happens. For example: when the bedroom drops below 17 °C, or when the back door opens between 23:00 and 06:00.",
+    fields: [{ id: "name", label: "Name", type: "text", def: "", hint: "e.g. Bedroom too cold" },
+      { id: "sensor", label: "When this sensor", type: "entity", filter: CUSTOM_SENSOR, group: sensorGroup, groups: ["Temperature", "Humidity", "Air quality (CO₂)", "Doors and windows", "Movement", "Leaks", "Power"] },
+      { id: "when", label: "Does this", type: "select", options: ["above", "below", "on", "off"], def: "above" },
+      { id: "level", label: "Level", type: "number", unit: "°C", def: 25, skip: (v) => !isLevel(v) },
+      { id: "mins", label: "For at least (0 = straight away)", type: "number", unit: "minutes", def: 5, min: 0, max: 720 },
+      { id: "text", label: "Your own words (optional)", type: "text", def: "", max: 120, hint: "e.g. Close the window", optional: true },
+      { id: "back", label: "Tell me again when it's back to normal", type: "check", def: false },
+      { id: "urgent", label: "Urgent: send it straight away even if the phone is asleep", type: "check", def: false },
+      { id: "from", label: "Only between (leave both empty for any time)", type: "time", def: "", optional: true },
+      { id: "to", label: "and", type: "time", def: "", optional: true }, phonesF],
+    title2: (f) => plain(f.name), build: alertBuild, wire: customWire, check: alertProblem, summary: alertSummary, runAfterSave: "new" },
   { key: "leak", kind: "alert", icon: "leak", title: "Water leak", also: /leak/i, needs: has(LEAKS),
     desc: "An urgent alert the moment a leak sensor gets wet, repeated every 5 minutes until it's dry.",
     fields: [{ id: "sensors", label: "Leak sensors", type: "entities", filter: LEAKS, min: 1 }, { id: "repeat", label: "Repeat every 5 minutes while it's wet (up to 6 times)", type: "check", def: true }, phonesF],
     build: (f) => {
       const say = tell(f, "Water leak", "{{ trigger.to_state.name }} is wet. Check it now.", "leak-{{ trigger.entity_id }}", true);
-      return { triggers: [{ trigger: "state", entity_id: f.sensors, to: "on" }], conditions: [],
-        actions: f.repeat ? [{ repeat: { count: 6, sequence: [...say, { delay: { minutes: 5 } }, { if: [{ condition: "template", value_template: "{{ is_state(trigger.entity_id, 'off') }}" }], then: [{ stop: "Dry again" }] }] } }] : say,
+      const wet = [{ variables: { wet: `{{ ${JSON.stringify(f.sensors)} | select('is_state', 'on') | list }}` } }, { if: [tpl("wet | count == 0")], then: [{ stop: "Dry again" }] },
+        ...tell(f, "Water leak", "Still wet: {{ wet | map('state_attr', 'friendly_name') | join(', ') }}. Check it now.", "leak-{{ wet[0] }}", true)];
+      const again = [tpl(`${JSON.stringify(f.sensors)} | select('is_state', 'on') | list | count > 0`), f.repeat ? { repeat: { count: 6, sequence: [...wet, { delay: { minutes: 5 } }] } } : { if: [tpl("true")], then: wet }];
+      return { triggers: [{ trigger: "state", entity_id: f.sensors, to: "on" }, START], conditions: [],
+        actions: onStart(again, f.repeat ? [{ repeat: { count: 6, sequence: [...say, { delay: { minutes: 5 } }, { if: [{ condition: "template", value_template: "{{ is_state(trigger.entity_id, 'off') }}" }], then: [{ stop: "Dry again" }] }] } }] : say),
         mode: "parallel", max: 10 };
     } },
   { key: "smoke", kind: "alert", icon: "smoke", title: "Smoke, CO or gas alarm", also: /smoke|fire|carbon|\bco\b|gas/i, needs: has(SMOKE),
     desc: "An urgent alert when a smoke, carbon monoxide or gas alarm goes off, even when nobody is home to hear it.",
     fields: [{ id: "sensors", label: "Alarms", type: "entities", filter: SMOKE, min: 1 }, phonesF],
-    build: (f) => ({ triggers: [{ trigger: "state", entity_id: f.sensors, to: "on" }], conditions: [], actions: tell(f, "Alarm going off", "{{ trigger.to_state.name }} has gone off.", "alarm-{{ trigger.entity_id }}", true), mode: "parallel", max: 10 }) },
+    build: (f) => ({ triggers: [{ trigger: "state", entity_id: f.sensors, to: "on" }, START], conditions: [], actions: onStart([BEGAN, each(f.sensors, "is_state(repeat.item, 'on') and " + sinceStart, tell(f, "Alarm going off", itemName + " is going off.", "alarm-{{ repeat.item }}", true))], tell(f, "Alarm going off", "{{ trigger.to_state.name }} has gone off.", "alarm-{{ trigger.entity_id }}", true)), mode: "parallel", max: 10 }) },
   { key: "door_open", kind: "alert", icon: "door", title: "Door or window left open", also: /(door|window).*open|left open/i, needs: has(DOORS),
     desc: "An alert when a door or window stays open longer than you choose.",
     fields: [{ id: "doors", label: "Doors and windows", type: "entities", filter: DOORS, min: 1 }, { id: "mins", label: "Alert once it's been open for", type: "number", unit: "minutes", def: 10, min: 1, max: 240 }, { id: "empty", label: "Only when nobody is home", type: "check", def: false, needs: people }, phonesF],
-    build: (f) => ({ triggers: [{ trigger: "state", entity_id: f.doors, to: "on", for: mins(+f.mins) }], conditions: f.empty ? [{ condition: "numeric_state", entity_id: "zone.home", below: 1 }] : [],
-      actions: tell(f, "Left open", `{{ trigger.to_state.name }} has been open for ${+f.mins} minutes.`, "open-{{ trigger.entity_id }}"), mode: "parallel", max: 10 }) },
+    build: (f) => ({ triggers: [{ trigger: "state", entity_id: f.doors, to: "on", for: mins(+f.mins) }, START], conditions: f.empty ? [{ condition: "or", conditions: [{ condition: "trigger", id: "start" }, { condition: "numeric_state", entity_id: "zone.home", below: 1 }] }] : [],
+      actions: onStart([BEGAN, { delay: mins(+f.mins) }, ...(f.empty ? [{ condition: "numeric_state", entity_id: "zone.home", below: 1 }] : []), each(f.doors, "is_state(repeat.item, 'on') and " + sinceStart, tell(f, "Left open", `${itemName} has been open for over ${+f.mins} minutes.`, "open-{{ repeat.item }}"))],
+        tell(f, "Left open", `{{ trigger.to_state.name }} has been open for ${+f.mins} minutes.`, "open-{{ trigger.entity_id }}")), mode: "parallel", max: 10 }) },
   { key: "door_away", kind: "alert", icon: "away", title: "Door opened while nobody is home", also: /while (empty|away)|nobody/i, needs: () => people() && has(DOORS)(),
     desc: "An alert if a door or window opens while everyone is out. Uses the phones signed in to the home to know who is in.",
     fields: [{ id: "doors", label: "Doors and windows", type: "entities", filter: DOORS, min: 1 }, phonesF],
@@ -234,48 +325,62 @@ const STD = [
     build: (f) => {
       const sens = f.sensors.filter((e) => !e.startsWith("climate.")), heads = f.sensors.filter((e) => e.startsWith("climate."));
       return { triggers: [...(sens.length ? [{ trigger: "numeric_state", entity_id: sens, below: +f.limit, for: mins(+f.mins) }] : []),
-                          ...(heads.length ? [{ trigger: "numeric_state", entity_id: heads, attribute: "current_temperature", below: +f.limit, for: mins(+f.mins) }] : [])],
-        conditions: real,
-        actions: tell(f, "Getting cold", "{{ trigger.to_state.name }} is {{ trigger.to_state.attributes.current_temperature if trigger.entity_id.startswith('climate.') else trigger.to_state.state }} °C. Check the heating.", "cold-{{ trigger.entity_id }}", true), mode: "parallel", max: 10 };
+                          ...(heads.length ? [{ trigger: "numeric_state", entity_id: heads, attribute: "current_temperature", below: +f.limit, for: mins(+f.mins) }] : []), START],
+        // No "real" check: a room that is still freezing when its sensor comes back must be reported, even if that repeats an alert.
+        conditions: [],
+        actions: onStart([{ variables: { seen: `{{ ${JSON.stringify(f.sensors)} | select('has_value') | list }}` } }, { delay: mins(+f.mins) },
+          { repeat: { for_each: f.sensors, sequence: [{ variables: { deg: "{{ (state_attr(repeat.item, 'current_temperature') if repeat.item.startswith('climate.') else states(repeat.item)) | float(99) }}" } },
+            { if: [tpl(`repeat.item in seen and deg < ${+f.limit}`)], then: tell(f, "Getting cold", itemName + " is {{ deg }} °C. Check the heating.", "cold-{{ repeat.item }}", true) }] } }],
+          tell(f, "Getting cold", "{{ trigger.to_state.name }} is {{ trigger.to_state.attributes.current_temperature if trigger.entity_id.startswith('climate.') else trigger.to_state.state }} °C. Check the heating.", "cold-{{ trigger.entity_id }}", true)), mode: "parallel", max: 10 };
     } },
   { key: "damp", kind: "alert", icon: "damp", title: "Damp (high humidity)", also: /damp|humid|mould/i, needs: has(HUM),
     desc: "An alert when a room stays very humid for a long time, which leads to mould. A shower on its own won't set it off.",
     fields: [{ id: "sensors", label: "Rooms to watch", type: "entities", filter: HUM, min: 1 }, { id: "limit", label: "Alert above", type: "number", unit: "%", def: 75, min: 50, max: 95 }, { id: "mins", label: "For at least", type: "number", unit: "minutes", def: 120, min: 30, max: 720 }, phonesF],
-    build: (f) => ({ triggers: [{ trigger: "numeric_state", entity_id: f.sensors, above: +f.limit, for: mins(+f.mins) }], conditions: real,
-      actions: tell(f, "Damp", "{{ trigger.to_state.name }} has been above " + +f.limit + "% for a while. Open a window or run the extractor.", "damp-{{ trigger.entity_id }}"), mode: "parallel", max: 10 }) },
+    build: (f) => ({ triggers: [{ trigger: "numeric_state", entity_id: f.sensors, above: +f.limit, for: mins(+f.mins) }, START], conditions: realOrStart,
+      actions: onStart([settled(f.sensors), { delay: mins(+f.mins) }, each(f.sensors, `states(repeat.item) | float(0) > ${+f.limit}`, tell(f, "Damp", itemName + " has been above " + +f.limit + "% for a while. Open a window or run the extractor.", "damp-{{ repeat.item }}"))],
+        tell(f, "Damp", "{{ trigger.to_state.name }} has been above " + +f.limit + "% for a while. Open a window or run the extractor.", "damp-{{ trigger.entity_id }}")), mode: "parallel", max: 10 }) },
   { key: "co2", kind: "alert", icon: "air", title: "Stuffy air (CO₂)", also: /co2|co₂|air quality|stuffy/i, needs: has(CO2),
     desc: "An alert when the air gets stuffy, so you know to open a window.",
     fields: [{ id: "sensors", label: "Air quality monitors", type: "entities", filter: CO2, min: 1 }, { id: "limit", label: "Alert above", type: "number", unit: "ppm", def: 1400, min: 800, max: 3000 }, { id: "mins", label: "For at least", type: "number", unit: "minutes", def: 15, min: 5, max: 120 }, phonesF],
-    build: (f) => ({ triggers: [{ trigger: "numeric_state", entity_id: f.sensors, above: +f.limit, for: mins(+f.mins) }], conditions: real,
-      actions: tell(f, "Stuffy air", "CO₂ in {{ trigger.to_state.name }} is {{ trigger.to_state.state }} ppm. Open a window.", "co2-{{ trigger.entity_id }}"), mode: "parallel", max: 10 }) },
+    build: (f) => ({ triggers: [{ trigger: "numeric_state", entity_id: f.sensors, above: +f.limit, for: mins(+f.mins) }, START], conditions: realOrStart,
+      actions: onStart([settled(f.sensors), { delay: mins(+f.mins) }, each(f.sensors, `states(repeat.item) | float(0) > ${+f.limit}`, tell(f, "Stuffy air", "CO₂ in " + itemName + " is {{ states(repeat.item) }} ppm. Open a window.", "co2-{{ repeat.item }}"))],
+        tell(f, "Stuffy air", "CO₂ in {{ trigger.to_state.name }} is {{ trigger.to_state.state }} ppm. Open a window.", "co2-{{ trigger.entity_id }}")), mode: "parallel", max: 10 }) },
   { key: "left_on", kind: "alert", icon: "plug", title: "Appliance left on", multi: true, also: /left on/i, needs: has(POWER),
     desc: "An alert when something on a smart plug (an iron, a heater, hair straighteners) has been drawing power too long, and it can switch the plug off.",
     fields: [{ id: "name", label: "What's plugged in", type: "text", def: "Iron" }, { id: "power", label: "Its plug's power reading", type: "entity", filter: POWER }, { id: "watts", label: "Counts as on above", type: "number", unit: "W", def: 5, min: 1, max: 3000 }, { id: "mins", label: "Alert after", type: "number", unit: "minutes", def: 30, min: 1, max: 720 }, { id: "cut", label: "Then switch this plug off (optional)", type: "entity", filter: PLUGS, optional: true }, phonesF],
     title2: (f) => f.name,
-    build: (f) => ({ triggers: [{ trigger: "numeric_state", entity_id: f.power, above: +f.watts, for: mins(+f.mins) }], conditions: real,
-      actions: [...tell(f, f.name + " left on", `${f.name} has been on for ${+f.mins} minutes.` + (f.cut ? " It's been switched off." : ""), "left-on-" + f.power, true), ...(f.cut ? [turn(false, [f.cut])] : [])], mode: "single" }) },
+    build: (f) => ({ triggers: [{ trigger: "numeric_state", entity_id: f.power, above: +f.watts, for: mins(+f.mins) }, START],
+      // No "real" check, for safety: if the plug drops out and comes back with the iron still on, it still counts.
+      // After a start the full time is given again; mode single means the two ways in can't both send.
+      conditions: [],
+      actions: [{ if: [{ condition: "trigger", id: "start" }], then: [settled([f.power]), only(`states('${f.power}') | float(0) > ${+f.watts}`),
+          { wait_template: `{{ states('${f.power}') | float(999999) <= ${+f.watts} }}`, timeout: mins(+f.mins), continue_on_timeout: true }, only("not wait.completed")] },
+        ...tell(f, f.name + " left on", `${f.name} has been on for ${+f.mins} minutes.` + (f.cut ? " It's been switched off." : ""), "left-on-" + f.power, true), ...(f.cut ? [turn(false, [f.cut])] : [])], mode: "single" }) },
   { key: "done", kind: "alert", icon: "done", title: "Appliance finished", multi: true, also: /done|finished/i, needs: has(POWER),
     desc: "A message when the washing machine, dryer or dishwasher on a smart plug finishes.",
     fields: [{ id: "name", label: "Appliance", type: "text", def: "Washing machine" }, { id: "power", label: "Its plug's power reading", type: "entity", filter: POWER }, { id: "watts", label: "Running above", type: "number", unit: "W", def: 10, min: 2, max: 3000 }, phonesF],
     title2: (f) => f.name,
-    build: (f) => ({ triggers: [{ trigger: "numeric_state", entity_id: f.power, above: +f.watts, for: mins(2) }], conditions: real,
-      actions: [{ wait_for_trigger: [{ trigger: "numeric_state", entity_id: f.power, below: 3, for: mins(5) }], timeout: "08:00:00", continue_on_timeout: false }, ...tell(f, f.name + " finished", `${f.name} has finished.`, "done-" + f.power)], mode: "single" }) },
+    build: (f) => ({ triggers: [{ trigger: "numeric_state", entity_id: f.power, above: +f.watts, for: mins(2) }, START], conditions: realOrStart,
+      actions: [{ if: [{ condition: "trigger", id: "start" }], then: [settled([f.power]), only(`states('${f.power}') | float(0) > ${+f.watts}`)] }, { wait_for_trigger: [{ trigger: "numeric_state", entity_id: f.power, below: 3, for: mins(5) }], timeout: "08:00:00", continue_on_timeout: false }, ...tell(f, f.name + " finished", `${f.name} has finished.`, "done-" + f.power)], mode: "single" }) },
   { key: "battery", kind: "alert", icon: "battery", title: "Low battery", also: /battery/i, needs: has(BATT),
     desc: "An alert when a sensor's battery runs low, so it never goes quiet without warning.",
     fields: [{ id: "sensors", label: "Batteries to watch", type: "entities", filter: BATT, min: 1 }, { id: "level", label: "Alert below", type: "number", unit: "%", def: 20, min: 5, max: 50 }, phonesF],
-    build: (f) => ({ triggers: [{ trigger: "numeric_state", entity_id: f.sensors, below: +f.level }], conditions: real,
-      actions: tell(f, "Battery low", "{{ trigger.to_state.name }} is at {{ trigger.to_state.state }}%. Change it soon.", "battery-{{ trigger.entity_id }}"), mode: "parallel", max: 10 }) },
+    build: (f) => ({ triggers: [{ trigger: "numeric_state", entity_id: f.sensors, below: +f.level }, START], conditions: realOrStart,
+      actions: onStart([settled(f.sensors), each(f.sensors, `states(repeat.item) | float(100) < ${+f.level}`, tell(f, "Battery low", itemName + " is at {{ states(repeat.item) }}%. Change it soon.", "battery-{{ repeat.item }}"))],
+        tell(f, "Battery low", "{{ trigger.to_state.name }} is at {{ trigger.to_state.state }}%. Change it soon.", "battery-{{ trigger.entity_id }}")), mode: "parallel", max: 10 }) },
   { key: "offline", kind: "alert", icon: "offline", title: "Device stopped responding", also: /offline|not responding|unavailable/i, needs: has(WATCH),
     desc: "An alert when a sensor or radiator valve stops answering, so you know before it matters. Motion sensors are left out unless you tick them: they only talk when they see someone.",
     fields: [{ id: "devices", label: "Devices to watch", type: "entities", filter: WATCH, pre: WATCH_DEF, min: 1 }, { id: "hours", label: "Alert once it's been silent for", type: "number", unit: "hours", def: 6, min: 1, max: 72 }, phonesF],
-    build: (f) => ({ triggers: [{ trigger: "state", entity_id: f.devices, to: "unavailable", for: mins(60 * f.hours) }], conditions: [],
-      actions: tell(f, "Device not responding", "{{ trigger.to_state.name }} hasn't answered for " + +f.hours + " hours. It may need a new battery.", "offline-{{ trigger.entity_id }}"), mode: "parallel", max: 10 }) },
+    build: (f) => ({ triggers: [{ trigger: "state", entity_id: f.devices, to: "unavailable", for: mins(60 * f.hours) }, START], conditions: [],
+      actions: onStart([BEGAN, { delay: mins(60 * f.hours) }, each(f.devices, "is_state(repeat.item, 'unavailable') and " + sinceStart, tell(f, "Device not responding", itemName + " hasn't answered for " + +f.hours + " hours. It may need a new battery.", "offline-{{ repeat.item }}"))],
+        tell(f, "Device not responding", "{{ trigger.to_state.name }} hasn't answered for " + +f.hours + " hours. It may need a new battery.", "offline-{{ trigger.entity_id }}")), mode: "parallel", max: 10 }) },
   // Matt, 10 Dec 2026: Bushby watches the hub's temperature on the status board; customers only get this alert if they choose it (off unless switched on).
   { key: "hub_hot", kind: "alert", icon: "hub", title: "Hub running hot", also: /hub.*(hot|temperature)|pi.*(hot|temperature)|processor/i, needs: has(HUBTEMP),
     desc: "An alert if the smart home hub itself gets too hot, for example if it's covered or shut in a warm cupboard.",
     fields: [{ id: "sensor", label: "Hub temperature", type: "entity", filter: HUBTEMP }, { id: "limit", label: "Alert above", type: "number", unit: "°C", def: 75, min: 50, max: 95 }, { id: "mins", label: "For at least", type: "number", unit: "minutes", def: 10, min: 5, max: 60 }, phonesF],
-    build: (f) => ({ triggers: [{ trigger: "numeric_state", entity_id: f.sensor, above: +f.limit, for: mins(+f.mins) }], conditions: real,
-      actions: tell(f, "Hub running hot", "The smart home hub is at {{ trigger.to_state.state | float(0) | round(0) | int }} °C. Make sure it has space around it and isn't covered.", "hub-hot"), mode: "single" }) },
+    build: (f) => ({ triggers: [{ trigger: "numeric_state", entity_id: f.sensor, above: +f.limit, for: mins(+f.mins) }, START], conditions: realOrStart,
+      actions: [{ if: [{ condition: "trigger", id: "start" }], then: [settled([f.sensor]), { delay: mins(+f.mins) }, only(`states('${f.sensor}') | float(0) > ${+f.limit}`)] },
+        ...tell(f, "Hub running hot", "The smart home hub is at {{ states('" + f.sensor + "') | float(0) | round(0) | int }} °C. Make sure it has space around it and isn't covered.", "hub-hot")], mode: "single" }) },
 
   // ---- Automations ----
   // Matt, 16 Dec 2026: add your own, e.g. humidity goes above 60% -> the dehumidifier's plug comes on.
@@ -293,7 +398,7 @@ const STD = [
       { id: "backmins", label: "Switch back after", type: "number", unit: "minutes", def: 2, min: 0, max: 720, skip: (v) => !v.back || isLevel(v) },
       { id: "from", label: "Only between (leave both empty for any time)", type: "time", def: "", optional: true },
       { id: "to", label: "and", type: "time", def: "", optional: true }],
-    title2: (f) => f.name, build: customBuild, wire: customWire, check: customProblem, runAfterSave: true },
+    title2: (f) => f.name, build: customBuild, wire: customWire, check: customProblem, summary: customSummary, runAfterSave: "always" },
   { key: "away_off", kind: "auto", icon: "away", title: "Switch off when everyone leaves", also: /gone out|everyone leaves|nobody home/i, needs: () => people() && has(LIGHTS)(),
     desc: "Once everyone has been out for a while, the lights and plugs you pick switch off. Uses the phones signed in to the home to know who is in.",
     fields: [{ id: "devices", label: "Switch off", type: "entities", filter: LIGHTS_PLUGS, pre: LIGHTS, min: 1 }, { id: "mins", label: "Once everyone has been out for", type: "number", unit: "minutes", def: 10, min: 1, max: 240 }],
@@ -305,38 +410,59 @@ const STD = [
   { key: "sunset", kind: "auto", icon: "sunset", title: "Lights on at sunset", also: /sunset/i, needs: has(LIGHTS),
     desc: "The lights you pick come on around sunset all year, and can go off again at a set time.",
     fields: [{ id: "lights", label: "Lights", type: "entities", filter: LIGHTS, min: 1 }, { id: "offset", label: "Minutes before (−) or after (+) sunset", type: "number", unit: "minutes", def: -15, min: -120, max: 120 }, { id: "off", label: "Switch off at (leave empty to keep them on)", type: "time", def: "", optional: true }],
-    build: (f) => ({ triggers: [{ trigger: "sun", event: "sunset", offset: offset(f.offset), id: "on" }, ...(f.off ? [{ trigger: "time", at: f.off + ":00", id: "off" }] : [])], conditions: [],
-      actions: [{ choose: [{ conditions: [{ condition: "trigger", id: "on" }], sequence: [turn(true, f.lights)] }], default: [turn(false, f.lights)] }], mode: "single" }) },
+    build: (f) => ({ triggers: [{ trigger: "sun", event: "sunset", offset: offset(f.offset), id: "on" }, ...(f.off ? [{ trigger: "time", at: f.off + ":00", id: "off" }] : []), START],
+      variables: { missed: missed([["on", `(as_local(as_datetime(state_attr('sun.sun', 'next_setting'))) + timedelta(minutes=${+f.offset})) if state_attr('sun.sun', 'next_setting') else none`], ...(f.off ? [["off", clock(f.off)]] : [])], 300, { on: 6, off: 6 }) },
+      conditions: dayOrMissed(null),
+      actions: [waitIfStart(f.lights), { choose: [{ conditions: isOn, sequence: [turn(true, f.lights)] }], default: [turn(false, f.lights)] }], mode: "single" }) },
   { key: "bedtime", kind: "auto", icon: "night", title: "Lights off at bedtime", also: /bedtime|all lights off/i, needs: has(LIGHTS),
     desc: "The lights you pick switch off at the time you choose.",
     fields: [{ id: "lights", label: "Lights", type: "entities", filter: LIGHTS, pre: isDomain("light"), min: 1 }, { id: "time", label: "Time", type: "time", def: "23:30" }, { id: "days", label: "Days", type: "select", options: Object.keys(DAYS), def: "Every day" }],
-    build: (f) => ({ triggers: [{ trigger: "time", at: f.time + ":00" }], conditions: dayCond(f.days), actions: [turn(false, f.lights)], mode: "single" }) },
+    build: (f) => ({ triggers: [{ trigger: "time", at: f.time + ":00" }, START], variables: { missed: missed([["off", clock(f.time), DAYS[f.days]]], 5, { off: 6 }) }, conditions: dayOrMissed(f.days), actions: [waitIfStart(f.lights), turn(false, f.lights)], mode: "single" }) },
   { key: "motion", kind: "auto", icon: "motion", title: "Light on with movement", multi: true, also: /movement|motion/i, needs: () => has(MOTION)() && has(LIGHTS)(),
     desc: "A light comes on when someone walks in, and goes off once the room has been empty for a while. Add one per room.",
     fields: [{ id: "sensor", label: "Motion sensor", type: "entity", filter: MOTION }, { id: "lights", label: "Lights", type: "entities", filter: LIGHTS, pre: () => false, min: 1 }, { id: "mins", label: "Switch off after no movement for", type: "number", unit: "minutes", def: 2, min: 1, max: 120 }, { id: "dark", label: "Only when it's dark outside", type: "check", def: true }],
     title2: (f) => nameOf(f.sensor).replace(/\s*(motion|presence|occupancy)( sensor)?\s*$/i, ""),
-    build: (f) => ({ triggers: [{ trigger: "state", entity_id: f.sensor, to: "on" }], conditions: f.dark ? [{ condition: "state", entity_id: "sun.sun", state: "below_horizon" }] : [],
-      actions: [turn(true, f.lights), { wait_for_trigger: [{ trigger: "state", entity_id: f.sensor, to: "off", for: mins(+f.mins) }] }, turn(false, f.lights)], mode: "restart" }) },
+    build: (f) => ({ triggers: [{ trigger: "state", entity_id: f.sensor, to: "on" }, START],
+      // After a start: only finish a light this turned on itself (somebody is still there, or was a few minutes ago), so one
+      // switched on by hand isn't touched.
+      variables: { recent: `{{ this is defined and this and this.attributes.last_triggered and as_timestamp(now()) - as_timestamp(this.attributes.last_triggered) < (43200 if is_state('${f.sensor}', 'on') else ${(+f.mins + 10) * 60}) }}` },
+      conditions: [{ condition: "or", conditions: [{ condition: "and", conditions: [tpl("trigger.id != 'start'"), ...(f.dark ? [{ condition: "state", entity_id: "sun.sun", state: "below_horizon" }] : [])] }, tpl("trigger.id == 'start' and recent")] }],
+      actions: [{ if: [{ condition: "trigger", id: "start" }], then: [{ wait_template: `{{ is_state('${f.sensor}', 'off') }}`, timeout: "04:00:00", continue_on_timeout: true }, { delay: mins(+f.mins) }, only(`is_state('${f.sensor}', 'off')`), turn(false, f.lights), { stop: "Finished after a restart" }] },
+        turn(true, f.lights), { wait_for_trigger: [{ trigger: "state", entity_id: f.sensor, to: "off", for: mins(+f.mins) }] }, turn(false, f.lights)], mode: "restart" }) },
   { key: "timer", kind: "auto", icon: "timer", title: "Lights and plugs on a timer", multi: true, also: /timer/i, needs: has(LIGHTS_PLUGS),
     desc: "Switch lights or plugs on and off at set times, on the days you choose. Add as many timers as you like.",
     fields: [{ id: "name", label: "Name", type: "text", def: "Evening lamps" }, { id: "devices", label: "Lights and plugs", type: "entities", filter: LIGHTS_PLUGS, pre: () => false, min: 1 }, { id: "on", label: "On at", type: "time", def: "17:00" }, { id: "off", label: "Off at", type: "time", def: "23:00" }, { id: "days", label: "Days", type: "select", options: Object.keys(DAYS), def: "Every day" }],
     title2: (f) => f.name,
-    build: (f) => ({ triggers: [{ trigger: "time", at: f.on + ":00", id: "on" }, { trigger: "time", at: f.off + ":00", id: "off" }], conditions: dayCond(f.days),
-      actions: [{ choose: [{ conditions: [{ condition: "trigger", id: "on" }], sequence: [turn(true, f.devices)] }], default: [turn(false, f.devices)] }], mode: "single" }) },
+    build: (f) => ({ triggers: [{ trigger: "time", at: f.on + ":00", id: "on" }, { trigger: "time", at: f.off + ":00", id: "off" }, START],
+      variables: { missed: missed([["on", clock(f.on), DAYS[f.days]], ["off", clock(f.off), dayAfter(f.days, f.on, f.off)]], 5, { on: 0, off: 6 }) }, conditions: dayOrMissed(f.days, dayAfter(f.days, f.on, f.off)),
+      actions: [waitIfStart(f.devices), { choose: [{ conditions: isOn, sequence: [turn(true, f.devices)] }], default: [turn(false, f.devices)] }], mode: "single" }) },
   { key: "heat_schedule", kind: "auto", icon: "heat", title: "Heating schedule", multi: true, also: /heating schedule|comfort from|warm from/i, needs: has(CLIM),
     desc: "Rooms warm up and drop back at the times you choose, on the days you choose. Add one for mornings and one for evenings, or one per room.",
     fields: [{ id: "name", label: "Name", type: "text", def: "Evenings" }, { id: "heat", label: "Radiators or thermostats", type: "entities", filter: CLIM, min: 1 }, { id: "on", label: "Warm from", type: "time", def: "17:00" }, { id: "warm", label: "Warm temperature", type: "number", unit: "°C", def: 21, min: 10, max: 25 }, { id: "off", label: "Back down at", type: "time", def: "22:30" }, { id: "eco", label: "Lower temperature", type: "number", unit: "°C", def: 17, min: 7, max: 21 }, { id: "days", label: "Days", type: "select", options: Object.keys(DAYS), def: "Every day" }],
     title2: (f) => f.name,
-    build: (f) => ({ triggers: [{ trigger: "time", at: f.on + ":00", id: "on" }, { trigger: "time", at: f.off + ":00", id: "off" }], conditions: dayCond(f.days),
-      actions: [{ choose: [{ conditions: [{ condition: "trigger", id: "on" }], sequence: [{ action: "climate.set_temperature", target: { entity_id: f.heat }, data: { temperature: +f.warm } }] }],
+    build: (f) => ({ triggers: [{ trigger: "time", at: f.on + ":00", id: "on" }, { trigger: "time", at: f.off + ":00", id: "off" }, START],
+      variables: { missed: missed([["on", clock(f.on), DAYS[f.days]], ["off", clock(f.off), dayAfter(f.days, f.on, f.off)]], 5, { on: 0, off: 0 }) }, conditions: dayOrMissed(f.days, dayAfter(f.days, f.on, f.off)),
+      actions: [waitIfStart(f.heat), { choose: [{ conditions: isOn, sequence: [{ action: "climate.set_temperature", target: { entity_id: f.heat }, data: { temperature: +f.warm } }] }],
         default: [{ action: "climate.set_temperature", target: { entity_id: f.heat }, data: { temperature: Math.max(7, +f.eco) } }] }], mode: "single" }) },
   { key: "window_heat", kind: "auto", icon: "window", title: "Heating pauses while a window is open", also: /window.*heat|heat.*window/i, needs: () => has(CLIM)() && has(WINDOWS)(),
     desc: "When a window or door stays open, the radiators you pick switch off, then go back to how they were once it's closed.",
     fields: [{ id: "windows", label: "Windows and doors", type: "entities", filter: WINDOWS, min: 1 }, { id: "heat", label: "Radiators or thermostats", type: "entities", filter: CLIM, min: 1 }, { id: "mins", label: "Once it's been open for", type: "number", unit: "minutes", def: 3, min: 1, max: 60 }],
-    build: (f) => ({ variables: { wins: f.windows }, triggers: [{ trigger: "state", entity_id: f.windows, to: "on", for: mins(+f.mins) }], conditions: [],
-      actions: [{ action: "scene.create", data: { scene_id: "bushby_window_heat", snapshot_entities: f.heat } }, { action: "climate.turn_off", target: { entity_id: f.heat }, continue_on_error: true },
-        { wait_template: "{{ wins | select('is_state', 'on') | list | count == 0 }}", timeout: "12:00:00", continue_on_timeout: true }, { delay: { minutes: 1 } },
-        { action: "scene.turn_on", target: { entity_id: "scene.bushby_window_heat" } }], mode: "single" }) },
+    // The scene doesn't survive a restart, so a helper on the hub remembers which radiators were paused (their place in the list).
+    prepare: () => helper("input_text", "Huso window heating"),
+    build: (f) => {
+      const back = [{ wait_template: "{{ wins | select('is_state', 'on') | list | count == 0 }}", timeout: "12:00:00", continue_on_timeout: true }, { delay: { minutes: 1 } }];
+      const note = (value) => ({ action: "input_text.set_value", target: { entity_id: WINMEM }, data: { value } });
+      return { variables: { wins: f.windows, heads: f.heat }, triggers: [{ trigger: "state", entity_id: f.windows, to: "on", for: mins(+f.mins) }, START], conditions: [],
+        actions: [...onStart([
+          { variables: { paused: `{% set ns = namespace(l=[]) %}{% for n in (states('${WINMEM}') if has_value('${WINMEM}') else '').split(',') if n[1:] | is_number and n[1:] | int < heads | count %}{% set ns.l = ns.l + [heads[n[1:] | int]] %}{% endfor %}{{ ns.l }}` } },
+          tpl("paused | count > 0"), ...back, settled(f.heat),
+          each("{{ paused }}", "is_state(repeat.item, 'off')", [{ action: "climate.turn_on", target: { entity_id: "{{ repeat.item }}" }, continue_on_error: true }])],
+        [ { variables: { paused: "{{ heads | reject('is_state', ['off', 'unavailable', 'unknown']) | list }}" } }, tpl("paused | count > 0"),
+          { action: "scene.create", data: { scene_id: "bushby_window_heat", snapshot_entities: "{{ paused }}" } },
+          note("{% set ns = namespace(l=[]) %}{% for h in paused %}{% set ns.l = ns.l + ['h' ~ heads.index(h)] %}{% endfor %}{{ ns.l | join(',') }}"),
+          { action: "climate.turn_off", target: { entity_id: "{{ paused }}" }, continue_on_error: true }, ...back,
+          { action: "scene.turn_on", target: { entity_id: "scene.bushby_window_heat" } }]), note("")], mode: "single" };
+    } },
 ];
 // Sensors a home could add to get more alerts (shown as one line under the list).
 const MISSING = [["leak sensor", LEAKS], ["smoke alarm", SMOKE], ["door sensor", DOORS], ["temperature sensor", TEMP], ["humidity sensor", HUM], ["smart plug with power reading", POWER], ["motion sensor", MOTION]];
@@ -358,6 +484,7 @@ const SVGI = {
   sunset: '<path d="M3 18h18"/><path d="M7 18a5 5 0 0 1 10 0"/><path d="M12 6v3"/><path d="m5.6 10.6 1.4 1.4"/><path d="m18.4 10.6-1.4 1.4"/><path d="M9 22h6"/>',
   night: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
   motion: '<circle cx="13" cy="4" r="2"/><path d="m9 21 2-6 3 3v3"/><path d="m6 12 3-3 4 1 3 3"/><path d="m11 15-1-5"/>',
+  bell: '<path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/>',
   custom: '<path d="M4 7h9"/><path d="M19 7h1"/><circle cx="16" cy="7" r="3"/><path d="M4 17h1"/><path d="M11 17h9"/><circle cx="8" cy="17" r="3"/>',
   timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M9 2h6"/>',
   window: '<rect x="4" y="3" width="16" height="18" rx="1"/><path d="M12 3v18"/><path d="M4 12h16"/>',
@@ -446,6 +573,7 @@ function open(t) {
     document.body.appendChild(sheet);
     document.addEventListener("keydown", onKey);
     unsub = B.onHass(() => { if (sheet && !sheet.querySelector(":focus") && !openId) render(true); });
+    upgradeOld();
   }
   render();
 }
@@ -567,13 +695,33 @@ async function current(cid) {
   catch (e) { cfgCache[cid] = {}; }
   return cfgCache[cid];
 }
+const STD_V = 2; // 2 (16 Dec 2026): checks again after a hub restart
 async function save(t, cid, vals) {
+  if (t.prepare) await t.prepare();
   const built = t.build(vals);
   const alias = t.title + (t.title2 ? ": " + t.title2(vals) : "");
   const cfg = { id: cid, alias, description: "Bushby standard " + (t.kind === "alert" ? "alert" : "automation") + ". " + t.desc + " Change it on the Alerts & automations page in the Huso app.",
-    ...built, variables: Object.assign({}, built.variables || {}, { bushby: { key: t.key, v: 1, vals } }) };
+    ...built, variables: Object.assign({}, built.variables || {}, { bushby: { key: t.key, v: STD_V, vals } }) };
   await hass().callApi("POST", "config/automation/config/" + cid, cfg);
   cfgCache[cid] = vals;
+}
+
+// Standard choices saved by an older page are saved again the new way, once, when an admin opens this page.
+// One that somebody has changed by hand in Home Assistant, or that is running now, is left alone.
+let upgrading = false;
+async function upgradeOld() {
+  if (upgrading || B.demo || !(hass().user && hass().user.is_admin)) return;
+  upgrading = true;
+  for (const t of STD) for (const id of t.key.startsWith("custom") ? [] : instances(t.key)) {
+    try {
+      const { config: c } = await hass().callWS({ type: "automation/config", entity_id: id }), b = c && c.variables && c.variables.bushby;
+      if (!b || !b.vals || b.v >= STD_V || (hass().states[id].attributes.current || 0) > 0) continue;
+      const old = JSON.stringify(c.triggers), now = JSON.stringify(t.build(b.vals).triggers.filter((x) => x.id !== "start"));
+      if (old !== now) { console.info("Huso: left as it is, changed by hand:", id); continue; }
+      await save(t, cfgId(id), b.vals);
+    } catch (e) { console.info("Huso: couldn't bring up to date:", id, e && e.message); }
+  }
+  upgrading = false;
 }
 
 // A level that's already been passed won't be crossed again, so look at it once straight after saving.
@@ -597,7 +745,7 @@ async function form(t, el, cid) {
     if (f.needs && !f.needs()) return "";
     if (f.type === "number") return `<label>${esc(f.label)}<span class="ba-row"><input type="number" name="${f.id}" value="${esc(val(f))}" min="${f.min}" max="${f.max}" step="1" inputmode="decimal" style="flex:1;min-width:0"><span class="ba-note">${esc(f.unit || "")}</span></span></label>`;
     if (f.type === "time") return `<label>${esc(f.label)}<input type="time" name="${f.id}" value="${esc(val(f) || "")}"></label>`;
-    if (f.type === "text") return `<label>${esc(f.label)}<input type="text" name="${f.id}" value="${esc(val(f) || "")}" maxlength="40"${f.hint ? ` placeholder="${esc(f.hint)}"` : ""}></label>`;
+    if (f.type === "text") return `<label>${esc(f.label)}<input type="text" name="${f.id}" value="${esc(val(f) || "")}" maxlength="${f.max || 40}"${f.hint ? ` placeholder="${esc(f.hint)}"` : ""}></label>`;
     if (f.type === "check") return `<label class="ba-check"><input type="checkbox" name="${f.id}" ${val(f) ? "checked" : ""}> ${esc(f.label)}</label>`;
     if (f.type === "select") return `<label>${esc(f.label)}<select name="${f.id}">${f.options.map((o) => `<option ${o === val(f) ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></label>`;
     if (f.type === "phones") {
@@ -627,7 +775,7 @@ async function form(t, el, cid) {
       v[f.id] = f.type === "entities" ? [...slot.querySelectorAll(`.ba-picks[data-f="${f.id}"] input:checked`)].map((x) => x.value) : f.type === "check" ? !!(e && e.checked) : e ? e.value.trim() : "";
     }
     return v;
-  }, !exists);
+  }, !exists, t);
   slot.querySelector("[data-cancel]").onclick = () => { openId = null; render(); };
   slot.querySelector("[data-save]").onclick = async () => {
     const v = {};
@@ -652,7 +800,7 @@ async function form(t, el, cid) {
     try {
       const wasOff = exists && (hass().states[ent()] || {}).state === "off";
       await save(t, id, v);
-      if (t.runAfterSave && !wasOff) await runSaved(id);
+      if (t.runAfterSave && !wasOff && (t.runAfterSave === "always" || !exists)) await runSaved(id);
       msg.className = "ba-msg ba-ok"; msg.textContent = exists ? "Saved." : "Done. It's switched on.";
       setTimeout(() => { openId = null; render(); }, 1100);
     } catch (err) { btn.disabled = false; btn.textContent = exists ? "Save changes" : "Switch it on"; bad(adminMsg(err, exists ? "change" : "add")); }
