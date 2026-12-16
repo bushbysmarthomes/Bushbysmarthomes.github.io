@@ -729,6 +729,10 @@ async function loadDesc(id) {
 // ---------- the button on the 3D home ----------
 export function install() {
   const st = document.createElement("style"); st.textContent = STYLE; document.head.appendChild(st);
+  // 16 Dec 2026: the 3D model engine has its own built-in copy of this page and puts its button (#vAlerts) in the Menu.
+  // This file is the one that gets updated, so it takes that button over; the built-in copy is only the fallback.
+  const own = document.getElementById("vAlerts");
+  if (own) own.onclick = () => open("alert");
   const bar = document.querySelector("header.bar") || document.querySelector(".bar");
   const btn = document.createElement("button");
   btn.type = "button"; btn.className = "btn ba-open"; btn.textContent = "Alerts & automations";
