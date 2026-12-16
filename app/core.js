@@ -93,7 +93,7 @@
       ${problem ? `<div class="err">${esc(problem)}</div>` : ""}
       <button id="bh-go" type="button">Sign in</button>
       ${GEN && homes().length ? `<button id="bh-cancel" class="ghost" type="button">Back to your homes</button>` : ""}
-      <small>You'll sign in with your own Home Assistant account. Your sign-in stays on this device.</small>`);
+      <small>Next, type your own sign-in name and password. Your sign-in stays on this device.</small>`);
     const cancel = el.querySelector("#bh-cancel"); if (cancel) cancel.onclick = () => location.replace(location.pathname + "?view=homes");
     const go = async () => {
       const url = normalise(el.querySelector("#bh-url").value);
@@ -639,7 +639,7 @@
     try { ({ conn, auth } = await connectAny(auth)); }
     catch (e) {
       if (e === HAWS.ERR_INVALID_AUTH) { saveTokens(null); return showSetup("You've been signed out. Please sign in again."); }
-      return showProblem("Can't reach your home", "Your home didn't answer. Check this phone is online, and that the Home Assistant box at home is switched on. The app will keep trying.", "", true);
+      return showProblem("Can't reach your home", "Your home didn't answer. Check this phone is online, and that the Huso Hub at home is switched on. The app will keep trying.", "", true);
     }
     try { sessionStorage.removeItem(K + "retries"); } catch (e) {}
     const base = auth.data.hassUrl;
@@ -658,14 +658,14 @@
       const p = Object.values(panels || {}).find((x) => x && x.component_name === "custom" && x.config && x.config._panel_custom && x.config._panel_custom.name === "bushby-home");
       if (p && p.config._panel_custom.module_url) moduleUrl = new URL(p.config._panel_custom.module_url, base + "/").href;
     } catch (e) {}
-    const notInstalled = () => showProblem("Your 3D home isn't installed yet", "Your home is connected, but its 3D model isn't set up in Home Assistant yet. Ask Huso to install it.");
+    const notInstalled = () => showProblem("Your 3D home isn't installed yet", "Your home is connected, but its 3D model isn't set up yet. Ask Huso to install it.");
     if (!moduleUrl) return notInstalled();
     try {
       const r = await fetch(new URL("home.html", moduleUrl).href, { method: "HEAD", cache: "no-cache" });
       if (!r.ok) return notInstalled();
     } catch (e) {
       return showProblem("One setting is missing at home",
-        "Home Assistant needs to allow the Huso app to load your 3D model. In Home Assistant's HTTP settings, add this to the allowed CORS origins (Huso can do this for you):",
+        "Your Huso Hub needs to allow this app to show your 3D model. Send this to Huso and we'll sort it for you. Allowed app address (CORS) to add:",
         `<pre>${location.origin}</pre>`);
     }
 
