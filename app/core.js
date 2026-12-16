@@ -172,6 +172,7 @@
   .bho-foot{color:#8A99A6;font-size:13px;text-align:center;margin:6px 0 0}`;
   if (GEN) { const s2 = document.createElement("style"); s2.textContent = LIGHT; document.head.appendChild(s2); }
   const go = (q) => location.replace(location.pathname + q);
+  let webAlerts = null; // set when this iPhone can have alerts but hasn't got them yet
   function homeSheet() {
     const list = homes(), act = rget("active");
     const wrap = document.createElement("div"); wrap.className = "bhx"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-label", "Your homes");
@@ -179,6 +180,7 @@
       ${list.length > 1 ? `<button class="bhx-b go" type="button" data-a="all">All homes overview</button>` : ""}
       ${list.filter((h) => h.id !== act).map((h) => `<button class="bhx-b" type="button" data-open="${esc(h.id)}">Switch to ${esc(h.name || codeOf(h.url))}</button>`).join("")}
       <button class="bhx-b" type="button" data-a="add">+ Add a home</button>
+      ${webAlerts ? `<button class="bhx-b" type="button" data-a="alerts">Allow alerts on this iPhone</button>` : ""}
       <button class="bhx-b out" type="button" data-a="out">Sign out of this home</button>
       <button class="bhx-b" type="button" data-a="close">Close</button></div>`;
     document.body.appendChild(wrap);
@@ -188,7 +190,8 @@
       const b = e.target.closest("button"); if (!b) return;
       if (b.dataset.open) { rset("active", b.dataset.open); return go("?home=" + encodeURIComponent(b.dataset.open)); }
       const a = b.dataset.a;
-      if (a === "all") go("?view=homes"); else if (a === "add") go("?view=add"); else if (a === "out") { close(); signOut(); } else close();
+      if (a === "all") go("?view=homes"); else if (a === "add") go("?view=add"); else if (a === "out") { close(); signOut(); }
+      else if (a === "alerts") { close(); webAlerts(); } else close();
     });
   }
 
@@ -552,7 +555,7 @@
     setInterval(() => { if (document.visibilityState === "visible") checkConn(); }, 30000);
     HAWS.subscribeEntities(conn, (ents) => {
       hass.states = ents;
-      if (!started) { started = true; document.body.appendChild(el); setTimeout(() => setupPush(hass, base, conn), 4000); }
+      if (!started) { started = true; document.body.appendChild(el); setTimeout(() => { setupPush(hass, base, conn); setupWebPush(hass, base, conn); }, 4000); }
       el.hass = { ...hass };
     });
   }
@@ -625,6 +628,88 @@
       if (reg && reg.webhook_id) store.set(key, JSON.stringify({ webhook_id: reg.webhook_id, token, device_name, v: VER }));
       await presence();
     } catch (e) { console.warn("Bushby push alerts not set up", e); }
+  }
+
+  // ---------- alerts on an iPhone, without an App Store app (16 Dec 2026) ----------
+  // Huso added to an iPhone's Home Screen (iOS 16.4 or later) can get alerts by web push. The phone signs itself in to the
+  // home as a phone, like the Android app, so it gets its own notify.mobile_app_bushby_..._iphone action. Its push token is
+  // "webpush:" plus the address Apple gave this phone. iOS only lets us ask after a tap, hence the button.
+  // Does nothing in the Android app, in an ordinary Safari tab, or on any other phone or computer.
+  const WEBPUSH_KEY_URL = "https://push.bushbysmarthomes.co.uk/webpush-key";
+  async function setupWebPush(hass, base, conn) {
+    if (!GEN || HOME.wall || window.Capacitor || navigator.standalone !== true) return;
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return;
+    const VER = "web-1", key = "push:" + base;
+    const known = () => { try { return JSON.parse(store.get(key) || "null"); } catch (e) { return null; } };
+    let user = null; try { user = await HAWS.getUser(conn); } catch (e) { return; }
+    // Holiday lets: alerts are for the hosts, so a guest's login is never asked
+    if (hass.states["input_boolean.guests_staying"] && !(user && user.is_admin)) return;
+
+    let serverKey = null, worker = null;
+    const ready = async () => {
+      if (!serverKey) {
+        const r = await fetch(WEBPUSH_KEY_URL); if (!r.ok) throw new Error("alerts key " + r.status);
+        const k = (await r.json()).key.replace(/-/g, "+").replace(/_/g, "/");
+        serverKey = Uint8Array.from(atob(k), (c) => c.charCodeAt(0));
+      }
+      if (!worker) { await navigator.serviceWorker.register("sw.js"); worker = await navigator.serviceWorker.ready; }
+    };
+    const sameKey = (sub) => { const a = sub.options && sub.options.applicationServerKey; if (!a) return true; const b = new Uint8Array(a); return b.length === serverKey.length && b.every((x, i) => x === serverKey[i]); };
+    const register = async () => {
+      let sub = await worker.pushManager.getSubscription();
+      if (sub && !sameKey(sub)) { await sub.unsubscribe(); sub = null; }
+      if (!sub) sub = await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: serverKey });
+      const j = sub.toJSON(), token = "webpush:" + JSON.stringify({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth });
+      const app_data = { push_token: token, push_url: PUSH_URL }, saved = known();
+      const osv = ((navigator.userAgent.match(/OS (\d+(?:_\d+)*) like Mac/) || [])[1] || "").replace(/_/g, ".");
+      const model = /iPad/.test(navigator.userAgent) ? "iPad" : "iPhone";
+      if (saved && saved.webhook_id) {
+        if (saved.token === token && saved.v === VER) return;
+        const r = await fetch(base + "/api/webhook/" + saved.webhook_id, { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ type: "update_registration", data: { app_data, app_version: VER, device_name: saved.device_name, manufacturer: "Apple", model, os_version: osv } }) });
+        if (r.ok) { store.set(key, JSON.stringify({ ...saved, token, v: VER })); return; }
+        // the phone was removed in Home Assistant: register it again below
+      }
+      const who = user && user.name ? String(user.name).split(/\s+/)[0] : "";
+      const device_name = ("Bushby " + (who || "phone") + " " + model).slice(0, 60);
+      const reg = await hass.callApi("POST", "mobile_app/registrations", {
+        device_id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),
+        app_id: "uk.co.bushbysmarthomes.app", app_name: "Bushby", app_version: VER,
+        device_name, manufacturer: "Apple", model, os_name: "iOS", os_version: osv,
+        supports_encryption: false, app_data,
+      });
+      if (!reg || !reg.webhook_id) throw new Error("home didn't register the phone");
+      store.set(key, JSON.stringify({ webhook_id: reg.webhook_id, token, device_name, v: VER }));
+    };
+
+    try { await ready(); } catch (e) { console.warn("Huso alerts not ready", e); return; } // the push service has no key yet: offer nothing
+    if (Notification.permission === "granted") { try { await register(); } catch (e) { console.warn("Huso alerts not set up", e); webAlerts = ask; } return; }
+    webAlerts = ask;
+    if (Notification.permission === "default" && !store.get("noalerts")) ask();
+
+    function ask() {
+      if (document.getElementById("bh-alerts")) return;
+      const wrap = document.createElement("div"); wrap.className = "bhx"; wrap.id = "bh-alerts"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-label", "Alerts from your home");
+      wrap.innerHTML = `<div class="bhx-card"><h2>Get alerts from your home?</h2>
+        <p class="bh-al" role="status">Huso can tell you about things like a leak or a door left open, even when it's closed.</p>
+        <button class="bhx-b go" type="button" data-a="yes">Allow alerts</button>
+        <button class="bhx-b" type="button" data-a="no">Not now</button></div>`;
+      document.body.appendChild(wrap);
+      const say = (t) => { wrap.querySelector(".bh-al").textContent = t; };
+      const yes = wrap.querySelector("[data-a=yes]"), no = wrap.querySelector("[data-a=no]");
+      no.onclick = () => { if (Notification.permission !== "granted") store.set("noalerts", "1"); wrap.remove(); };
+      yes.onclick = async () => {
+        const p = Notification.requestPermission(); // must come first, straight from the tap
+        yes.disabled = true;
+        try {
+          if ((await p) !== "granted") { say("Alerts are off for Huso. To turn them on, open the iPhone's Settings, then Notifications, then Huso, and switch on Allow Notifications."); yes.remove(); no.textContent = "Close"; return; }
+          say("Setting up alerts…");
+          await register();
+          webAlerts = null; store.set("noalerts", null); wrap.querySelector("h2").textContent = "Alerts are on";
+          say("This iPhone is ready for alerts. " + (user && user.is_admin ? "Choose which ones it gets in Menu, then Alerts & automations." : "The person who looks after your home can now choose which ones it gets.")); yes.remove(); no.textContent = "Done";
+        } catch (e) { console.warn("Huso alerts not set up", e); say("That didn't work. Check you're online, then try again."); yes.disabled = false; }
+      };
+    }
   }
 
   // Wall screens: hide the phone/tablet bars and keep the screen on
