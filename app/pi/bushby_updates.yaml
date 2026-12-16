@@ -67,7 +67,7 @@ template:
       - name: "Bushby updates package version"
         unique_id: bushby_updates_package_version
         icon: mdi:package-variant
-        state: "2026-12-16a"   # files_version
+        state: "2026-12-16c"   # files_version
   - triggers:
       - trigger: event
         event_type: bushby_update_installed
@@ -145,6 +145,38 @@ template:
           last_core: >-
             {{ state_attr('update.home_assistant_core_update', 'installed_version')
                or (this.attributes.last_core if this.attributes is defined and this.attributes.last_core is defined else '') }}
+  # Alerts sent to phones (16 Dec 2026, Matt: "we should be able to see notifications in the app"): the newest 30, whoever
+  # sent them. Shown under Recent on the app's Alerts & automations page. The same alert to two phones is one line.
+  # Short texts on purpose: Home Assistant doesn't store more than 16 kB of details for one sensor.
+  - trigger:
+      - trigger: event
+        event_type: call_service
+        event_data:
+          domain: notify
+    condition:
+      - condition: template
+        value_template: >-
+          {{ trigger.event.data.service is match('mobile_app_')
+             and (trigger.event.data.service_data.message | default('', true) | string) != ''
+             and not trigger.event.data.service_data.message | string is match('clear_notification|remove_channel|request_location_update|command_|delete_alert|update_') }}
+    sensor:
+      - name: "Huso alerts sent"
+        unique_id: huso_alerts_sent
+        icon: mdi:bell-outline
+        state: "{{ now().isoformat() }}"
+        attributes:
+          log: >-
+            {% set log = (this.attributes.log if this.attributes is defined and this.attributes.log is defined else []) | list %}
+            {% set d = trigger.event.data.service_data %}
+            {% set to = trigger.event.data.service | replace('mobile_app_', '', 1) %}
+            {% set title = d.title | default('', true) | string | truncate(70, true, '…', 0) %}
+            {% set msg = d.message | string | truncate(110, true, '…', 0) %}
+            {% set first = log[0] if log else none %}
+            {% if first and first.title == title and first.msg == msg and as_timestamp(now()) - as_timestamp(first.t, 0) < 20 and to not in first.to %}
+              {{ [dict(first, to=first.to + [to])] + log[1:] }}
+            {% else %}
+              {{ ([{'t': now().isoformat(timespec='seconds'), 'title': title, 'msg': msg, 'to': [to]}] + log)[:30] }}
+            {% endif %}
 
 shell_command:
   # 3D model engine: python3 runs inside Home Assistant itself (no shell, no App needed). Arguments are passed
@@ -413,6 +445,30 @@ shell_command:
         done("Stopped: unknown action.", 2)' {{ step | default('') }} {{ version | default('') }} {{ md5 | default('') }}
 
 script:
+  # "Send a test" in the app (16 Dec 2026): waits here on the hub, so there is time to close the app and see it arrive
+  huso_test_alert:
+    alias: "Huso: send a test alert"
+    description: Sends a test alert to the phones given, after a short wait.
+    icon: mdi:bell-ring-outline
+    mode: parallel
+    max: 5
+    fields:
+      phones:
+        description: The phones' notify actions, without "notify.".
+      title:
+        description: The title.
+      message:
+        description: The message.
+    sequence:
+      - delay: { seconds: 10 }
+      - repeat:
+          for_each: "{{ phones | default([]) | select('match', 'mobile_app_[a-z0-9_]+$') | list }}"
+          sequence:
+            - action: "notify.{{ repeat.item }}"
+              continue_on_error: true
+              data:
+                title: "{{ title | default('Test', true) }}"
+                message: "{{ message | default('This is a test.', true) }}"
   bushby_install_updates:
     alias: "Bushby: install updates"
     description: "Started from the Bushby Status app. Full backup, then installs the given updates one at a time, Home Assistant Core last."

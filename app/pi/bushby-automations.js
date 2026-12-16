@@ -29,18 +29,19 @@ const ago = (iso) => {
 
 // ---------- phones ----------
 let phoneCache = null;
+const phoneLabel = (s) => {
+  if (!s.startsWith("mobile_app_bushby_")) return s.replace(/^mobile_app_/, "").replace(/_/g, " ").toUpperCase() + " (Home Assistant app)";
+  const [who, ...rest] = s.replace(/^mobile_app_bushby_/, "").split("_"), kit = rest.join(" "), name = who.replace(/^./, (c) => c.toUpperCase());
+  if (!kit) return name;
+  return `${name}${/s$/i.test(name) ? "'" : "'s"} ${/^phone$/.test(kit) ? "phone" : /^tb\d|tab|ipad|^sm [tx]/i.test(kit) ? "tablet" : `phone (${kit.toUpperCase()})`}`;
+};
+
 async function phones() {
   if (phoneCache) return phoneCache;
   let svc = hass().services;
   if (!svc || !svc.notify) { try { svc = await hass().callWS({ type: "get_services" }); } catch (e) { svc = {}; } }
   const list = Object.keys((svc && svc.notify) || {}).filter((s) => s.startsWith("mobile_app_"));
-  const label = (s) => {
-    if (!s.startsWith("mobile_app_bushby_")) return s.replace(/^mobile_app_/, "").replace(/_/g, " ").toUpperCase() + " (Home Assistant app)";
-    const [who, ...rest] = s.replace(/^mobile_app_bushby_/, "").split("_"), kit = rest.join(" "), name = who.replace(/^./, (c) => c.toUpperCase());
-    if (!kit) return name;
-    return `${name}${/s$/i.test(name) ? "'" : "'s"} ${/^phone$/.test(kit) ? "phone" : /^tb\d|tab|ipad|^sm [tx]/i.test(kit) ? "tablet" : `phone (${kit.toUpperCase()})`}`;
-  };
-  phoneCache = list.map((s) => ({ id: s, label: label(s), bushby: s.startsWith("mobile_app_bushby_") }));
+  phoneCache = list.map((s) => ({ id: s, label: phoneLabel(s), bushby: s.startsWith("mobile_app_bushby_") }));
   return phoneCache;
 }
 const defaultPhones = (list) => { const b = list.filter((p) => p.bushby); return (b.length ? b : list).map((p) => p.id); };
@@ -369,6 +370,7 @@ function showArriving() {
   const C = window.Capacitor, PN = C && C.isNativePlatform && C.isNativePlatform() && C.Plugins && C.Plugins.PushNotifications;
   if (!PN || window.__husoBanner) return;
   window.__husoBanner = true;
+  PN.addListener("pushNotificationActionPerformed", async () => { await askHost(); close(); open("recent"); });
   PN.addListener("pushNotificationReceived", (n) => {
     const old = document.querySelector(".ba-banner"); if (old) old.remove();
     const d = document.createElement("div"); d.className = "ba-banner"; d.setAttribute("role", "alert");
@@ -751,6 +753,12 @@ const STYLE = `
 .bg-rows button[aria-pressed=true]{border-color:#13294B;box-shadow:inset 0 0 0 1px #13294B}
 .bg-sens:focus-visible,.bg-step:focus-visible,.bg-seg button:focus-visible,.bg-kinds button:focus-visible,.bg-rows button:focus-visible,.bg summary:focus-visible{outline:3px solid #F2B33D;outline-offset:2px}
 .ba-focus .ba-list{padding-bottom:0}
+.ba-dot{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 5px;box-sizing:border-box;border-radius:10px;background:#F2B33D;color:#0F1B2D;font:700 12px/1 system-ui,sans-serif;margin-left:6px;vertical-align:1px}
+#vMenu>.ba-dot{position:absolute;top:-6px;right:-6px;margin:0;border:2px solid #fff;min-width:24px;height:24px;border-radius:12px;pointer-events:none}
+#bzmenu .ba-dot{margin-left:auto;min-width:24px;height:24px;border-radius:12px;font-size:13px}
+.ba-day{margin:8px 2px 0;font-size:14px;font-weight:700;color:#5A6472}.ba-day:first-child{margin-top:0}
+.ba-past .ba-row{align-items:flex-start;gap:12px}.ba-past b{font-size:16px}.ba-what{display:block;overflow-wrap:anywhere;margin:1px 0 3px}.ba-past small{font-size:13px}
+@media (max-width:400px){.ba-tab{font-size:14px;padding:10px 2px}}
 .ba-focus .ba-btns .ba-msg{flex:1 0 100%}
 `;
 
@@ -759,6 +767,9 @@ const cfgCache = {};
 
 function open(t) {
   if (t === "mine") t = "all";
+  if (t === "alert" && !sheet && unseen()) t = "recent"; // something new: show it first
+  if (t === "recent" && !recentLog()) t = "alert";
+  if (!isHost) askHost();
   tab = t || tab;
   if (!sheet) {
     sheet = document.createElement("div");
@@ -780,7 +791,7 @@ function frame(body) {
   sheet.innerHTML = `<div class="ba-card">
     <div class="ba-head">${window.__bushbyBack ? `<button class="ba-back" type="button">‹ Menu</button>` : ""}<h2>Alerts &amp; automations</h2><button class="ba-x" type="button" aria-label="Close">✕</button></div>
     <div class="ba-tabs" role="tablist">
-      <button class="ba-tab" role="tab" data-t="alert" aria-selected="${tab === "alert"}">Alerts</button>
+      ${recentLog() ? `<button class="ba-tab" role="tab" data-t="recent" aria-selected="${tab === "recent"}">Recent${unseen() ? `<i class="ba-dot">${unseen()}</i>` : ""}</button>` : ""}<button class="ba-tab" role="tab" data-t="alert" aria-selected="${tab === "alert"}">Alerts</button>
       <button class="ba-tab" role="tab" data-t="auto" aria-selected="${tab === "auto"}">Automations</button>
       <button class="ba-tab" role="tab" data-t="all" aria-selected="${tab === "all"}">All</button>
     </div>${body}</div>`;
@@ -790,7 +801,7 @@ function frame(body) {
   if (bk) bk.onclick = () => { const back = window.__bushbyBack; close(); if (back) back(); };
   sheet.querySelectorAll(".ba-tab").forEach((b) => (b.onclick = () => { tab = b.dataset.t; openId = null; query = ""; sheet.querySelector(".ba-list") && (sheet.querySelector(".ba-list").scrollTop = 0); render(); }));
 }
-function render(quiet) { if (!sheet) return; if (quiet && sheet.querySelector(".ba-form")) return; tab === "all" ? renderAll(quiet) : renderStd(); }
+function render(quiet) { if (!sheet) return; if (quiet && sheet.querySelector(".ba-form")) return; tab === "recent" ? renderRecent() : tab === "all" ? renderAll(quiet) : renderStd(); }
 
 // ---- the standard list ----
 const autos = () => ents((id) => id.startsWith("automation."));
@@ -930,6 +941,53 @@ async function runSaved(cid) {
   }
 }
 
+// ---------- Recent: the alerts this home has sent to phones (Matt, 16 Dec 2026: "we should be able to see notifications in the app") ----------
+// Kept by the hub in sensor.huso_alerts_sent (bushby_updates.yaml 2026-12-16c): newest first, whoever sent them. null = the hub doesn't keep one yet.
+const RECENT = "sensor.huso_alerts_sent";
+const demoLog = () => { const at = (h) => new Date(Date.now() - h * 36e5).toISOString(); return [{ t: at(2), title: "Too cold", msg: "Bedroom temperature is 7.5 °C. Check the heating.", to: ["bushby_phone"] }, { t: at(27), title: "Low battery", msg: "Front door sensor is at 15%. Change it soon.", to: ["bushby_phone"] }]; };
+// Holiday lets (a home with a Guests staying switch): hosts only (Matt, 16 Dec 2026), because alerts can mention bookings
+// or faults. Hidden until the hub has said this login is an admin. Other homes: everyone in the household.
+let isHost = false;
+async function askHost() { if (B.demo || isHost) return; try { const u = await hass().callWS({ type: "auth/current_user" }); isHost = !!(u && u.is_admin); } catch (e) { /* stays hidden */ } if (isHost) badges(); }
+function recentLog() {
+  if (B.demo) return demoLog();
+  if (hass() && hass().states && hass().states["input_boolean.guests_staying"] && !isHost) return null;
+  const s = hass() && hass().states && hass().states[RECENT]; if (!s) return null;
+  return Array.isArray(s.attributes.log) ? s.attributes.log : [];
+}
+const SEEN = "huso:alerts-seen:" + location.host;
+let seenAt = null; // when this phone last looked at the list; kept here too in case the phone won't store it
+const lastSeen = () => { if (seenAt === null) { try { seenAt = +localStorage.getItem(SEEN) || 0; } catch (e) { seenAt = 0; } if (!seenAt) markSeen(); } return seenAt; };
+function markSeen() { seenAt = Date.now(); try { localStorage.setItem(SEEN, String(seenAt)); } catch (e) { /* private mode */ } }
+const unseen = () => { if (B.demo) return 0; const l = recentLog(), at = l ? lastSeen() : 0; return l ? l.filter((x) => Date.parse(x.t) > at && !isTest(x)).length : 0; };
+const isTest = (x) => /: test$/i.test(x.title);
+const sinceHome = (t) => { const h = homeName() + ": "; return t.startsWith(h) ? t.slice(h.length).replace(/^./, (c) => c.toUpperCase()) : t; };
+// Which picture: from the words, since any automation can send an alert.
+const alertIcon = (x) => { const w = x.title + " " + x.msg, m = [[/smoke|carbon monoxide|\bgas\b/i, "smoke"], [/leak|\bwet\b|water/i, "leak"], [/batter/i, "battery"], [/cold|frost/i, "cold"], [/damp|humid/i, "damp"], [/co₂|co2|stuffy/i, "air"], [/door|window/i, "door"], [/iron|left on|plug|power/i, "plug"], [/heating|boiler|temperature/i, "heat"], [/motion|movement/i, "motion"], [/offline|respond|broadband|internet/i, "offline"]].find(([r]) => r.test(w)); return icon(m ? m[1] : "bell"); };
+const dayOf = (d) => { const k = (x) => x.toDateString(), y = new Date(); y.setDate(y.getDate() - 1); return k(d) === k(new Date()) ? "Today" : k(d) === k(y) ? "Yesterday" : d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }); };
+function renderRecent() {
+  const log = recentLog() || [], at = B.demo ? Date.now() : lastSeen(), rows = [];
+  for (const x of log) { // the same alert again and again (a leak repeats every 5 minutes) is one line
+    const p = rows[rows.length - 1];
+    if (p && p.title === x.title && p.msg === x.msg && dayOf(new Date(p.t)) === dayOf(new Date(x.t))) { p.n++; continue; }
+    rows.push(Object.assign({ n: 1, fresh: Date.parse(x.t) > at && !isTest(x) }, x));
+  }
+  const who = (to) => { let own = ""; return [...new Set((to || []).map((s) => phoneLabel("mobile_app_" + s)))].map((l) => { const o = (l.match(/^\S+'s? /) || [""])[0], r = o && o === own ? l.slice(o.length) : l; own = o; return r; }).join(", ").replace(/, ([^,]*)$/, " and $1"); };
+  let day = "";
+  const html = rows.map((x) => {
+    const d = new Date(x.t), n = dayOf(d), head = n !== day ? `<h3 class="ba-day">${esc((day = n))}</h3>` : "";
+    return `${head}<div class="ba-item ba-past${x.fresh ? " on" : ""}"><div class="ba-row"><span class="ba-ico">${alertIcon(x)}</span><div class="bg-t"><b>${esc(sinceHome(x.title) || "Alert")}</b><span class="ba-what">${esc(x.msg)}</span><small>${d.toTimeString().slice(0, 5)}${x.n > 1 ? ` · sent ${x.n} times` : ""} · ${esc(who(x.to))}</small></div></div></div>`;
+  }).join("");
+  frame(`<div class="ba-list">${html || `<div class="ba-empty"><b>No alerts yet</b><br>When this home sends an alert to a phone, it shows here too.</div>`}${html ? `<div class="ba-more-sensors">The last 30 alerts are kept.</div>` : ""}</div>`);
+  if (!B.demo) { markSeen(); badges(); const dot = sheet.querySelector(".ba-dot"); if (dot) dot.remove(); }
+}
+// A small number on the Menu button and its Alerts & automations line, until the list has been looked at.
+function badges() {
+  const n = unseen(), put = (el) => { if (!el) return; let b = el.querySelector(":scope > .ba-dot"); if (!n) { if (b) b.remove(); return; } if (!b) { b = document.createElement("i"); b.className = "ba-dot"; el.appendChild(b); if (getComputedStyle(el).position === "static") el.style.position = "relative"; } const t = n > 9 ? "9+" : String(n); if (b.textContent !== t) { b.textContent = t; b.setAttribute("aria-label", n + " new alerts"); } };
+  put(document.getElementById("vMenu"));
+  put([...document.querySelectorAll("#bzmenu .mi")].find((e) => /Alerts & automations/.test(e.textContent)));
+}
+
 async function form(t, el, cid) {
   const slot = el.querySelector(".ba-slot");
   slot.innerHTML = `<div class="ba-more"><p>Loading…</p></div>`;
@@ -1010,6 +1068,10 @@ async function form(t, el, cid) {
         const p = [...slot.querySelectorAll('.ba-picks[data-f="phones"] input:checked')].map((x) => x.value);
         if (!p.length) return bad("Pick at least one phone first.");
         msg.className = "ba-msg ba-ok"; msg.textContent = "Sending…";
+        if (hass().states["script.huso_test_alert"]) {
+          await callHome("script", "turn_on", { entity_id: "script.huso_test_alert", variables: { phones: p, title: homeName() + ": test", message: `This is how "${t.title}" alerts will arrive.` } });
+          msg.textContent = "Sending in 10 seconds. Close the app now to see it arrive on your phone."; return;
+        }
         const r = await Promise.allSettled(p.map((s) => callHome("notify", s, { title: homeName() + ": test", message: `This is how "${t.title}" alerts will arrive.` })));
         const no = r.filter((x) => x.status === "rejected"), who = (ok) => p.filter((_, i) => (r[i].status === "fulfilled") === ok).map((x) => (list.find((l) => l.id === x) || {}).label || x).join(" and ");
         if (no.length === p.length) throw no[0].reason;
@@ -1099,6 +1161,7 @@ export function install() {
   else { btn.style.cssText = "position:fixed;z-index:20;right:16px;bottom:120px"; document.body.appendChild(btn); }
   window.__bushbyAutomations = { open, close, STD };
   showArriving();
+  askHost(); badges(); B.onHass(badges); document.addEventListener("click", () => setTimeout(badges, 120), true);
   // Quick access page (lights, plugs, hoover) and the Hot tub page live in their own files beside this one,
   // then the phone menu, which tidies the top buttons (it needs the Quick and Automations buttons to exist first)
   if (B.demo) return; // customer preview page: no other modules beside it
