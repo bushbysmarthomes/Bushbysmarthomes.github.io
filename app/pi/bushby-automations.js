@@ -64,6 +64,10 @@ const isPlug = (id) => isDomain("switch")(id) && visible(id) && !isGroup(id) && 
 const LIGHTS = (id) => (isDomain("light")(id) && visible(id) && !isGroup(id) && !/printer|chamber/i.test(nameOf(id))) || (isPlug(id) && LAMPISH.test(nameOf(id)));
 const PLUGS = isPlug;
 const LIGHTS_PLUGS = (id) => LIGHTS(id) || PLUGS(id);
+// Not garage doors or gates: nobody should find one opened by itself.
+const EXTRA = (id) => visible(id) && !isGroup(id) && (isDomain("fan", "humidifier", "vacuum", "lock")(id) || (isDomain("cover")(id) && !["garage", "gate", "door"].includes(dc(id)) && !/garage|gate/i.test(nameOf(id))) || (isDomain("media_player")(id) && dc(id) === "tv" && !/\bcast\b/i.test(nameOf(id))));
+const THINGS = (id) => LIGHTS_PLUGS(id) || EXTRA(id);
+const thingHint = (id) => ({ cover: " (opens and closes)", vacuum: " (cleans)", lock: " (locks, never unlocks)" }[id.split(".")[0]] || "");
 const MOTION = bs("motion", "occupancy", "presence");
 const DOORS = bs("door", "window", "opening", "garage_door");
 const WINDOWS = bs("window", "door", "opening");
@@ -87,7 +91,18 @@ const people = () => !!hass().states["zone.home"];
 
 // ---------- building blocks ----------
 const mins = (n) => ({ hours: Math.floor(n / 60), minutes: n % 60, seconds: 0 });
-const turn = (on, ids) => ({ action: on ? "homeassistant.turn_on" : "homeassistant.turn_off", target: { entity_id: ids } });
+// On and off in each kind of device's own words. A lock is only ever locked.
+const OWN = { cover: ["cover.open_cover", "cover.close_cover"], vacuum: ["vacuum.start", "vacuum.return_to_base"], lock: ["lock.lock", null] };
+const turn = (on, ids) => {
+  const by = {}; for (const id of ids) { const d = String(id).split(".")[0], k = OWN[d] ? d : ""; (by[k] = by[k] || []).push(id); }
+  const acts = Object.keys(by).map((k) => { const a = k ? OWN[k][on ? 0 : 1] : on ? "homeassistant.turn_on" : "homeassistant.turn_off"; return a && { action: a, target: { entity_id: by[k] } }; }).filter(Boolean);
+  return acts.length === 1 ? acts[0] : { sequence: acts };
+};
+// "switch on Hall lamp and open Kitchen blind"
+const doing = (on, ids) => {
+  const g = {}; for (const id of ids) { const d = id.split(".")[0], w = d === "cover" ? (on ? "open" : "close") : d === "vacuum" ? (on ? "start" : "send home") : d === "lock" ? (on ? "lock" : "") : on ? "switch on" : "switch off"; if (w) (g[w] = g[w] || []).push(id); }
+  return Object.keys(g).map((w) => w + " " + joined(g[w])).join(", ").replace(/, ([^,]*)$/, " and $1") || "do nothing (Huso never unlocks)";
+};
 const tell = (f, title, message, tag, urgent) => (f.phones || []).map((p) => ({
   action: "notify." + p, continue_on_error: true,
   data: { title: homeName() + ": " + title, message, data: Object.assign({ tag }, urgent ? { priority: "high", ttl: 0 } : {}) },
@@ -198,9 +213,9 @@ function customHint(f) {
   return "";
 }
 function customSummary(f) {
-  const n = +f.mins, on = f.act === "Switch on", secs = f.devices && f.devices.length ? joined(f.devices) : "what you pick below";
+  const n = +f.mins, on = f.act === "Switch on", secs = f.devices && f.devices.length ? doing(on, f.devices) : `switch ${on ? "on" : "off"} what you pick below`;
   const verb = (WHEN(f.sensor)[f.when] || "").toLowerCase();
-  let t = `When ${sayName(f.sensor)} ${verb}${isLevel(f) ? " " + withUnit(f.level === "" ? "…" : +f.level, f.sensor) : ""}${n ? ` for ${n} min` : ""}${onlyWhen(f)}, switch ${on ? "on" : "off"} ${secs}.`;
+  let t = `When ${sayName(f.sensor)} ${verb}${isLevel(f) ? " " + withUnit(f.level === "" ? "…" : +f.level, f.sensor) : ""}${n ? ` for ${n} min` : ""}${onlyWhen(f)}, ${secs}.`;
   if (f.back) t += isLevel(f) ? ` Switch ${on ? "off" : "on"} again ${f.when === "above" ? "below" : "above"} ${withUnit(f.backlevel === "" ? "…" : +f.backlevel, f.sensor)}${n ? ` for ${n} min` : ""}${whoOf(f) ? ", or " + whoOf(f).end : ""}.` : ` Switch ${on ? "off" : "on"} again ${+f.backmins ? +f.backmins + " min after it" : "when it"} ${(WHEN(f.sensor)[f.when === "on" ? "off" : "on"] || "").toLowerCase()}${whoOf(f) ? ", or " + whoOf(f).end : ""}.`;
   if (capOf(f)) t += ` Never on for more than ${f.cap}, whoever switched it on.`;
   return t;
@@ -568,7 +583,7 @@ const STD = [
 
   // ---- Automations ----
   // Matt, 16 Dec 2026: add your own, e.g. humidity goes above 60% -> the dehumidifier's plug comes on.
-  { key: "custom", kind: "auto", icon: "custom", title: "Custom automation", multi: true, addLabel: "Add an automation", needs: () => has(CUSTOM_SENSOR)() && has(LIGHTS_PLUGS)(),
+  { key: "custom", kind: "auto", icon: "custom", title: "Custom automation", multi: true, addLabel: "Add an automation", needs: () => has(CUSTOM_SENSOR)() && has(THINGS)(),
     desc: "Pick a sensor, what it has to do, and what should switch on or off. For example: when the bathroom goes above 60% humidity, switch on the dehumidifier's plug.",
     fields: [{ id: "name", label: "Name", type: "text", def: "", hint: "e.g. Dehumidifier" },
       { id: "sensor", label: "When this sensor", type: "entity", filter: CUSTOM_SENSOR, group: sensorGroup, groups: ["Humidity", "Temperature", "Air quality (CO₂)", "Doors and windows", "Movement", "Leaks", "Power"] },
@@ -576,7 +591,7 @@ const STD = [
       { id: "level", label: "Level", type: "number", unit: "%", def: 60, skip: (v) => !isLevel(v) },
       { id: "mins", label: "For at least (0 = straight away)", type: "number", unit: "minutes", def: 5, min: 0, max: 720 },
       { id: "act", label: "Then", type: "select", options: ["Switch on", "Switch off"], def: "Switch on" },
-      { id: "devices", label: "Plugs and lights", type: "entities", filter: LIGHTS_PLUGS, pre: () => false, min: 1 },
+      { id: "devices", label: "What to switch", type: "entities", filter: THINGS, pre: () => false, min: 1 },
       { id: "back", label: "Switch back afterwards", type: "check", def: true },
       { id: "backlevel", label: "Switch back once it's below", type: "number", unit: "%", def: 55, skip: (v) => !v.back || !isLevel(v) },
       { id: "backmins", label: "Switch back after", type: "number", unit: "minutes", def: 2, min: 0, max: 720, skip: (v) => !v.back || isLevel(v) },
@@ -613,9 +628,9 @@ const STD = [
       conditions: [{ condition: "or", conditions: [{ condition: "and", conditions: [tpl("trigger.id != 'start'"), ...(f.dark ? [{ condition: "state", entity_id: "sun.sun", state: "below_horizon" }] : [])] }, tpl("trigger.id == 'start' and recent")] }],
       actions: [{ if: [{ condition: "trigger", id: "start" }], then: [{ wait_template: `{{ is_state('${f.sensor}', 'off') }}`, timeout: "04:00:00", continue_on_timeout: true }, { delay: mins(+f.mins) }, only(`is_state('${f.sensor}', 'off')`), turn(false, f.lights), { stop: "Finished after a restart" }] },
         turn(true, f.lights), { wait_for_trigger: [{ trigger: "state", entity_id: f.sensor, to: "off", for: mins(+f.mins) }] }, turn(false, f.lights)], mode: "restart" }) },
-  { key: "timer", kind: "auto", icon: "timer", title: "Lights and plugs on a timer", multi: true, also: /timer/i, needs: has(LIGHTS_PLUGS),
+  { key: "timer", kind: "auto", icon: "timer", title: "Lights and plugs on a timer", show: "Lights, plugs and more on a timer", multi: true, also: /timer/i, needs: has(THINGS),
     desc: "Switch lights or plugs on and off at set times, on the days you choose. Add as many timers as you like.",
-    fields: [{ id: "name", label: "Name", type: "text", def: "Evening lamps" }, { id: "devices", label: "Lights and plugs", type: "entities", filter: LIGHTS_PLUGS, pre: () => false, min: 1 }, { id: "on", label: "On at (leave empty to only switch off)", type: "time", def: "17:00", optional: true }, { id: "off", label: "Off at (leave empty to only switch on)", type: "time", def: "23:00", optional: true }, { id: "days", label: "Days", type: "select", options: Object.keys(DAYS), def: "Every day" }],
+    fields: [{ id: "name", label: "Name", type: "text", def: "Evening lamps" }, { id: "devices", label: "What to switch", type: "entities", filter: THINGS, pre: () => false, min: 1 }, { id: "on", label: "On at (leave empty to only switch off)", type: "time", def: "17:00", optional: true }, { id: "off", label: "Off at (leave empty to only switch on)", type: "time", def: "23:00", optional: true }, { id: "days", label: "Days", type: "select", options: Object.keys(DAYS), def: "Every day" }],
     title2: (f) => f.name, check: (f) => (f.on || f.off ? "" : "Fill in at least one time."),
     build: (f) => ({ triggers: [...(f.on ? [{ trigger: "time", at: f.on + ":00", id: "on" }] : []), ...(f.off ? [{ trigger: "time", at: f.off + ":00", id: "off" }] : []), START],
       variables: { missed: missed([...(f.on ? [["on", clock(f.on), DAYS[f.days]]] : []), ...(f.off ? [["off", clock(f.off), dayAfter(f.days, f.on, f.off)]] : [])], 5, { on: f.off ? 0 : 2, off: 6 }) }, conditions: dayOrMissed(f.days, f.off ? dayAfter(f.days, f.on, f.off) : null), // with no off time, a missed on is only caught up for 2 hours
@@ -889,7 +904,7 @@ function card(t) {
   const isOpen = openId === t.key || (openId || "").startsWith("new:" + t.key) || ins.some((id) => openId === cfgId(id));
   const subs = t.multi ? `<div class="ba-subs">${ins.map((id) => `<div class="ba-sub" data-sub="${esc(cfgId(id))}"><button class="ba-name" type="button" data-edit="${esc(cfgId(id))}"><b>${esc(nameOf(id).replace(t.title + ": ", ""))}</b><small>${lastLine(t, id)} · tap to change</small></button><button class="ba-sw" type="button" role="switch" aria-checked="${hass().states[id].state === "on"}" aria-label="${esc(nameOf(id))}" data-ent="${esc(id)}"></button></div>`).join("")}<button class="ba-btn add" type="button" data-new>+ ${t.addLabel || (ins.length ? "Add another" : "Set one up")}</button></div>` : "";
   return `<div class="ba-item${on ? " on" : ""}" data-k="${t.key}">
-    <div class="ba-row"><span class="ba-ico">${icon(t.icon)}</span><button class="ba-name" type="button" data-toggle aria-expanded="${isOpen && !t.multi}"><b>${esc(t.title)}</b><small>${t.multi || !ins.length ? status : pausedItem(ins[0]) ? lastLine(t, ins[0]) : on && (t.kind === "alert" || didCache) ? "On · " + lastLine(t, ins[0]) : status}${t.multi ? "" : " · settings"}</small></button>${sw}</div>
+    <div class="ba-row"><span class="ba-ico">${icon(t.icon)}</span><button class="ba-name" type="button" data-toggle aria-expanded="${isOpen && !t.multi}"><b>${esc(t.show && has(EXTRA)() ? t.show : t.title)}</b><small>${t.multi || !ins.length ? status : pausedItem(ins[0]) ? lastLine(t, ins[0]) : on && (t.kind === "alert" || didCache) ? "On · " + lastLine(t, ins[0]) : status}${t.multi ? "" : " · settings"}</small></button>${sw}</div>
     ${subs}<div class="ba-slot"></div></div>`;
 }
 function wireCard(t) {
@@ -1069,17 +1084,17 @@ async function whatHappened() {
     const out = {}, want = new Set();
     try {
       for (const t of STD) if (t.kind === "auto") for (const id of instances(t.key)) {
-        const v = (await current(cfgId(id))) || {}, d = [].concat(...Object.values(v)).filter((x) => /^(light|switch)\./.test(x));
+        const v = (await current(cfgId(id))) || {}, d = [].concat(...Object.values(v)).filter((x) => /^(light|switch|fan|humidifier|cover|vacuum|lock|media_player)\./.test(x));
         if (d.length) { out[id] = { n: 0 }; d.forEach((x) => want.add(x)); }
       }
       if (want.size) for (const e of await hass().callWS({ type: "logbook/get_events", start_time: new Date(Date.now() - 7 * 864e5).toISOString(), entity_ids: [...want] }))
-        if (out[e.context_entity_id] && /^(on|off)$/.test(e.state)) { const o = out[e.context_entity_id]; o.n++; if (!(o.at > e.when * 1000)) { o.at = e.when * 1000; o.state = e.state; o.what = e.entity_id; } }
+        if (out[e.context_entity_id] && normState(e.entity_id, e.state)) { const o = out[e.context_entity_id]; o.n++; if (!(o.at > e.when * 1000)) { o.at = e.when * 1000; o.state = normState(e.entity_id, e.state); o.what = e.entity_id; } }
       didCache = out; didAt = Date.now();
     } catch (e) { didCache = null; }
     didBusy = null; return didCache;
   })());
 }
-const didText = (id, o) => (o ? (o.at ? `${nameOf(o.what)} ${o.state} ${whenWas(o.at)}` : "Nothing switched in the last 7 days") : ago((hass().states[id] || { attributes: {} }).attributes.last_triggered));
+const didText = (id, o) => (o ? (o.at ? `${nameOf(o.what)} ${{ cover: { on: "opened", off: "closed" }, lock: { on: "locked", off: "unlocked" }, vacuum: { on: "started", off: "finished" } }[o.what.split(".")[0]]?.[o.state] || o.state} ${whenWas(o.at)}` : "Nothing switched in the last 7 days") : ago((hass().states[id] || { attributes: {} }).attributes.last_triggered));
 async function fillLast() {
   if (!sheet || tab !== "auto") return;
   const all = await whatHappened(); if (!sheet || !all) return;
@@ -1127,8 +1142,8 @@ async function flip(t, id, sw, host, el) {
 // "In the last 7 days this would have happened 3 times": plays the sensor's own history through the choices on screen.
 // spans: [from, to, state] in ms; a sensor that was offline keeps its last reading, as it does for the real thing.
 const histCache = {};
-function history(id) {
-  const days = dc(id) === "power" ? 2 : 7, key = id + Math.floor(Date.now() / 6e5);
+function history(id, want) {
+  const days = want || (dc(id) === "power" ? 2 : 7), key = id + days + Math.floor(Date.now() / 6e5);
   return histCache[key] || (histCache[key] = (async () => {
     const t0 = Date.now() - days * 864e5, r = await hass().callWS({ type: "history/history_during_period", start_time: new Date(t0).toISOString(), entity_ids: [id], minimal_response: true, no_attributes: true, significant_changes_only: false });
     const out = [];
@@ -1183,30 +1198,55 @@ function lookLine(el, alert) {
   };
 }
 
-// ---------- "spots your habits" (Matt, 16 Dec 2026) ----------
-// Looks at what people switched by hand in the last 10 days, in this home's own logbook, and offers to do it for them.
-// It's worked out here on the screen each time: nothing is stored and nothing leaves the home.
+// ---------- "spots your habits" (Matt, 16 Dec 2026; "thought it would spot all habits", the same day) ----------
 // Off until somebody in the home switches it on (Matt: "it has to have an option to activate it. Some people won't want it").
-// The switch is kept on the hub, so it's the same for everyone in the home. While it's off the logbook isn't read.
+// The switch is kept on the hub, so it's the same for everyone in the home. While it's off nothing is looked at.
+// Looks at what people did by hand in the last 10 days, in this home's own logbook and history, and offers to do it for them:
+//   time   things switched, opened, locked or started at the same time most days
+//   leave  things switched off on the way out, and arrive: lights switched on after getting home in the dark
+//   after  things switched just after a door opens or closes, or somebody moves
+//   level  plugs and fans switched when a room gets damp, stuffy, hot or cold
+//   heat   radiators turned up and down by hand at the same times
+// It's worked out here on the screen each time: nothing is stored and nothing leaves the home.
 // Homes only. In a holiday let those would be the guests' habits, so it never looks.
-const HAB_DAYS = 10, HAB_WIN = 20; // minutes either side
+const HAB_DAYS = 10, HAB_WIN = 20, DAY = 864e5; // minutes either side of the usual time
 const dayStart = 4 * 60; // a late night belongs to the day before
-// events: [{when (s), entity_id, state, context_user_id, context_domain}] in time order. Returns offers, best first.
-function findHabits(events, now) {
-  const by = {}, prev = {}, active = new Set();
+const median = (l) => [...l].sort((a, b) => a - b)[Math.floor((l.length - 1) / 2)];
+// One word for what a device did, whatever kind it is. null: not something to copy.
+function normState(id, s) {
+  const d = id.split(".")[0];
+  if (d === "cover") return /^open/.test(s) ? "on" : /^clos/.test(s) ? "off" : null;
+  if (d === "lock") return s === "locked" ? "on" : s === "unlocked" ? "off" : null;
+  if (d === "vacuum") return s === "cleaning" ? "on" : /^(docked|idle|returning)$/.test(s) ? "off" : null;
+  if (d === "media_player") return s === "off" || s === "standby" ? "off" : /^(on|idle|playing|paused|buffering)$/.test(s) ? "on" : null;
+  return /^(on|off)$/.test(s) ? s : null;
+}
+// What people did: [{id, act, t (ms), k (day), m (minutes after 04:00), wd, hand, user, v}]
+const stamp = (t) => { const d = new Date(t), day = new Date(t - dayStart * 6e4); return { t, m: (d.getHours() * 60 + d.getMinutes() - dayStart + 1440) % 1440, k: day.toDateString(), wd: (day.getDay() + 6) % 7 }; };
+function readActs(events) {
+  const prev = {}, acts = [];
   for (const e of events) {
-    const was = prev[e.entity_id]; prev[e.entity_id] = e.state;
-    if (!/^(on|off)$/.test(e.state) || was === "unavailable" || was === "unknown" || was === e.state) continue; // a device coming back isn't somebody switching it
-    const d = new Date(e.when * 1000), m = (d.getHours() * 60 + d.getMinutes() - dayStart + 1440) % 1440, day = new Date(e.when * 1000 - dayStart * 6e4), k = day.toDateString();
-    const hand = !/^(automation|script)$/.test(e.context_domain || "") && !e.context_entity_id;
-    const x = { m, k, wd: (day.getDay() + 6) % 7, user: !!e.context_user_id };
-    const b = (by[e.entity_id + "|" + e.state] = by[e.entity_id + "|" + e.state] || { hand: [], auto: [] });
-    (hand ? b.hand : b.auto).push(x); if (hand && x.user) active.add(k + "|" + x.wd);
+    const s = normState(e.entity_id, e.state), was = prev[e.entity_id];
+    if (s === null) { if (/^(unavailable|unknown)$/.test(e.state)) prev[e.entity_id] = "gone"; continue; }
+    prev[e.entity_id] = s; if (was === s) continue;
+    if (was === "gone") continue; // a device coming back isn't somebody switching it
+    acts.push(Object.assign({ id: e.entity_id, act: s, hand: !/^(automation|script)$/.test(e.context_domain || "") && !e.context_entity_id, user: !!e.context_user_id }, stamp(e.when * 1000)));
   }
-  const days = [...active].map((s) => +s.split("|")[1]), count = (f) => days.filter(f).length, found = [];
-  const KINDS = [["Every day", () => true], ["Weekdays", (w) => w < 5], ["Weekends", (w) => w > 4]];
+  // The same minute again and again with nobody's name on it: a timer inside the device.
+  for (const x of acts) if (x.hand && !x.user) {
+    const like = acts.filter((y) => y.hand && !y.user && y.id === x.id && y.act === x.act && Math.abs(y.m - x.m) <= HAB_WIN), same = like.filter((y) => Math.abs(y.m - x.m) <= 1);
+    x.machine = new Set(same.map((y) => y.k)).size >= 3 && same.length >= like.length * 0.7;
+  }
+  for (const x of acts) if (x.machine) x.hand = false;
+  return acts;
+}
+const kindOfThing = (id) => { const d = id.split(".")[0]; return ["cover", "lock", "vacuum"].includes(d) ? d : ""; };
+const KINDS = [["Every day", () => true], ["Weekdays", (w) => w < 5], ["Weekends", (w) => w > 4]];
+function findTimes(acts) {
+  const by = {}; for (const x of acts) { const b = (by[x.id + "|" + x.act] = by[x.id + "|" + x.act] || { hand: [], auto: [] }); (x.hand ? b.hand : b.auto).push(x); }
+  const days = [...new Set(acts.filter((x) => x.hand).map((x) => x.k + "|" + x.wd))].map((s) => +s.split("|")[1]), count = (f) => days.filter(f).length, found = [];
   for (const key of Object.keys(by)) {
-    const [id, state] = key.split("|"), { hand, auto } = by[key]; let best = null;
+    const [id, state] = key.split("|"), { hand, auto } = by[key]; let best = null; if (!worthIt({ ids: [id], state })) continue;
     for (const [name, f] of KINDS) {
       const h = hand.filter((x) => f(x.wd)), all = count(f); if (all < 3) continue;
       if (name === "Every day" && (!count((w) => w > 4) || !h.some((x) => x.wd > 4))) continue; // never seen at a weekend: don't claim it
@@ -1214,33 +1254,89 @@ function findHabits(events, now) {
         const near = {}; for (const x of h) if (Math.abs(x.m - c.m) <= HAB_WIN && !(near[x.k] && Math.abs(near[x.k].m - c.m) <= Math.abs(x.m - c.m))) near[x.k] = x;
         const l = Object.values(near), ms = l.map((x) => x.m).sort((a, b) => a - b), n = l.length;
         if (n < 3 || n / all < 0.6 || ms[n - 1] - ms[0] < 3) continue; // on the dot every time: a timer somewhere already does it
-        const mid = ms[Math.floor((n - 1) / 2)], score = n * (n / all);
+        const mid = median(ms), score = n * (n / all);
         if (auto.filter((x) => f(x.wd) && Math.abs(x.m - mid) <= 45).length >= 2) continue; // an automation here already does it
-        if (!best || score > best.score + 0.01) best = { ids: [id], state, days: name, m: mid, n, all, score };
+        if (!best || score > best.score + 0.01) best = { ids: [id], state, days: name, m: mid, n, all, score, v: l[0].v === undefined ? undefined : Math.round(median(l.map((x) => x.v)) * 2) / 2 };
       }
     }
     if (best) found.push(best);
   }
-  // switched together: one offer
+  // done together: one offer
   found.sort((a, b) => b.score - a.score); const out = [];
-  for (const h of found) { const g = out.find((o) => o.state === h.state && o.days === h.days && Math.abs(o.m - h.m) <= 10); if (g) { g.ids.push(...h.ids); g.n = Math.min(g.n, h.n); } else out.push(h); }
+  for (const h of found) { const g = out.find((o) => o.state === h.state && o.days === h.days && o.v === h.v && kindOfThing(o.ids[0]) === kindOfThing(h.ids[0]) && Math.abs(o.m - h.m) <= 10); if (g) { g.ids.push(...h.ids); g.n = Math.min(g.n, h.n); } else out.push(h); }
   const hm = (m) => { const t = (Math.round((m + dayStart) / 5) * 5) % 1440; return String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0"); };
-  const res = out.filter((o) => o.m < 1200).map((o) => ({ ids: o.ids, state: o.state, days: o.days, at: hm(o.m), n: o.n, all: o.all })); // 00:00 to 04:00 is left alone: which day it belongs to isn't clear
+  const res = out.filter((o) => o.m < 1200).map((o) => ({ kind: "time", ids: o.ids, state: o.state, days: o.days, at: hm(o.m), n: o.n, all: o.all, v: o.v })); // 00:00 to 04:00 is left alone: which day it belongs to isn't clear
   // on and off at their usual times: one timer
   const same = (a, b) => a.days === b.days && [...a.ids].sort().join() === [...b.ids].sort().join();
-  for (const o of res) if (o.state === "on") { const p = res.find((x) => x.state === "off" && same(x, o) && x.at > o.at); if (p) { o.off = p.at; o.n = Math.min(o.n, p.n); p.drop = true; } }
+  for (const o of res) if (o.state === "on") { const p = res.find((x) => x.state === "off" && same(x, o) && x.at > o.at); if (p) { o.off = p.at; o.offv = p.v; o.n = Math.min(o.n, p.n); p.drop = true; } }
   return res.filter((x) => !x.drop);
 }
+const findHabits = (events) => findTimes(readActs(events));
+// Some things aren't Huso's to do by itself.
+const worthIt = (h) => { const d = h.ids[0].split(".")[0]; return d === "lock" ? h.state === "on" : d === "vacuum" ? h.state === "on" : d === "media_player" ? h.state === "off" : true; }; // never unlocks, and never starts the TV
+// Things done just after something else happened. sensors: [{id, spans, motion}] with spans [from, to, "on"/"off"].
+const stateAt = (acts, id, t) => { let s = null; for (const x of acts) { if (x.t >= t) break; if (x.id === id) s = x.act; } return s; };
+function findAfter(acts, id, act, sensors) {
+  const h = acts.filter((x) => x.id === id && x.act === act && x.hand); let best = null;
+  if (h.length < 4 || new Set(h.map((x) => x.k)).size < 3) return null;
+  for (const s of sensors) for (const when of s.motion ? ["on"] : ["on", "off"]) {
+    const edges = s.spans.slice(1).filter((x) => x[2] === when).map((x) => x[0]).filter((t) => stateAt(acts, id, t) !== act), hit = new Set(), days = new Set(); let tries = 0, last = -1e15;
+    for (const t of edges) { const a = h.find((x) => x.t >= t && x.t - t <= 18e4); if (a) { if (!hit.has(a.t)) { hit.add(a.t); days.add(a.k); tries++; } last = t; } else if (t - last > 6e5) { tries++; last = t; } }
+    const n = hit.size; if (n < 4 || days.size < 3 || n / h.length < 0.6 || n / tries < 0.6 || acts.filter((x) => x.id === id && x.act === act && !x.hand && edges.some((t) => x.t >= t && x.t - t <= 18e4)).length >= 2) continue;
+    const score = (n / tries) * (n / h.length) + (s.motion ? 0 : 0.05); if (!best || score > best.score) best = { kind: "after", ids: [id], state: act, sensor: s.id, when, n, all: tries, score };
+  }
+  return best;
+}
+// Things switched when a reading is unusually high or low. sensors: [{id, spans, near (same room), step}]
+function findLevel(acts, id, act, sensors) {
+  const h = acts.filter((x) => x.id === id && x.act === act && x.hand); let best = null;
+  if (h.length < 3 || new Set(h.map((x) => x.k)).size < 3 || acts.filter((x) => x.id === id && x.act === act && !x.hand).length >= 2) return null;
+  for (const s of sensors) {
+    const num = s.spans.map(([a, b, v]) => [a, b, +v]).filter((x) => !isNaN(x[2])), total = num.reduce((t, x) => t + x[1] - x[0], 0); if (total < 2 * DAY) continue;
+    const at = h.map((x) => num.find(([a, b]) => x.t >= a && x.t < b)).filter(Boolean).map((x) => x[2]); if (at.length < 3 || at.length < h.length * 0.8) continue;
+    for (const when of ["above", "below"]) {
+      const raw = when === "above" ? Math.min(...at) : Math.max(...at); let level = when === "above" ? Math.floor(raw / s.step) * s.step : Math.ceil(raw / s.step) * s.step; if (level === raw) level += when === "above" ? -s.step : s.step;
+      const yes = (v) => (when === "above" ? +v > level : +v < level), hits = stretches(s.spans, yes), share = hits.reduce((t, [a, b]) => t + b - a, 0) / total; if (share > (s.near ? 0.25 : 0.1)) continue; // it's like that too often to be the reason
+      const eps = []; for (const [a, b] of hits) { const p = eps[eps.length - 1]; if (p && a - p[1] < 18e5) p[1] = b; else eps.push([a, b]); } // short dips are the same spell
+      const n = eps.filter(([a, b]) => h.some((x) => x.t >= a && x.t < b)).length; if (n < 3 || n / eps.length < 0.6) continue;
+      const score = n / eps.length - share + (s.near ? 0.1 : 0); if (!best || score > best.score) best = { kind: "level", ids: [id], state: act, sensor: s.id, when, level, n, all: eps.length, score };
+    }
+  }
+  return best;
+}
+// Going out and getting home. home: spans [from, to, "on" (somebody in) / "off"], made from the phones.
+// Short blips are dropped: a phone's location jumps about.
+const steady = (spans) => { const o = []; for (const x of spans) { const p = o[o.length - 1]; if (p && (p[2] === x[2] || x[1] - x[0] < 3e5)) p[1] = x[1]; else o.push([...x]); } return o; };
+function findTrip(acts, id, act, home) {
+  const out = act === "off", from = out ? -12e5 : -12e4, to = out ? 3e5 : 6e5; // the phone notices leaving some minutes late
+  const mine = acts.filter((x) => x.id === id && x.act === act), days = new Set(); let n = 0, tries = 0, auto = 0;
+  for (const [t, , s] of steady(home).slice(1)) {
+    if (s !== (out ? "off" : "on") || stateAt(acts, id, t + from) === act) continue; // already off (or on): nothing to do
+    const x = mine.find((a) => a.t >= t + from && a.t <= t + to), hr = new Date(t).getHours(); if (!out && hr >= 8 && hr < 16) continue;
+    if (x && !x.hand) { auto++; continue; } tries++; if (x) { n++; days.add(x.k); }
+  }
+  return n >= 4 && days.size >= 3 && n / tries >= 0.6 && auto < 2 ? { kind: out ? "leave" : "arrive", ids: [id], state: act, n, all: tries, score: n / tries } : null;
+}
+// The same thing for several devices is one offer.
+function together(l) { const o = []; for (const h of l) { const g = o.find((x) => x.kind === h.kind && x.state === h.state && x.sensor === h.sensor && x.when === h.when && x.level === h.level && kindOfThing(x.ids[0]) === kindOfThing(h.ids[0])); if (g) { g.ids.push(...h.ids); g.n = Math.min(g.n, h.n); g.all = Math.min(g.all, h.all); } else o.push(Object.assign({}, h, { ids: [...h.ids] })); } return o; }
+// Radiators turned up and down by hand: the same clock habits, with the temperature that was set.
+function heatActs(rows, busy) { // rows: {id: [[ms, set temperature or null]]}, busy: times a heating automation ran
+  const acts = [];
+  for (const id of Object.keys(rows)) { let was = null; for (const [t, v] of rows[id]) { if (v === null) { was = null; continue; } if (was !== null && v !== was) acts.push(Object.assign({ id, act: v > was ? "on" : "off", v, user: true, hand: !busy.some((b) => Math.abs(b - t) < 9e4) }, stamp(t))); was = v; } }
+  return acts.sort((a, b) => a.t - b.t);
+}
+
+const NO_THANKS = "huso:no-habit:" + location.host;
 // never offered to switch ON by itself: things that get hot (switching them off is fine)
 const HOT = /\biron\b|_iron\b|heater|radiator|fire|oven|hob|cook|grill|toast|kettle|fry|hair|straighten|curl|tong|blanket|candle|solder|sauna|tub|3d.?print/i;
-const NO_THANKS = "huso:no-habit:" + location.host;
-const habitKey = (h) => h.state + h.days + h.at.slice(0, 2) + [...h.ids].sort().join();
+const habitKey = (h) => [h.kind, h.state, h.days, (h.at || "").slice(0, 2), h.sensor, h.when, [...h.ids].sort().join()].join("|");
 const refused = () => { try { return JSON.parse(localStorage.getItem(NO_THANKS)) || []; } catch (e) { return []; } };
 let habCache = null, habAt = 0;
 const SPOT = "input_boolean.huso_spot_habits";
 let spotDemo = false;
 const spotOn = () => (B.demo ? spotDemo : (hass().states[SPOT] || {}).state === "on");
-const spotCard = () => (isLet() || !ents(LIGHTS_PLUGS).length ? "" : `<div class="ba-item ba-spot${spotOn() ? " on" : ""}"><div class="ba-row"><span class="ba-ico">${icon("past")}</span><div class="ba-name" style="cursor:default"><b>Spot my habits</b><small>${spotOn() ? "On. Offers show at the top of this page. Nothing leaves your home." : "Off. Notices lights you switch at the same time most days and offers to do it for you."}</small></div><button class="ba-sw" type="button" role="switch" aria-checked="${spotOn()}" aria-label="Spot my habits"></button></div></div>`);
+const spotCan = () => !isLet() && (ents((id) => THINGS(id) && !isDomain("media_player")(id)).length > 0 || ents(CLIM).length > 0);
+const spotCard = () => (!spotCan() ? "" : `<div class="ba-item ba-spot${spotOn() ? " on" : ""}"><div class="ba-row"><span class="ba-ico">${icon("past")}</span><div class="ba-name" style="cursor:default"><b>Spot my habits</b><small>${spotOn() ? "On. Offers show at the top of this page. Nothing leaves your home." : "Off. Notices what you do by hand again and again, and offers to do it for you."}</small></div><button class="ba-sw" type="button" role="switch" aria-checked="${spotOn()}" aria-label="Spot my habits"></button></div></div>`);
 function wireSpot() {
   const el = sheet.querySelector(".ba-spot"), sw = el && el.querySelector(".ba-sw"); if (!sw) return;
   sw.onclick = async () => {
@@ -1256,39 +1352,90 @@ function wireSpot() {
     } catch (err) { sw.disabled = false; sw.setAttribute("aria-checked", String(!on)); say(el, adminMsg(err, "change")); }
   };
 }
+async function lookAtHome() {
+  const since = new Date(Date.now() - HAB_DAYS * DAY).toISOString(), ids = ents((id) => THINGS(id) && !isDomain("media_player")(id)), out = []; // not the TV: it drops on and off the network all day
+  if (ids.length) {
+    const acts = readActs(await hass().callWS({ type: "logbook/get_events", start_time: since, entity_ids: ids })), trips = [], phones = new Set(); let home = null;
+    for (const id of Object.keys(hass().states)) if (id.startsWith("person.")) for (const d of (hass().states[id].attributes || {}).device_trackers || []) phones.add(d);
+    if (phones.size) { // somebody is in when any phone says home
+      const l = (await Promise.all([...phones].slice(0, 12).map((d) => history(d, HAB_DAYS).catch(() => [])))).filter((x) => x.length), cuts = [...new Set(l.flatMap((x) => x.map((y) => y[0])))].sort((a, b) => a - b);
+      if (l.length) home = cuts.map((t, i) => [t, cuts[i + 1] || Date.now(), l.some((x) => x.some(([a, b, v]) => t >= a && t < b && v === "home")) ? "on" : "off"]);
+    }
+    if (home) for (const id of ids) for (const state of ["off", "on"]) if (state === "off" ? LIGHTS_PLUGS(id) : LIGHTS(id)) { const h = findTrip(acts, id, state, home); if (h) trips.push(h); }
+    const trip = (id, state) => trips.some((t) => t.ids[0] === id && t.state === state), times = findTimes(acts.filter((x) => !trip(x.id, x.act))); out.push(...together(trips), ...times);
+    // only what the clock doesn't explain, and only what happened often enough to bother reading sensors for
+    const left = []; for (const id of ids) for (const state of ["on", "off"]) { const h = acts.filter((x) => x.id === id && x.act === state && x.hand); if (h.length >= 3 && new Set(h.map((x) => x.k)).size >= 3 && worthIt({ ids: [id], state }) && !trip(id, state) && !times.some((t) => t.ids.includes(id) && (t.state === state || t.off))) left.push([id, state]); }
+    if (left.length) {
+      const read = async (l, f) => (await Promise.all(l.map(async (id) => { try { const spans = await history(id, HAB_DAYS); return spans.length ? Object.assign({ id, spans }, f(id)) : null; } catch (e) { return null; } }))).filter(Boolean);
+      const seen = sensorChoices(), trig = await read(seen.filter((id) => DOORS(id) || MOTION(id)), (id) => ({ motion: MOTION(id) }));
+      const plug = (id) => !LIGHTS(id) && /^(switch|fan|humidifier)\./.test(id), lv = left.some(([id]) => plug(id)) ? await read(seen.filter((id) => scaleOf(id) && dc(id) !== "power"), (id) => ({ step: scaleOf(id).step })) : [];
+      const rest = []; for (const [id, state] of left) { const h = findAfter(acts, id, state, trig) || (plug(id) && findLevel(acts, id, state, lv.map((s) => Object.assign({ near: !!areaOf(id) && areaOf(s.id) === areaOf(id) }, s)))); if (h) rest.push(h); }
+      out.push(...together(rest));
+    }
+  }
+  const rads = ents(CLIM).slice(0, 15);
+  if (rads.length) {
+    const r = await hass().callWS({ type: "history/history_during_period", start_time: since, entity_ids: rads, minimal_response: false, no_attributes: false, significant_changes_only: false }), rows = {};
+    for (const id of rads) { let a = {}; rows[id] = ((r && r[id]) || []).map((x) => { const s = x.s !== undefined ? x.s : x.state; a = x.a || x.attributes || a; const v = a.temperature; return [(x.lc || x.lu) ? (x.lu || x.lc) * 1000 : Date.parse(x.last_updated), s === "unavailable" || s === "unknown" || v === undefined || v === null ? null : +v]; }); }
+    const run = autos().filter((id) => /heat|radiator|thermostat|warm|comfort|\beco\b|boiler|away|climate/i.test(nameOf(id))), busy = run.length ? (await hass().callWS({ type: "logbook/get_events", start_time: since, entity_ids: run })).map((e) => e.when * 1000) : [];
+    out.push(...findTimes(heatActs(rows, busy)).filter((h) => h.state === "on" && h.off && h.offv < h.v).map((h) => Object.assign(h, { kind: "heat" })));
+  }
+  return out;
+}
 async function habits() {
   if (B.demo || isLet() || !hass().states || !spotOn()) return [];
-  if (!habCache || Date.now() - habAt > 18e5) {
-    const ids = ents(LIGHTS_PLUGS); if (!ids.length) return [];
-    habCache = findHabits(await hass().callWS({ type: "logbook/get_events", start_time: new Date(Date.now() - HAB_DAYS * 864e5).toISOString(), entity_ids: ids }), Date.now()); habAt = Date.now();
-  }
-  // already on a timer here: nothing to offer
-  const timers = []; for (const id of instances("timer")) timers.push((await current(cfgId(id))) || {});
-  const mins = (t) => +t.slice(0, 2) * 60 + +t.slice(3), no = refused();
-  const free = (h) => h.ids.filter((id) => hass().states[id] && !(h.state === "on" && HOT.test(nameOf(id) + " " + id)) && !timers.some((v) => { const t = v[h.state]; return (v.devices || []).includes(id) && t && Math.abs(mins(t) - mins(h.at)) <= 45; }));
+  if (!habCache || Date.now() - habAt > 18e5) { habCache = await lookAtHome(); habAt = Date.now(); }
+  // already set up here: nothing to offer
+  const got = async (k) => { const l = []; for (const id of instances(k)) l.push((await current(cfgId(id))) || {}); return l; };
+  const timers = await got("timer"), heats = await got("heat_schedule"), customs = await got("custom"), aways = await got("away_off"), homes = await got("welcome"), no = refused();
+  const mins = (t) => +t.slice(0, 2) * 60 + +t.slice(3), close = (a, b) => a && b && Math.abs(mins(a) - mins(b)) <= 45;
+  const done = (h, id) => h.kind === "time" ? timers.some((v) => (v.devices || []).includes(id) && close(v[h.state], h.at)) : h.kind === "leave" ? aways.some((v) => (v.devices || []).includes(id)) : h.kind === "arrive" ? homes.some((v) => (v.lights || []).includes(id)) : h.kind === "heat" ? heats.some((v) => (v.heat || []).includes(id) && close(v.on, h.at)) : customs.some((v) => v.sensor === h.sensor && (v.devices || []).includes(id));
+  const free = (h) => h.ids.filter((id) => hass().states[id] && (h.kind === "heat" ? CLIM(id) : THINGS(id)) && !(h.kind !== "heat" && h.state === "on" && HOT.test(nameOf(id) + " " + id)) && !done(h, id));
   return habCache.map((h) => Object.assign({}, h, { ids: free(h) })).filter((h) => h.ids.length && !no.includes(habitKey(h)));
 }
 const few = (ids) => (ids.length < 4 ? joined(ids) : ids.slice(0, 2).map(nameOf).join(", ") + ` and ${ids.length - 2} more`);
 const DAYWORDS = { "Every day": "every day", Weekdays: "on weekdays", Weekends: "at weekends" };
-const habitVals = (h) => { const n = `${few(h.ids)} ${h.state} ${h.at}`; return { name: n.length > 40 ? `${nameOf(h.ids[0])} and ${h.ids.length - 1} more ${h.state} ${h.at}`.slice(0, 40) : n, devices: h.ids, on: h.state === "on" ? h.at : "", off: h.state === "off" ? h.at : h.off || "", days: h.days }; };
-let seed = null; // a half filled timer, for "Change it first"
+// What it does, in the right words: "goes on", "open", "starts cleaning", "gets locked"
+function does(ids, state) {
+  const s = ids.length > 1 ? "" : "s", k = kindOfThing(ids[0]);
+  return k === "cover" ? (state === "on" ? "open" + s : "close" + s) : k === "vacuum" ? `start${s} cleaning` : k === "lock" ? `get${s} locked` : `go${s ? "es" : ""} ${state}`;
+}
+const cut = (n) => (n.length > 40 ? n.slice(0, 39).trim() + "…" : n);
+// The words and the settings for one offer
+function offer(h) {
+  const who = few(h.ids), what = does(h.ids, h.state), many = h.ids.length > 1, when = DAYWORDS[h.days];
+  const kind = h.days === "Weekdays" ? "weekdays" : h.days === "Weekends" ? "weekend days" : "days", seen = `By hand on ${h.n} of the last ${h.all} ${kind} somebody was home.`, short = h.ids.length > 1 ? `${nameOf(h.ids[0])} and ${h.ids.length - 1} more` : nameOf(h.ids[0]);
+  const cover = kindOfThing(h.ids[0]) === "cover", off = cover ? "close" + (many ? "" : "s") : "off", on = cover ? "open" + (many ? "" : "s") : what;
+  if (h.kind === "time") return { std: "timer", title: `${who} usually ${on} around ${h.at}${h.off ? ` and ${off} around ${h.off}` : ""} ${when}`, small: seen, ask: `Want Huso to do it at ${h.at}${h.off ? ` and ${h.off}` : ""} ${when}?`, done: `${many ? "They" : "It"} ${on} at ${h.at}${h.off ? ` and ${off} at ${h.off}` : ""} ${when}`,
+    vals: { name: cut(`${short} ${cover ? (h.state === "on" ? "open" : "close") : kindOfThing(h.ids[0]) === "lock" ? "lock" : h.state} ${h.at}`), devices: h.ids, on: h.state === "on" ? h.at : "", off: h.state === "off" ? h.at : h.off || "", days: h.days } };
+  if (h.kind === "heat") return { std: "heat_schedule", title: `${who} usually go${many ? "" : "es"} up to ${h.v} °C around ${h.at} and down to ${h.offv} °C around ${h.off} ${when}`, small: seen.replace("By hand", "Turned by hand"), ask: "Want Huso to do it at those times?", done: `${h.v} °C from ${h.at}, ${h.offv} °C from ${h.off}, ${when}`,
+    vals: { name: cut(`${short} ${h.at}`), heat: h.ids, on: h.at, warm: Math.min(25, Math.max(10, h.v)), off: h.off, eco: Math.min(21, Math.max(7, h.offv)), days: h.days } };
+  if (h.kind === "leave" || h.kind === "arrive") { const out = h.kind === "leave", std = out ? "away_off" : "welcome", f = out ? "devices" : "lights", had = instances(std)[0], v = (had && cfgCache[cfgId(had)]) || {}; // added to what's already picked there
+    return { std, title: `${who} usually ${what} when you ${out ? "leave" : "get home after dark"}`, small: `By hand ${h.n} of the last ${h.all} times the home ${out ? "emptied with " + (many ? "them" : "it") + " on" : "filled up again after dark"}.`, ask: out ? `Want Huso to switch ${many ? "them" : "it"} off 5 minutes after everyone's out?` : `Want Huso to switch ${many ? "them" : "it"} on when the first person gets home after dark?`, done: `${many ? "They" : "It"} ${what} when ${out ? "everyone's out" : "you get home after dark"}`,
+      vals: Object.assign(out ? { mins: "5" } : {}, v, { [f]: [...new Set([...(v[f] || []), ...h.ids])] }) }; }
+  const level = h.kind === "level", c = level && scaleOf(h.sensor), gap = level && Math.abs(c.above[0] - c.above[1]), back = level && h.state === "on", lvl = level && withUnit(h.level, h.sensor), bl = back && Math.min(c.max, Math.max(c.min, h.when === "above" ? h.level - gap : h.level + gap));
+  const ev = level ? `${sayName(h.sensor)} is ${h.when} ${lvl}` : `${sayName(h.sensor)} ${(WHEN(h.sensor)[h.when] || "").toLowerCase()}`.replace(/ motion sees movement/, " sees movement");
+  return { std: "custom", title: `${who} usually ${what} ${level ? "when" : "just after"} ${ev}`, small: `By hand ${h.n} of the last ${h.all} times it happened.`, ask: `Want Huso to do it every time${back ? `, and switch ${many ? "them" : "it"} ${h.state === "on" ? "off" : "on"} again ${h.when === "above" ? "below" : "above"} ${withUnit(bl, h.sensor)}` : ""}?`, done: `${many ? "They" : "It"} ${what} when ${ev}`,
+    vals: Object.assign({ name: cut(`${short} ${h.state}: ${placeOf(h.sensor)}`), sensor: h.sensor, when: h.when, mins: level ? "5" : "0", act: h.state === "on" ? "Switch on" : "Switch off", devices: h.ids, back, from: "", to: "", who: "any", cap: "No limit" }, level ? { level: String(h.level) } : {}, back ? { backlevel: String(bl) } : {}) };
+}
+let seed = null; // a half filled form, for "Change it first": {key, vals}
 async function showHabit() {
   if (!sheet || tab !== "auto" || openId || !spotOn()) return;
   let h = null; try { h = (await habits())[0]; } catch (e) { return; } // no logbook: say nothing
-  const list = sheet && sheet.querySelector(".ba-list"); if (!list || tab !== "auto" || openId || !list.querySelector('[data-k="timer"]')) return;
+  const list = sheet && sheet.querySelector(".ba-list"); if (!list || tab !== "auto" || openId) return;
   const old = list.querySelector(".ba-habit"); if (!h) { if (old) old.remove(); return; }
+  const o = offer(h), t = STD.find((x) => x.key === o.std); if (!t || !list.querySelector(`[data-k="${o.std}"]`) || (t.check && t.check(o.vals))) return;
   if (old && old.dataset.key === habitKey(h)) return; if (old) old.remove();
-  const t = STD.find((x) => x.key === "timer"), many = h.ids.length > 1, kind = h.days === "Weekdays" ? "weekdays" : h.days === "Weekends" ? "weekend days" : "days";
   const d = document.createElement("div"); d.className = "ba-item ba-habit"; d.dataset.key = habitKey(h);
-  d.innerHTML = `<div class="ba-row"><span class="ba-ico">${icon("past")}</span><div class="bg-t"><b>${esc(few(h.ids))} usually ${many ? "go" : "goes"} ${h.state} around ${h.at}${h.off ? ` and off around ${h.off}` : ""} ${DAYWORDS[h.days]}</b><small>Switched by hand on ${h.n} of the last ${h.all} ${kind} someone was using the lights.</small></div></div>
-    <p>Want Huso to do it at ${h.at}${h.off ? ` and ${h.off}` : ""} ${DAYWORDS[h.days]}?</p><div class="ba-btns"><button class="ba-btn go" type="button" data-yes>Yes, do it</button><button class="ba-btn" type="button" data-edit1>Change it first</button><button class="ba-btn" type="button" data-no>No thanks</button></div>`;
+  d.innerHTML = `<div class="ba-row"><span class="ba-ico">${icon("past")}</span><div class="bg-t"><b>${esc(o.title)}</b><small>${esc(o.small)}</small></div></div>
+    <p>${esc(o.ask)}</p><div class="ba-btns"><button class="ba-btn go" type="button" data-yes>Yes, do it</button><button class="ba-btn" type="button" data-edit1>Change it first</button><button class="ba-btn" type="button" data-no>No thanks</button></div>`;
   const first = list.querySelector(".ba-item"); list.insertBefore(d, first);
   d.querySelector("[data-yes]").onclick = async (e) => {
     const b = d.querySelectorAll("button"); b.forEach((x) => (x.disabled = true)); e.target.textContent = "Saving…";
-    try { await save(t, "bushby_std_timer__" + Date.now().toString(36), habitVals(h)); d.dataset.key = "done"; d.innerHTML = `<div class="ba-row"><span class="ba-ico">${icon("done")}</span><div class="bg-t"><b>Done. ${many ? "They go" : "It goes"} ${h.state} at ${h.at}${h.off ? ` and off at ${h.off}` : ""} ${DAYWORDS[h.days]}</b><small>Change or delete it any time under Lights and plugs on a timer.</small></div></div>`; d.classList.add("on"); }
+    try { const cid = `bushby_std_${o.std}` + (t.multi ? "__" + Date.now().toString(36) : ""); await save(t, cid, o.vals); if (h.kind === "level") await runSaved(cid); d.dataset.key = "done"; d.innerHTML = `<div class="ba-row"><span class="ba-ico">${icon("done")}</span><div class="bg-t"><b>Done. ${esc(o.done)}</b><small>Change or delete it any time under ${esc(t.show && has(EXTRA)() ? t.show : t.title)}.</small></div></div>`; d.classList.add("on"); }
     catch (err) { b.forEach((x) => (x.disabled = false)); e.target.textContent = "Yes, do it"; say(d, adminMsg(err, "add")); }
   };
-  d.querySelector("[data-edit1]").onclick = () => { seed = habitVals(h); openId = "new:timer"; render(); setTimeout(() => { const f = sheet && sheet.querySelector('[data-k="timer"] .ba-form'); if (f) f.scrollIntoView({ block: "center" }); }, 400); };
+  d.querySelector("[data-edit1]").onclick = () => { seed = { key: o.std, vals: o.vals }; openId = (t.multi ? "new:" : "") + o.std; render(); if (!t.wire) setTimeout(() => { const f = sheet && sheet.querySelector(`[data-k="${o.std}"] .ba-form`); if (f) f.scrollIntoView({ block: "center" }); }, 400); };
   d.querySelector("[data-no]").onclick = () => { try { localStorage.setItem(NO_THANKS, JSON.stringify([...refused(), habitKey(h)].slice(-50))); } catch (e) { habCache = []; } d.remove(); showHabit(); };
 }
 
@@ -1296,7 +1443,7 @@ async function form(t, el, cid) {
   const slot = el.querySelector(".ba-slot");
   slot.innerHTML = `<div class="ba-more"><p>Loading…</p></div>`;
   const list = await phones();
-  const cur = (await current(cid)) || (!cid && t.key === "timer" && seed) || {}; if (!cid) seed = null;
+  const seeded = !!seed && seed.key === t.key && (!cid || !t.multi), cur = (seeded ? seed.vals : await current(cid)) || {}; seed = null;
   const val = (f) => (cur[f.id] !== undefined ? cur[f.id] : f.def);
   const also = others(t);
   const field = (f) => {
@@ -1316,7 +1463,7 @@ async function form(t, el, cid) {
     if (f.type === "entity" && f.group) return `<label>${esc(f.label)}<select name="${f.id}">${cur[f.id] && !opts.includes(cur[f.id]) ? `<option value="" selected>Pick a sensor (the old one is gone)</option>` : ""}${f.groups.map((g) => [g, opts.filter((id) => f.group(id) === g)]).filter(([, l]) => l.length).map(([g, l]) => `<optgroup label="${esc(g)}">${l.map((id) => `<option value="${esc(id)}" ${id === val(f) ? "selected" : ""}>${esc(nameOf(id))}</option>`).join("")}</optgroup>`).join("")}</select></label>`;
     if (f.type === "entity") return `<label>${esc(f.label)}<select name="${f.id}">${f.optional ? `<option value="">None</option>` : ""}${opts.map((id) => `<option value="${esc(id)}" ${id === val(f) ? "selected" : ""}>${esc(nameOf(id))}</option>`).join("")}</select></label>`;
     const chosen = cur[f.id] || opts.filter(f.pre || (() => true));
-    return `<div><div class="ba-flabel">${esc(f.label)}</div><div class="ba-picks" data-f="${f.id}">${opts.map((id) => `<label><input type="checkbox" value="${esc(id)}" ${chosen.includes(id) ? "checked" : ""}> ${esc(nameOf(id))}</label>`).join("")}</div></div>`;
+    return `<div><div class="ba-flabel">${esc(f.label)}</div><div class="ba-picks" data-f="${f.id}">${opts.map((id) => `<label><input type="checkbox" value="${esc(id)}" ${chosen.includes(id) ? "checked" : ""}> ${esc(nameOf(id))}${f.filter === THINGS ? esc(thingHint(id)) : ""}</label>`).join("")}</div></div>`;
   };
   const exists = !!cid;
   slot.innerHTML = `<div class="ba-more"><p>${esc(t.desc)}</p>
@@ -1333,7 +1480,7 @@ async function form(t, el, cid) {
       v[f.id] = f.type === "entities" ? [...slot.querySelectorAll(`.ba-picks[data-f="${f.id}"] input:checked`)].map((x) => x.value) : f.type === "check" ? !!(e && e.checked) : e ? e.value.trim() : "";
     }
     return v;
-  }, !exists, t);
+  }, !exists && !seeded, t);
   slot.querySelector("[data-cancel]").onclick = () => { openId = null; render(); };
   slot.querySelector("[data-save]").onclick = async () => {
     const v = {};

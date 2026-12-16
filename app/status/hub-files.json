@@ -5,9 +5,10 @@
   "updates": "2026-12-16e",
   "updates_md5": "24e00ae36aa37e23ec5ca3cf536de188",
   "files_notes": "2026-12-15a: reads the remote-access Apps without the old Supervisor token (ends in Home Assistant 2027.6.0) and reports only repairs that are really open.",
-  "pages": "2026-12-16j",
-  "pages_md5": "58ff8d2156100dbe2043c2a25a8bf5b5",
+  "pages": "2026-12-16k",
+  "pages_md5": "430ab6a6f958d7d78009e2e6aa38e493",
   "pages_log": {
+    "2026-12-16k": "Homes: Spot my habits now notices more than lights at set times: leaving, getting home, doors, movement, damp or stuffy rooms, heating, blinds, the vacuum and locking up. Timers and custom automations can use those devices too. Never unlocks a door or opens a garage. Holiday lets: the host can pick those devices; it never looks at guests.",
     "2026-12-16j": "Homes: a new Spot my habits switch, off until you turn it on. It notices lights people switch at the same time most days and offers to do it for you. A timer can have just an on or just an off time. Holiday lets: no change on screen, it never looks at guests.",
     "2026-12-16i": "Only when someone is home or everyone is out (holiday lets: guests staying or empty), switch off after a set time, pause an alert, what each one last did, and how often it would have happened in the last 7 days.",
     "2026-12-16h": "Homes: the same as 2026-12-16g. Holiday lets: guests no longer get Alerts & automations, and nothing is set twice with the Huso Host dashboard.",
