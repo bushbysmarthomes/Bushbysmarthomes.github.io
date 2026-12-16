@@ -2,12 +2,13 @@
   "about": "The newest version of the Bushby files every hub should run (app/pi/bushby_status.yaml and app/pi/bushby_updates.yaml). Change the matching number here whenever one of those files changes, copy each file to app/hubfiles/<name>-<version>.txt and put its md5 in status_md5 / updates_md5 (the hub checks it before using it; 12 Dec 2026). \"engine\" is the newest 3D model engine (Engine 3.0); a home whose model reports an older one is flagged. \"engine_md5\" is the check number of app/engine/engine-<engine>.txt, which the hub checks before using it; \"engine_notes\" is shown in the update sheet. \"engine_log\" and \"files_log\" (13 Dec 2026, Matt: \"a short explanation of what the update includes\"): one plain line per version, in words a homeowner would use; the board lists every entry newer than what the hub has, under its light and in the update sheet. Add a line here with every new version. \"pages\" (16 Dec 2026) is the newest set of app pages: app/hubfiles/bushby_pages-<pages>.txt, JSON with the version and every page from app/pi (bushby-automations, -menu, -quick, -alexa), its md5 in pages_md5 and one line per version in pages_log.",
   "status": "2026-12-15a",
   "status_md5": "679a74b25691b9c061a6bb7696b69ce1",
-  "updates": "2026-12-16d",
-  "updates_md5": "ff5541ada38e74f949edfe198543cc6b",
+  "updates": "2026-12-16e",
+  "updates_md5": "24e00ae36aa37e23ec5ca3cf536de188",
   "files_notes": "2026-12-15a: reads the remote-access Apps without the old Supervisor token (ends in Home Assistant 2027.6.0) and reports only repairs that are really open.",
-  "pages": "2026-12-16h",
-  "pages_md5": "3ace7331d1ec7322d01f3d004a2724ed",
+  "pages": "2026-12-16i",
+  "pages_md5": "9a5b684b38e947d9d1cc5f7394d703c2",
   "pages_log": {
+    "2026-12-16i": "Only when someone is home or everyone is out (holiday lets: guests staying or empty), switch off after a set time, pause an alert, what each one last did, and how often it would have happened in the last 7 days.",
     "2026-12-16h": "Homes: the same as 2026-12-16g. Holiday lets: guests no longer get Alerts & automations, and nothing is set twice with the Huso Host dashboard.",
     "2026-12-16g": "Recent: see the alerts this home has sent, in the app. Send a test now waits 10 seconds, so you can close the app first.",
     "2026-12-16f": "A new, simpler screen for your own alerts and automations. Alerts now show while the app is open. Saved automations upgrade by themselves.",
@@ -38,6 +39,7 @@
     "3.1.0": "Furniture lowers in steps with the walls; the version label shows engine and model."
   },
   "files_log": {
+    "2026-12-16e": "Alerts can be paused and come back on by themselves.",
     "2026-12-16d": "Homes: the same as 2026-12-16c. Holiday lets: the hub keeps no list of sent alerts.",
     "2026-12-16c": "The hub keeps a list of the last 30 alerts it has sent to phones, shown in the app.",
     "2026-12-16a": "The app pages (Alerts & automations, Menu, Quick access, Alexa) can be updated from this page.",

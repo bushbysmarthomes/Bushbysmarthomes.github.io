@@ -67,7 +67,7 @@ template:
       - name: "Bushby updates package version"
         unique_id: bushby_updates_package_version
         icon: mdi:package-variant
-        state: "2026-12-16d"   # files_version
+        state: "2026-12-16e"   # files_version
   - triggers:
       - trigger: event
         event_type: bushby_update_installed
@@ -173,12 +173,35 @@ template:
             {% set to = trigger.event.data.service | replace('mobile_app_', '', 1) %}
             {% set title = d.title | default('', true) | string | truncate(70, true, '…', 0) %}
             {% set msg = d.message | string | truncate(110, true, '…', 0) %}
+            {# which automation sent it: its last run and this message share the same context #}
+            {% set by = states.automation | selectattr('context.id', 'eq', trigger.event.context.id) | map(attribute='entity_id') | first | default('', true) %}
             {% set first = log[0] if log else none %}
             {% if first and first.title == title and first.msg == msg and as_timestamp(now()) - as_timestamp(first.t, 0) < 20 and to not in first.to %}
               {{ [dict(first, to=first.to + [to])] + log[1:] }}
             {% else %}
-              {{ ([{'t': now().isoformat(timespec='seconds'), 'title': title, 'msg': msg, 'to': [to]}] + log)[:30] }}
+              {{ ([{'t': now().isoformat(timespec='seconds'), 'title': title, 'msg': msg, 'to': [to], 'by': by}] + log)[:30] }}
             {% endif %}
+  # Alerts having a break (16 Dec 2026): [{id, until, back, left, again}]. script.huso_pause_alert adds to it and
+  # automation.huso_paused_alerts_come_back_on empties it. Kept over a restart, like the list above.
+  - triggers:
+      - trigger: event
+        event_type: huso_alert_pause
+    sensor:
+      - name: "Huso paused alerts"
+        unique_id: huso_paused_alerts
+        icon: mdi:bell-sleep-outline
+        state: "{{ now().isoformat() }}"
+        attributes:
+          list: >-
+            {% set d = trigger.event.data %}
+            {% set l = (this.attributes.list if this.attributes is defined and this.attributes.list is defined else []) | list %}
+            {% if d.op == 'add' %}
+              {{ (l | rejectattr('id', 'eq', d.item.id) | list + [d.item])[-30:] }}
+            {% elif d.op == 'drop' %}
+              {{ l | rejectattr('id', 'in', d.ids) | list }}
+            {% elif d.op == 'left' %}
+              {% set ns = namespace(o=[]) %}{% for i in l %}{% set ns.o = ns.o + [dict(i, left=true) if i.back else i] %}{% endfor %}{{ ns.o }}
+            {% else %}{{ l }}{% endif %}
 
 shell_command:
   # 3D model engine: python3 runs inside Home Assistant itself (no shell, no App needed). Arguments are passed
@@ -471,6 +494,46 @@ script:
               data:
                 title: "{{ title | default('Test', true) }}"
                 message: "{{ message | default('This is a test.', true) }}"
+  # Pause one alert (16 Dec 2026): off now, back on by itself after some hours or once somebody is home again.
+  # Never a leak or smoke alert. hours 0 without back = end the pause now.
+  huso_pause_alert:
+    alias: "Huso: pause an alert"
+    description: Switches one alert off for a while. It comes back on by itself.
+    icon: mdi:bell-sleep-outline
+    mode: queued
+    max: 10
+    fields:
+      alert:
+        description: The alert's automation.
+      hours:
+        description: For how many hours (0 with back off ends the pause).
+      back:
+        description: Until somebody is home again after everyone has been out (30 days at most).
+      again:
+        description: Look at the sensor straight away when it comes back on.
+    sequence:
+      - variables:
+          ok: "{{ state_attr(alert | default('', true), 'id') | string is match('bushby_std_(?!leak|smoke)') }}"
+          length: "{{ [[hours | default(0) | float(0), 0] | max, 720] | min }}"
+      - if: "{{ not ok }}"
+        then:
+          - stop: "This one can't be paused."
+            error: true
+      - if: "{{ length == 0 and not (back | default(false) | bool(false)) }}"
+        then:
+          - action: automation.turn_on
+            target: { entity_id: "{{ alert }}" }
+          - event: huso_alert_pause
+            event_data: { op: drop, ids: "{{ [alert] }}" }
+        else:
+          - action: automation.turn_off
+            target: { entity_id: "{{ alert }}" }
+          - event: huso_alert_pause
+            event_data:
+              op: add
+              item: >-
+                {{ {'id': alert, 'back': back | default(false) | bool(false), 'left': false, 'again': again | default(false) | bool(false),
+                    'until': (now() + timedelta(hours=720 if back | default(false) | bool(false) else length)).isoformat(timespec='seconds')} }}
   bushby_install_updates:
     alias: "Bushby: install updates"
     description: "Started from the Bushby Status app. Full backup, then installs the given updates one at a time, Home Assistant Core last."
@@ -782,6 +845,48 @@ script:
         continue_on_error: true
 
 automation:
+  - id: huso_paused_alerts
+    alias: "Huso: paused alerts come back on"
+    description: "Every minute, only while an alert is paused: switches it back on when its time is up, or once somebody is home again after everyone has been out."
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: time_pattern
+        minutes: "/1"
+    conditions:
+      - "{{ (state_attr('sensor.huso_paused_alerts', 'list') or []) | count > 0 }}"
+    actions:
+      - variables:
+          paused: "{{ state_attr('sensor.huso_paused_alerts', 'list') or [] }}"
+          people: "{{ states('zone.home') | int(-1) }}"
+          # a few minutes, so a phone whose location jumps about doesn't count as leaving or coming back
+          steady: "{{ as_timestamp(now()) - as_timestamp(states.zone.home.last_changed if states.zone.home else now()) > (240 if people == 0 else 60) }}"
+          gone: "{{ paused | map(attribute='id') | reject('in', states.automation | selectattr('state', 'eq', 'off') | map(attribute='entity_id') | list) | list }}"
+          due: >-
+            {% set ns = namespace(o=[]) %}
+            {% for i in paused if i.id not in gone and (as_timestamp(now()) >= as_timestamp(i.until, 0) or (i.back and i.left and people > 0 and steady)) %}{% set ns.o = ns.o + [i] %}{% endfor %}
+            {{ ns.o }}
+      - if: "{{ people == 0 and steady and paused | selectattr('back') | rejectattr('left') | list | count > 0 }}"
+        then:
+          - event: huso_alert_pause
+            event_data: { op: left }
+      - if: "{{ due | count > 0 }}"
+        then:
+          - action: automation.turn_on
+            target: { entity_id: "{{ due | map(attribute='id') | list }}" }
+          - repeat:
+              for_each: "{{ due | selectattr('again') | map(attribute='id') | list }}"
+              sequence:
+                - action: automation.trigger
+                  target: { entity_id: "{{ repeat.item }}" }
+                  data: { skip_condition: true }
+                  continue_on_error: true
+      # one that was switched on by hand, or deleted, is off the list too
+      - if: "{{ (due | count) + (gone | count) > 0 }}"
+        then:
+          - event: huso_alert_pause
+            event_data: { op: drop, ids: "{{ due | map(attribute='id') | list + gone }}" }
+
   - id: bushby_updates_after_restart
     alias: "Bushby: updates finished after a Core restart"
     description: "If Home Assistant restarted during a Bushby update run (Core, OS or Supervisor restarting it, or the script restarting it to load HACS integrations), say how it ended, send a fresh status ping and start the after-update check."

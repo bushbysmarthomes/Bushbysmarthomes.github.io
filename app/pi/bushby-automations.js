@@ -128,6 +128,28 @@ const dayOrMissed = (d, offDays) => [{ condition: "or", conditions: [
 const isOn = [tpl("trigger.id == 'on' or (trigger.id == 'start' and missed == 'on')")];
 const waitIfStart = (ids) => ({ if: [{ condition: "trigger", id: "start" }], then: [settled(ids)] });
 const dayCond = (d) => (DAYS[d] ? [{ condition: "time", weekday: DAYS[d] }] : []);
+// ---------- only when somebody is in or out, pausing, what really happened, and "how often would this have been" (Matt, 16 Dec 2026) ----------
+// Homes go by the people signed in on their phones. Holiday lets go by the Guests staying switch: there the question is
+// whether guests are in, not where the owner's phone is.
+const hasPeople = () => !isLet() && Object.keys(hass().states).some((id) => id.startsWith("person.") && ((hass().states[id].attributes || {}).device_trackers || []).length);
+const GUESTS = "input_boolean.guests_staying";
+const WHO = {
+  any: { label: "Any time", say: "" },
+  home: { label: "Someone's home", say: "while someone is home", end: "when everyone's out", is: { condition: "numeric_state", entity_id: "zone.home", above: 0 }, on: { trigger: "numeric_state", entity_id: "zone.home", above: 0 }, off: { trigger: "numeric_state", entity_id: "zone.home", below: 1 }, src: "zone.home", yes: (s) => +s > 0 },
+  away: { label: "Everyone's out", say: "while everyone is out", end: "when someone's back", is: { condition: "numeric_state", entity_id: "zone.home", below: 1 }, on: { trigger: "numeric_state", entity_id: "zone.home", below: 1 }, off: { trigger: "numeric_state", entity_id: "zone.home", above: 0 }, src: "zone.home", yes: (s) => +s === 0 },
+  guests: { label: "Guests staying", say: "while guests are staying", end: "when the guests leave", is: { condition: "state", entity_id: GUESTS, state: "on" }, on: { trigger: "state", entity_id: GUESTS, to: "on" }, off: { trigger: "state", entity_id: GUESTS, to: "off" }, src: GUESTS, yes: (s) => s === "on" },
+  empty: { label: "Empty", say: "while it's empty", end: "when guests arrive", is: { condition: "state", entity_id: GUESTS, state: "off" }, on: { trigger: "state", entity_id: GUESTS, to: "off" }, off: { trigger: "state", entity_id: GUESTS, to: "on" }, src: GUESTS, yes: (s) => s === "off" },
+};
+const whoOf = (f) => (f.who && f.who !== "any" && WHO[f.who]) || null;
+const whoField = { id: "who", label: "Only when", type: "select", options: Object.keys(WHO), labels: (k) => WHO[k].label, show: (k) => k === "any" || (isLet() ? k === "guests" || k === "empty" : k === "home" || k === "away"), def: "any", needs: () => isLet() || hasPeople(), optional: true };
+// Two minutes, so a phone whose location jumps about for a moment doesn't set things off.
+const whoTrig = (f, id) => { const w = whoOf(f); return w ? [{ ...w[id === "who" ? "on" : "off"], for: mins(2), id }] : []; };
+const whoIs = (f) => { const w = whoOf(f); return w ? [w.is] : []; };
+const onlyWhen = (f) => (f.from && f.to ? `, between ${f.from} and ${f.to}` : "") + (whoOf(f) ? (f.from && f.to ? " " : ", ") + whoOf(f).say : "");
+const CAPS = { "No limit": 0, "30 minutes": 30, "1 hour": 60, "2 hours": 120, "4 hours": 240, "8 hours": 480, "12 hours": 720 };
+const capField = { id: "cap", label: "Switch off after at most", type: "select", options: Object.keys(CAPS), def: "No limit", optional: true };
+const capOf = (f) => (f.act === "Switch on" && CAPS[f.cap]) || 0;
+
 const phonesF = { id: "phones", label: "Send the alert to", type: "phones" };
 const offset = (o) => { const a = Math.abs(+o); return (+o < 0 ? "-" : "") + `${String(Math.floor(a / 60)).padStart(2, "0")}:${String(a % 60).padStart(2, "0")}:00`; };
 
@@ -178,15 +200,16 @@ function customHint(f) {
 function customSummary(f) {
   const n = +f.mins, on = f.act === "Switch on", secs = f.devices && f.devices.length ? joined(f.devices) : "what you pick below";
   const verb = (WHEN(f.sensor)[f.when] || "").toLowerCase();
-  let t = `When ${sayName(f.sensor)} ${verb}${isLevel(f) ? " " + withUnit(f.level === "" ? "…" : +f.level, f.sensor) : ""}${n ? ` for ${n} min` : ""}${f.from && f.to ? `, between ${f.from} and ${f.to}` : ""}, switch ${on ? "on" : "off"} ${secs}.`;
-  if (f.back) t += isLevel(f) ? ` Switch ${on ? "off" : "on"} again ${f.when === "above" ? "below" : "above"} ${withUnit(f.backlevel === "" ? "…" : +f.backlevel, f.sensor)}${n ? ` for ${n} min` : ""}.` : ` Switch ${on ? "off" : "on"} again ${+f.backmins ? +f.backmins + " min after it" : "when it"} ${(WHEN(f.sensor)[f.when === "on" ? "off" : "on"] || "").toLowerCase()}.`;
+  let t = `When ${sayName(f.sensor)} ${verb}${isLevel(f) ? " " + withUnit(f.level === "" ? "…" : +f.level, f.sensor) : ""}${n ? ` for ${n} min` : ""}${onlyWhen(f)}, switch ${on ? "on" : "off"} ${secs}.`;
+  if (f.back) t += isLevel(f) ? ` Switch ${on ? "off" : "on"} again ${f.when === "above" ? "below" : "above"} ${withUnit(f.backlevel === "" ? "…" : +f.backlevel, f.sensor)}${n ? ` for ${n} min` : ""}${whoOf(f) ? ", or " + whoOf(f).end : ""}.` : ` Switch ${on ? "off" : "on"} again ${+f.backmins ? +f.backmins + " min after it" : "when it"} ${(WHEN(f.sensor)[f.when === "on" ? "off" : "on"] || "").toLowerCase()}${whoOf(f) ? ", or " + whoOf(f).end : ""}.`;
+  if (capOf(f)) t += ` Never on for more than ${f.cap}, whoever switched it on.`;
   return t;
 }
 // The actions look at the sensor's level now, not at what started the run, so saving, "Run now" and a hub restart all end up right.
 function customBuild(f) {
   const on = f.act === "Switch on", level = isLevel(f), hold = (n) => (+n > 0 ? { for: mins(+n) } : {});
   const other = { above: "below", below: "above", on: "off", off: "on" }[f.when];
-  const win = f.from && f.to ? [{ condition: "time", after: f.from + ":00", before: f.to + ":00" }] : [];
+  const hours = f.from && f.to ? [{ condition: "time", after: f.from + ":00", before: f.to + ":00" }] : [], win = [...hours, ...whoIs(f)];
   const reached = level ? { condition: "numeric_state", entity_id: f.sensor, [f.when]: +f.level } : { condition: "state", entity_id: f.sensor, state: f.when };
   const over = level ? { condition: "numeric_state", entity_id: f.sensor, [other]: +f.backlevel } : { condition: "state", entity_id: f.sensor, state: other };
   const by = (...ids) => ({ condition: "trigger", id: ids });
@@ -195,10 +218,14 @@ function customBuild(f) {
     { trigger: "homeassistant", event: "start", id: "start" },
   ];
   const choose = [];
-  if (win.length) triggers.push({ trigger: "time", at: f.from + ":00", id: "from" });
+  if (hours.length) triggers.push({ trigger: "time", at: f.from + ":00", id: "from" });
+  triggers.push(...whoTrig(f, "who"));
+  // However it was switched on. Starts again after a hub restart, so it can only ever run a little longer, never for good.
+  if (capOf(f)) { triggers.push({ trigger: "state", entity_id: f.devices, to: "on", for: mins(capOf(f)), id: "cap" }); choose.push({ conditions: [by("cap")], sequence: [turn(false, ["{{ trigger.entity_id }}"])] }); }
   if (f.back) {
     triggers.push(level ? { trigger: "numeric_state", entity_id: f.sensor, [other]: +f.backlevel, ...hold(f.mins), id: "back" } : { trigger: "state", entity_id: f.sensor, to: other, ...hold(f.backmins), id: "back" });
-    if (win.length) { triggers.push({ trigger: "time", at: f.to + ":00", id: "to" }); choose.push({ conditions: [by("to")], sequence: [turn(!on, f.devices)] }); }
+    if (hours.length) { triggers.push({ trigger: "time", at: f.to + ":00", id: "to" }); choose.push({ conditions: [by("to")], sequence: [turn(!on, f.devices)] }); }
+    if (whoOf(f)) { triggers.push(...whoTrig(f, "whoend")); choose.push({ conditions: [by("whoend")], sequence: [turn(!on, f.devices)] }); }
     // Never leave something running on a sensor that has gone quiet.
     if (on) { triggers.push({ trigger: "state", entity_id: f.sensor, to: ["unavailable", "unknown"], for: mins(30), id: "lost" }); choose.push({ conditions: [by("lost")], sequence: [turn(false, f.devices)] }); }
   }
@@ -217,7 +244,7 @@ function customWire(slot, read, isNew, t) {
   const levels = () => { const c = scaleOf(sens.value); if (!touched.has("mins")) q("mins").value = c ? 5 : 0; if (!c || !c[when.value]) return; ["level", "backlevel"].forEach((n, i) => { if (q(n) && !touched.has(n)) q(n).value = c[when.value][i]; }); };
   const words = (keep) => { const w = WHEN(sens.value); when.innerHTML = Object.keys(w).map((k) => `<option value="${k}" ${k === keep ? "selected" : ""}>${esc(w[k])}</option>`).join(""); };
   const refresh = () => {
-    if (sync) sync();
+    if (sync) sync(read());
     const c = scaleOf(sens.value), back = q("back").checked, v = read();
     for (const n of ["level", "backlevel"]) { const e = q(n); if (!e) continue; if (c) { e.min = c.min; e.max = c.max; e.step = c.step; } e.nextElementSibling.textContent = unitOf(sens.value); }
     row("level").hidden = !c;
@@ -323,9 +350,12 @@ function guide(slot, t, isNew, out) {
   const rename = (n, txt) => { const l = lab(n); if (l) { const k = [...l.childNodes].find((c) => c.nodeType === 3 && c.textContent.trim()); if (k) k.textContent = txt; } };
   rename("mins", "Only if it lasts at least"); rename("text", "Your own words in the message"); rename("urgent", " Urgent: wake the phone up"); rename("back", alert ? " Tell me again when it's back to normal" : " Switch back afterwards"); rename("from", "Only from"); rename("to", "Until"); rename("name", "Name");
   const times = mk("bg-two"); times.append(lab("from"), lab("to"));
-  [lab("mins"), lab("text"), alert && lab("back"), lab("urgent"), times, lab("name")].filter(Boolean).forEach((e) => more.append(e));
-  form.append(c1, c2, out, more);
-  if (!isNew && ["from", "text"].some((n) => q(n) && q(n).value)) more.open = true;
+  const whoBox = q("who") && mk("", `<div class="bg-sub">Only when</div>`), whoSeg = whoBox && mk("bg-seg sm"); // three big buttons instead of a list
+  if (whoBox) { whoSeg.setAttribute("role", "radiogroup"); whoSeg.setAttribute("aria-label", "Only when"); lab("who").hidden = true; whoBox.append(whoSeg, lab("who")); whoBox.style.cssText = "display:grid;gap:8px"; }
+  const look = mk("bg-look"); look.hidden = true; const lookNow = lookLine(look, alert);
+  [lab("mins"), lab("text"), alert && lab("back"), lab("urgent"), whoBox, times, lab("cap"), lab("name")].filter(Boolean).forEach((e) => more.append(e));
+  form.append(c1, c2, out, look, more);
+  if (!isNew && (["from", "text"].some((n) => q(n) && q(n).value) || (q("who") && q("who").value !== "any") || (q("cap") && q("cap").value !== "No limit"))) more.open = true;
   // a name is written for you until you type your own
   let own = !isNew; name.addEventListener("input", () => { own = !!name.value.trim(); });
   const autoName = () => {
@@ -354,7 +384,13 @@ function guide(slot, t, isNew, out) {
   if (isNew) { const first = ["temperature", "humidity"][alert ? 0 : 1], s0 = sensorChoices().find((id) => kindOf(id) === first && reading(id) !== "Offline"); if (s0 && s0 !== sens.value) { sens.value = s0; sens.dispatchEvent(new Event("change", { bubbles: true })); } }
   item.closest(".ba-list").scrollTop = 0;
   // kept in step with the boxes
-  return () => {
+  return (v) => {
+    lookNow(v, t.check(v));
+    if (whoBox) {
+      whoSeg.innerHTML = [...q("who").options].map((o) => `<button type="button" role="radio" data-v="${o.value}" aria-checked="${o.selected}">${esc(o.textContent)}</button>`).join("");
+      whoSeg.querySelectorAll("button").forEach((b) => (b.onclick = () => { q("who").value = b.dataset.v; q("who").dispatchEvent(new Event("change", { bubbles: true })); whoSeg.querySelector("[aria-checked=true]").focus(); }));
+    }
+    if (q("cap")) lab("cap").hidden = q("act").value !== "Switch on";
     const id = sens.value, k = id ? kindOf(id) : "temperature";
     pickBtn.innerHTML = id ? `<span class="ba-ico">${kindIcon(k)}</span><span class="bg-t"><b>${esc(placeOf(id))}</b><small>${esc({ door: "Door", motion: "Movement", leak: "Leak sensor", carbon_dioxide: "Air quality (CO₂)" }[k] || KIND[k][0])} · ${esc(reading(id))}</small></span><span class="bg-ch">Change</span>` : `<span class="bg-t"><b>Choose a sensor</b><small>The old one is gone</small></span>`;
     seg.innerHTML = [...when.options].map((o) => `<button type="button" role="radio" data-v="${o.value}" aria-checked="${o.value === when.value}">${esc(o.textContent)}</button>`).join("");
@@ -392,21 +428,21 @@ function normalLevel(f) {
 }
 function alertSummary(f) {
   const n = +f.mins, level = isLevel(f);
-  return `When ${sayName(f.sensor)} ${(WHEN(f.sensor)[f.when] || "").toLowerCase()}${level ? " " + withUnit(f.level === "" ? "…" : +f.level, f.sensor) : ""}${n ? ` for ${n} min` : ""}${f.from && f.to ? `, between ${f.from} and ${f.to}` : ""}, send ${f.urgent ? "an urgent alert" : "an alert"}.${f.back ? " Send another when it's back to normal." : ""}`;
+  return `When ${sayName(f.sensor)} ${(WHEN(f.sensor)[f.when] || "").toLowerCase()}${level ? " " + withUnit(f.level === "" ? "…" : +f.level, f.sensor) : ""}${n ? ` for ${n} min` : ""}${onlyWhen(f)}, send ${f.urgent ? "an urgent alert" : "an alert"}.${f.back ? " Send another when it's back to normal." : ""}`;
 }
 function alertBuild(f) {
   const level = isLevel(f), hold = +f.mins > 0 ? { for: mins(+f.mins) } : {}, other = { above: "below", below: "above", on: "off", off: "on" }[f.when];
-  const win = f.from && f.to ? [{ condition: "time", after: f.from + ":00", before: f.to + ":00" }] : [];
+  const hours = f.from && f.to ? [{ condition: "time", after: f.from + ":00", before: f.to + ":00" }] : [], win = [...hours, ...whoIs(f)];
   const reached = level ? { condition: "numeric_state", entity_id: f.sensor, [f.when]: +f.level } : { condition: "state", entity_id: f.sensor, state: f.when };
   const unit = unitOf(f.sensor), now = `{{ states('${f.sensor}') | float(0) | round(1) | string | regex_replace('\\.0$', '') }}${unit === "%" ? "%" : " " + unit}`, who = plain(sayName(f.sensor)), name = plain(f.name);
   const say = plain(f.text), tag = "custom-" + f.sensor;
   const msg = (say ? say + (/[.!?]$/.test(say) ? " " : ". ") : "") + (level ? `${who} is ${now}.` : `${who} ${DID(f.sensor)[f.when]}.`);
   const again = level || (LEAKS(f.sensor) && f.when === "on"); // worth saying again after a hub restart; "the door opened" isn't
   const triggers = [level ? { trigger: "numeric_state", entity_id: f.sensor, [f.when]: +f.level, ...hold, id: "reached" } : { trigger: "state", entity_id: f.sensor, from: f.when === "on" ? "off" : "on", to: f.when, ...hold, id: "reached" }];
-  if (win.length) triggers.push({ trigger: "time", at: f.from + ":00", id: "from" });
-  if (again) triggers.push(START);
+  if (hours.length) triggers.push({ trigger: "time", at: f.from + ":00", id: "from" });
+  if (again) triggers.push(...whoTrig(f, "who"), START); // "the door opened" isn't news just because someone has left since
   // A sensor dropping out and coming back isn't news (same rule as the standard alerts).
-  const fresh = [{ condition: "template", value_template: "{{ trigger.id in ['from', 'start'] or (trigger.from_state is not none and trigger.from_state.state not in ['unavailable', 'unknown']) }}" }];
+  const fresh = [{ condition: "template", value_template: "{{ trigger.id in ['from', 'who', 'start'] or (trigger.from_state is not none and trigger.from_state.state not in ['unavailable', 'unknown']) }}" }];
   const actions = [...(again ? [{ if: [{ condition: "trigger", id: "start" }], then: [settled([f.sensor]), ...(+f.mins > 0 ? [{ delay: mins(+f.mins) }] : [])] }] : []), reached, ...win, ...tell(f, name, msg, tag, f.urgent)]; // looked at again here, so saving it checks straight away
   if (f.back) actions.push({ wait_for_trigger: [level ? { trigger: "numeric_state", entity_id: f.sensor, [other]: normalLevel(f) } : { trigger: "state", entity_id: f.sensor, to: other }], timeout: { days: 7 }, continue_on_timeout: false },
     ...tell(f, name + ": back to normal", level ? `${who} is ${now}.` : `${who} ${DID(f.sensor)[other]}.`, tag, false));
@@ -437,7 +473,7 @@ const STD = [
       { id: "back", label: "Tell me again when it's back to normal", type: "check", def: false },
       { id: "urgent", label: "Urgent: send it straight away even if the phone is asleep", type: "check", def: false },
       { id: "from", label: "Only between (leave both empty for any time)", type: "time", def: "", optional: true },
-      { id: "to", label: "and", type: "time", def: "", optional: true }, phonesF],
+      { id: "to", label: "and", type: "time", def: "", optional: true }, whoField, phonesF],
     title2: (f) => plain(f.name), build: alertBuild, wire: customWire, check: alertProblem, summary: alertSummary, runAfterSave: "new" },
   { key: "leak", kind: "alert", icon: "leak", title: "Water leak", also: /leak/i, needs: has(LEAKS),
     desc: "An urgent alert the moment a leak sensor gets wet, repeated every 5 minutes until it's dry.",
@@ -545,7 +581,7 @@ const STD = [
       { id: "backlevel", label: "Switch back once it's below", type: "number", unit: "%", def: 55, skip: (v) => !v.back || !isLevel(v) },
       { id: "backmins", label: "Switch back after", type: "number", unit: "minutes", def: 2, min: 0, max: 720, skip: (v) => !v.back || isLevel(v) },
       { id: "from", label: "Only between (leave both empty for any time)", type: "time", def: "", optional: true },
-      { id: "to", label: "and", type: "time", def: "", optional: true }],
+      { id: "to", label: "and", type: "time", def: "", optional: true }, whoField, capField],
     title2: (f) => f.name, build: customBuild, wire: customWire, check: customProblem, summary: customSummary, runAfterSave: "always" },
   { key: "away_off", kind: "auto", icon: "away", title: "Switch off when everyone leaves", also: /gone out|everyone leaves|nobody home/i, needs: () => people() && has(LIGHTS)(),
     desc: "Once everyone has been out for a while, the lights and plugs you pick switch off. Uses the phones signed in to the home to know who is in.",
@@ -616,6 +652,7 @@ const STD = [
 const MISSING = [["leak sensor", LEAKS], ["smoke alarm", SMOKE], ["door sensor", DOORS], ["temperature sensor", TEMP], ["humidity sensor", HUM], ["smart plug with power reading", POWER], ["motion sensor", MOTION]];
 
 const SVGI = {
+  past: '<path d="M4 5v5h5"/><path d="M4.5 10a8 8 0 1 1-.3 4"/><path d="M12 8v4.5l3 1.8"/>',
   leak: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>',
   smoke: '<path d="M12 22c4 0 7-2.7 7-6.5 0-3-2-5.5-3.5-7-.5 2-1.5 3-3 3.5.5-3-1-6.5-4-9 0 4-4.5 6.5-4.5 12C4 19.3 7.6 22 12 22z"/>',
   door: '<path d="M4 21h16"/><path d="M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17"/><path d="M14 12h.01"/>',
@@ -753,6 +790,15 @@ const STYLE = `
 .bg-rows button[aria-pressed=true]{border-color:#13294B;box-shadow:inset 0 0 0 1px #13294B}
 .bg-sens:focus-visible,.bg-step:focus-visible,.bg-seg button:focus-visible,.bg-kinds button:focus-visible,.bg-rows button:focus-visible,.bg summary:focus-visible{outline:3px solid #F2B33D;outline-offset:2px}
 .ba-focus .ba-list{padding-bottom:0}
+.ba-break{background:#F4EFE6;border-radius:14px;padding:10px 12px;margin:2px 0 8px;display:grid;gap:8px;font-size:15px}
+.ba-break div{display:flex;flex-wrap:wrap;gap:8px}
+.ba-break button{flex:1 1 auto;min-height:44px;padding:6px 14px;border:1.5px solid #13294B;border-radius:22px;background:#fff;color:#13294B;font:600 15px system-ui,sans-serif;cursor:pointer;white-space:nowrap}
+.ba-break button:disabled{opacity:.5}.ba-break button:focus-visible{outline:3px solid #F2B33D;outline-offset:2px}
+.ba-rest{color:#8A5A00;font-weight:600}
+.bg-look{display:flex;gap:10px;align-items:flex-start;padding:0 14px;font-size:15px;color:#3B4656}.bg-look[hidden]{display:none}
+.bg-look svg{flex:none;width:20px;height:20px;margin-top:1px}
+.bg-sub{margin:4px 0 0;font-size:15px;font-weight:700;color:#0F1B2D}
+.bg-seg.sm button{font-size:14px;padding:6px 4px}
 .ba-dot{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 5px;box-sizing:border-box;border-radius:10px;background:#F2B33D;color:#0F1B2D;font:700 12px/1 system-ui,sans-serif;margin-left:6px;vertical-align:1px}
 #vMenu>.ba-dot{position:absolute;top:-6px;right:-6px;margin:0;border:2px solid #fff;min-width:24px;height:24px;border-radius:12px;pointer-events:none}
 #bzmenu .ba-dot{margin-left:auto;min-width:24px;height:24px;border-radius:12px;font-size:13px}
@@ -803,7 +849,7 @@ function frame(body) {
   if (bk) bk.onclick = () => { const back = window.__bushbyBack; close(); if (back) back(); };
   sheet.querySelectorAll(".ba-tab").forEach((b) => (b.onclick = () => { tab = b.dataset.t; openId = null; query = ""; sheet.querySelector(".ba-list") && (sheet.querySelector(".ba-list").scrollTop = 0); render(); }));
 }
-function render(quiet) { if (!sheet) return; if (quiet && sheet.querySelector(".ba-form")) return; tab === "recent" ? renderRecent() : tab === "all" ? renderAll(quiet) : renderStd(); }
+function render(quiet) { if (!sheet) return; if (quiet && sheet.querySelector(".ba-form,.ba-break")) return; tab === "recent" ? renderRecent() : tab === "all" ? renderAll(quiet) : renderStd(); }
 
 // ---- the standard list ----
 const autos = () => ents((id) => id.startsWith("automation."));
@@ -826,6 +872,12 @@ function renderStd() {
   const cl = sheet.querySelector("[data-climate]");
   if (cl) cl.onclick = openClimate;
   list.forEach(wireCard);
+  if (tab === "auto" && !openId) fillLast();
+}
+// What it last did. An automation's line is filled in once the logbook has answered.
+function lastLine(t, id) {
+  const p = pausedItem(id); if (p) return `<span class="ba-rest">${esc(pausedText(p))}</span>`;
+  return t.kind === "alert" ? esc(lastSent(id, t)) : `<span data-last="${esc(id)}">${esc(didText(id, didCache && didCache[id]))}</span>`;
 }
 function card(t) {
   const ins = instances(t.key);
@@ -833,9 +885,9 @@ function card(t) {
   const status = !ins.length ? "Off" : t.multi ? `${ins.filter((id) => hass().states[id].state === "on").length} of ${ins.length} on` : on ? "On" : "Off";
   const sw = t.multi ? "" : `<button class="ba-sw" type="button" role="switch" aria-checked="${on}" aria-label="${esc(t.title)}"></button>`;
   const isOpen = openId === t.key || (openId || "").startsWith("new:" + t.key) || ins.some((id) => openId === cfgId(id));
-  const subs = t.multi ? `<div class="ba-subs">${ins.map((id) => `<div class="ba-sub" data-sub="${esc(cfgId(id))}"><button class="ba-name" type="button" data-edit="${esc(cfgId(id))}"><b>${esc(nameOf(id).replace(t.title + ": ", ""))}</b><small>${esc(t.kind === "alert" ? ago(hass().states[id].attributes.last_triggered).replace("Never run", "Not set off yet").replace(/^Ran/, "Last checked") : ago(hass().states[id].attributes.last_triggered))} · tap to change</small></button><button class="ba-sw" type="button" role="switch" aria-checked="${hass().states[id].state === "on"}" aria-label="${esc(nameOf(id))}" data-ent="${esc(id)}"></button></div>`).join("")}<button class="ba-btn add" type="button" data-new>+ ${t.addLabel || (ins.length ? "Add another" : "Set one up")}</button></div>` : "";
+  const subs = t.multi ? `<div class="ba-subs">${ins.map((id) => `<div class="ba-sub" data-sub="${esc(cfgId(id))}"><button class="ba-name" type="button" data-edit="${esc(cfgId(id))}"><b>${esc(nameOf(id).replace(t.title + ": ", ""))}</b><small>${lastLine(t, id)} · tap to change</small></button><button class="ba-sw" type="button" role="switch" aria-checked="${hass().states[id].state === "on"}" aria-label="${esc(nameOf(id))}" data-ent="${esc(id)}"></button></div>`).join("")}<button class="ba-btn add" type="button" data-new>+ ${t.addLabel || (ins.length ? "Add another" : "Set one up")}</button></div>` : "";
   return `<div class="ba-item${on ? " on" : ""}" data-k="${t.key}">
-    <div class="ba-row"><span class="ba-ico">${icon(t.icon)}</span><button class="ba-name" type="button" data-toggle aria-expanded="${isOpen && !t.multi}"><b>${esc(t.title)}</b><small>${status}${t.multi ? "" : " · settings"}</small></button>${sw}</div>
+    <div class="ba-row"><span class="ba-ico">${icon(t.icon)}</span><button class="ba-name" type="button" data-toggle aria-expanded="${isOpen && !t.multi}"><b>${esc(t.title)}</b><small>${t.multi || !ins.length ? status : pausedItem(ins[0]) ? lastLine(t, ins[0]) : on && (t.kind === "alert" || didCache) ? "On · " + lastLine(t, ins[0]) : status}${t.multi ? "" : " · settings"}</small></button>${sw}</div>
     ${subs}<div class="ba-slot"></div></div>`;
 }
 function wireCard(t) {
@@ -849,12 +901,7 @@ function wireCard(t) {
   const sw = el.querySelector(".ba-row .ba-sw");
   if (sw) sw.onclick = async () => {
     const id = ins[0], on = sw.getAttribute("aria-checked") === "true";
-    if (id) {
-      sw.setAttribute("aria-checked", String(!on));
-      try { await hass().callService("automation", on ? "turn_off" : "turn_on", { entity_id: id }); }
-      catch (err) { sw.setAttribute("aria-checked", String(on)); say(el, "Couldn't switch it. " + why(err)); }
-      return;
-    }
+    if (id) return flip(t, id, sw, el.querySelector(".ba-row"), el);
     // Not set up yet: switch on straight away with the standard settings when they're complete, else open settings.
     const vals = others(t).length ? null : await defaults(t); // the home already does something similar: show the warning first
     if (!vals) { openId = t.key; render(); return; }
@@ -865,11 +912,7 @@ function wireCard(t) {
     }
     catch (err) { sw.disabled = false; say(el, adminMsg(err, "add")); }
   };
-  el.querySelectorAll(".ba-sub .ba-sw").forEach((b) => (b.onclick = async () => {
-    const on = b.getAttribute("aria-checked") === "true"; b.setAttribute("aria-checked", String(!on));
-    try { await hass().callService("automation", on ? "turn_off" : "turn_on", { entity_id: b.dataset.ent }); }
-    catch (err) { b.setAttribute("aria-checked", String(on)); say(el, "Couldn't switch it. " + why(err)); }
-  }));
+  el.querySelectorAll(".ba-sub .ba-sw").forEach((b) => (b.onclick = () => flip(t, b.dataset.ent, b, b.closest(".ba-sub"), el)));
   el.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => { openId = openId === b.dataset.edit ? null : b.dataset.edit; render(); }));
   const nb = el.querySelector("[data-new]"); if (nb) nb.onclick = () => { openId = "new:" + t.key; render(); };
   // settings form
@@ -1006,6 +1049,138 @@ function badges() {
   put([...document.querySelectorAll("#bzmenu .mi")].find((e) => /Alerts & automations/.test(e.textContent)));
 }
 
+const whenWas = (ms) => { const d = new Date(ms), n = dayOf(d), t = d.toTimeString().slice(0, 5), days = (Date.now() - ms) / 864e5; return (n === "Today" || n === "Yesterday" ? n.toLowerCase() : d.toLocaleDateString("en-GB", days < 6 ? { weekday: "long" } : { day: "numeric", month: "long" })) + " " + t; };
+// Alerts: from the hub's own list of what went to phones, so a check that sent nothing isn't called a run.
+function lastSent(id, t) {
+  const log = B.demo ? null : recentLog(), s = hass().states[id]; if (!s) return "";
+  if (!log) return s.attributes.last_triggered ? ago(s.attributes.last_triggered).replace(/^Ran/, "Last checked") : "Not set off yet";
+  const title = homeName() + ": " + nameOf(id).replace(t.title + ": ", "");
+  const x = log.find((e) => !isTest(e) && (e.by ? e.by === id : t.multi && e.title === title));
+  return x ? "Sent " + whenWas(Date.parse(x.t)) : log.length >= 30 ? "Nothing sent lately" : "Nothing sent yet";
+}
+// Automations: from the home's own logbook, counting only what this one really switched in the last 7 days.
+let didCache = null, didAt = 0, didBusy = null;
+async function whatHappened() {
+  if (B.demo) return null;
+  if (didCache && Date.now() - didAt < 60000) return didCache;
+  return didBusy || (didBusy = (async () => {
+    const out = {}, want = new Set();
+    try {
+      for (const t of STD) if (t.kind === "auto") for (const id of instances(t.key)) {
+        const v = (await current(cfgId(id))) || {}, d = [].concat(...Object.values(v)).filter((x) => /^(light|switch)\./.test(x));
+        if (d.length) { out[id] = { n: 0 }; d.forEach((x) => want.add(x)); }
+      }
+      if (want.size) for (const e of await hass().callWS({ type: "logbook/get_events", start_time: new Date(Date.now() - 7 * 864e5).toISOString(), entity_ids: [...want] }))
+        if (out[e.context_entity_id] && /^(on|off)$/.test(e.state)) { const o = out[e.context_entity_id]; o.n++; if (!(o.at > e.when * 1000)) { o.at = e.when * 1000; o.state = e.state; o.what = e.entity_id; } }
+      didCache = out; didAt = Date.now();
+    } catch (e) { didCache = null; }
+    didBusy = null; return didCache;
+  })());
+}
+const didText = (id, o) => (o ? (o.at ? `${nameOf(o.what)} ${o.state} ${whenWas(o.at)}` : "Nothing switched in the last 7 days") : ago((hass().states[id] || { attributes: {} }).attributes.last_triggered));
+async function fillLast() {
+  if (!sheet || tab !== "auto") return;
+  const all = await whatHappened(); if (!sheet || !all) return;
+  sheet.querySelectorAll("[data-last]").forEach((e) => { const x = didText(e.dataset.last, all[e.dataset.last]); if (e.textContent !== x) e.textContent = x; });
+}
+
+// Pausing is kept by the hub (sensor.huso_paused_alerts, bushby_updates.yaml 2026-12-16e), so it ends even if no phone is open.
+const PAUSE = "script.huso_pause_alert";
+const pausedItem = (id) => { const s = hass().states["sensor.huso_paused_alerts"], a = hass().states[id]; return s && a && a.state === "off" ? (s.attributes.list || []).find((x) => x.id === id) : null; };
+const pausedText = (p) => (p.back ? "Paused until you're back" : "Paused until " + (dayOf(new Date(p.until)) === "Today" ? "" : "tomorrow ") + new Date(p.until).toTimeString().slice(0, 5));
+async function canPause(t, id) {
+  if (B.demo || t.kind !== "alert" || ["leak", "smoke"].includes(t.key) || !hass().states[PAUSE]) return false;
+  if (t.key !== "custom_alert") return true;
+  const v = (await current(cfgId(id))) || {};
+  return !!v.sensor && CUSTOM_SENSOR(v.sensor) && !LEAKS(v.sensor); // not sure what it watches: don't offer it
+}
+async function pause(id, hours, back) {
+  const v = cfgCache[cfgId(id)] || {};
+  await callHome("script", "huso_pause_alert", { alert: id, hours, back: !!back, again: !!v.sensor && isLevel(v) });
+}
+// Switching an alert off asks, underneath, whether it was only for a while.
+async function offerPause(t, id, host) {
+  if (!(await canPause(t, id)) || !sheet || !host.isConnected || (hass().states[id] || {}).state === "on" && !host.off) return;
+  const old = sheet.querySelector(".ba-break"); if (old) old.remove();
+  const d = document.createElement("div"); d.className = "ba-break"; d.setAttribute("role", "group"); d.setAttribute("aria-label", "Only for a while?");
+  d.innerHTML = `<span>Off. Only for a while?</span><div><button type="button" data-h="1">1 hour</button><button type="button" data-h="24">1 day</button>${hasPeople() ? `<button type="button" data-h="0">Until I'm back</button>` : ""}</div>`;
+  d.querySelectorAll("button").forEach((b) => (b.onclick = async () => {
+    d.querySelectorAll("button").forEach((x) => (x.disabled = true));
+    try { await pause(id, +b.dataset.h, b.dataset.h === "0"); setTimeout(() => render(), 500); }
+    catch (err) { d.querySelector("span").textContent = "It's off, but couldn't be paused. " + why(err); }
+  }));
+  host.after(d);
+}
+// One place for an automation's switch: ends a pause if there is one, and offers one when an alert goes off.
+async function flip(t, id, sw, host, el) {
+  const on = sw.getAttribute("aria-checked") === "true"; sw.setAttribute("aria-checked", String(!on));
+  const b = sheet.querySelector(".ba-break"); if (b) b.remove();
+  try {
+    if (!on && pausedItem(id)) { await pause(id, 0, false); setTimeout(() => render(), 500); }
+    else await hass().callService("automation", on ? "turn_off" : "turn_on", { entity_id: id });
+    if (on) { host.off = true; offerPause(t, id, host); } else host.off = false;
+  } catch (err) { sw.setAttribute("aria-checked", String(on)); say(el, "Couldn't switch it. " + why(err)); }
+}
+
+// "In the last 7 days this would have happened 3 times": plays the sensor's own history through the choices on screen.
+// spans: [from, to, state] in ms; a sensor that was offline keeps its last reading, as it does for the real thing.
+const histCache = {};
+function history(id) {
+  const days = dc(id) === "power" ? 2 : 7, key = id + Math.floor(Date.now() / 6e5);
+  return histCache[key] || (histCache[key] = (async () => {
+    const t0 = Date.now() - days * 864e5, r = await hass().callWS({ type: "history/history_during_period", start_time: new Date(t0).toISOString(), entity_ids: [id], minimal_response: true, no_attributes: true, significant_changes_only: false });
+    const out = [];
+    for (const x of (r && r[id]) || []) {
+      const s = x.s !== undefined ? x.s : x.state, at = Math.max(t0, x.lu ? x.lu * 1000 : x.lc ? x.lc * 1000 : Date.parse(x.last_updated || x.last_changed));
+      if (s === "unavailable" || s === "unknown" || isNaN(at)) continue;
+      const p = out[out.length - 1]; if (p && p[2] === s) continue;
+      if (p) p[1] = at; out.push([at, Date.now(), s]);
+    }
+    return out;
+  })().catch((e) => { delete histCache[key]; throw e; }));
+}
+const stretches = (spans, yes) => { const o = []; for (const [a, b, s] of spans) { const y = yes(s), p = o[o.length - 1]; if (!y) continue; if (p && p[1] === a) p[1] = b; else o.push([a, b]); } return o; };
+function wouldHave(f, spans, whoSpans) {
+  const level = isLevel(f), n = +f.level, w = whoOf(f), hold = (+f.mins || 0) * 6e4, t0 = spans[0][0];
+  const hits = stretches(spans, level ? (s) => (f.when === "above" ? +s > n : +s < n) : (s) => s === f.when), who = w && whoSpans ? stretches(whoSpans, w.yes) : null;
+  const hm = (ms) => new Date(ms).toTimeString().slice(0, 5), win = !!(f.from && f.to);
+  const inWin = (ms) => { const t = hm(ms); return !win || (f.from < f.to ? t >= f.from && t < f.to : t >= f.from || t < f.to); };
+  const inWho = (ms) => !who || who.some(([a, b]) => ms >= a && ms < b);
+  const at = new Set();
+  for (const [a, b] of hits) {
+    const go = a + hold;
+    if (a > t0 && go < b) at.add(go); // already so when the history starts: not a new one
+    if (win) for (const d = new Date(Math.max(a, t0)); ; d.setDate(d.getDate() + 1)) { const [h, m] = f.from.split(":"); d.setHours(+h, +m, 0, 0); if (+d >= b) break; if (+d >= a && +d > t0) at.add(+d); }
+    if (who && (level || !f.phones)) for (const [x, y] of who) { const g = x + 12e4; if (x > t0 && g < y && g >= a && g < b) at.add(g); }
+  }
+  // once it has happened it can't happen again until the reading has gone back, so count one per stretch and day
+  const good = [...at].filter((ms) => inWin(ms) && inWho(ms)).sort((x, y) => x - y), one = [];
+  for (const ms of good) { const s = hits.find(([a, b]) => ms >= a && ms < b); if (!one.some((o) => hits.find(([a, b]) => o >= a && o < b) === s && (!win || dayOf(new Date(o)) === dayOf(new Date(ms))))) one.push(ms); }
+  const nums = level ? spans.map((s) => +s[2]).filter((x) => !isNaN(x)) : [];
+  return { n: one.length, last: one[one.length - 1], days: (Date.now() - t0) / 864e5, low: Math.min(...nums), high: Math.max(...nums) };
+}
+async function lookBack(f, alert) {
+  const spans = await history(f.sensor); if (!spans.length) return null;
+  const w = whoOf(f), r = wouldHave(f, spans, w ? await history(w.src) : null);
+  const d = Math.round(r.days), span = d < 1 ? "Since this sensor was added" : d === 1 ? "In the last day" : `In the last ${d} days`;
+  const did = alert ? "this would have alerted you" : `this would have switched ${f.act === "Switch on" ? "on" : "off"}`;
+  if (!r.n) return { text: `${span} ${did.replace("would have", "wouldn't have")}.` + (isLevel(f) && (f.when === "above" ? r.high > +f.level : r.low < +f.level) ? ` It did go ${f.when} ${withUnit(+f.level, f.sensor)}, but not ${[+f.mins ? "for long enough" : "", w || f.from ? "at the right time" : ""].filter(Boolean).join(" or ") || "since it was last back to normal"}.` : isLevel(f) && isFinite(r.low) ? ` The ${f.when === "above" ? "highest" : "lowest"} was ${withUnit(Math.round((f.when === "above" ? r.high : r.low) * 10) / 10, f.sensor)}.` : "") };
+  return { text: `${span} ${did} ${r.n === 1 ? "once" : r.n === 2 ? "twice" : r.n + " times"}${r.n === 1 ? ":" : ", last"} ${whenWas(r.last)}.`, lots: r.n > d * 5 && r.n > 5 };
+}
+// The line under the sentence. Quiet if the home keeps no history or doesn't answer.
+function lookLine(el, alert) {
+  let timer = null, turn = 0;
+  return (f, bad) => {
+    clearTimeout(timer); const me = ++turn;
+    if (B.demo || bad || !f.sensor) { el.hidden = true; return; }
+    timer = setTimeout(async () => {
+      let r = null; try { r = await lookBack(f, alert); } catch (e) { /* no history */ }
+      if (me !== turn) return;
+      el.hidden = !r; if (r) el.innerHTML = `${icon("past")}<span>${esc(r.text)}${r.lots ? ` <b>That's a lot.</b> Try ${isLevel(f) ? "another level, or " : ""}a longer time under More options.` : ""}</span>`;
+    }, 350);
+  };
+}
+
 async function form(t, el, cid) {
   const slot = el.querySelector(".ba-slot");
   slot.innerHTML = `<div class="ba-more"><p>Loading…</p></div>`;
@@ -1019,7 +1194,7 @@ async function form(t, el, cid) {
     if (f.type === "time") return `<label>${esc(f.label)}<input type="time" name="${f.id}" value="${esc(val(f) || "")}"></label>`;
     if (f.type === "text") return `<label>${esc(f.label)}<input type="text" name="${f.id}" value="${esc(val(f) || "")}" maxlength="${f.max || 40}"${f.hint ? ` placeholder="${esc(f.hint)}"` : ""}></label>`;
     if (f.type === "check") return `<label class="ba-check"><input type="checkbox" name="${f.id}" ${val(f) ? "checked" : ""}> ${esc(f.label)}</label>`;
-    if (f.type === "select") return `<label>${esc(f.label)}<select name="${f.id}">${f.options.map((o) => `<option ${o === val(f) ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></label>`;
+    if (f.type === "select") return `<label>${esc(f.label)}<select name="${f.id}">${f.options.filter((o) => !f.show || f.show(o)).map((o) => `<option value="${esc(o)}" ${o === val(f) ? "selected" : ""}>${esc(f.labels ? f.labels(o) : o)}</option>`).join("")}</select></label>`;
     if (f.type === "phones") {
       if (!list.length) return `<div class="ba-err">No phone is set up for alerts yet. Sign in to the Huso app on a phone, then try again.</div>`;
       const pick = cur.phones || defaultPhones(list);
