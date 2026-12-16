@@ -10,7 +10,7 @@ Every change gets a new number, chosen by these rules and nothing else. The corn
 - Every new engine is published as app/engine/engine-<version>.txt, set in hub-files.json, copied to the laptop master, and logged in README.txt with its version, what changed and why.
 
 ## Model version, per home (house.json model part `v`)
-- A letter for the home plus a number: Copenhagen **b**, Katharine **k**. A new home gets the next free letter, recorded here.
+- A letter for the home plus a number: Copenhagen **b**, the second home **k**. A new home gets the next free letter, recorded here.
 - Raise it by one every time that home's model files change: a re-bake, re-processing or a changed atlas. It also makes phones and tablets fetch the new files instead of cached ones.
 - Model numbers never go back and are never re-used.
 
@@ -38,5 +38,5 @@ Every change gets a new number, chosen by these rules and nothing else. The corn
 - 3.12.2 (14 Dec 2026): PATCH, change you can see. Matt: "the brand logo is hard to see". Once the 3D sky is mostly dark, the logo turns white (white mark, navy chevron, gold dot, white word, soft shadow), and it turns navy again in daylight. Applies on every screen. Copenhagen only; hub-files.json stays 3.9.0.
 - 3.12.3 (14 Dec 2026): PATCH, change you can see, phones only. The phone logo is the navy circle alone, the same height as 3D/Plan and Menu, with a thin white edge, the buttons' border and their shadow. The white fade is removed on a phone. Laptops and wall tablets keep the full logo, the fade and the white logo at night. Matt chose option I. Copenhagen only; hub-files.json stays 3.9.0.
 - 3.12.4 (14 Dec 2026): PATCH, change you can see, phones only. The round huso logo is the Menu button, top right (white edge and button border; navy ring when open). 3D/Plan sits top left. The full huso logo heads the open Menu. Matt: "could the button be the menu button", "when you press the button it should show on the menu". Laptops unchanged. Copenhagen only; hub-files.json stays 3.9.0.
-- Homes: Copenhagen b (b25 live), Katharine k (k4 released).
+- Homes: Copenhagen b (b25 live), the second home k (k4 released).
 - 3.18.2 (16 Dec 2026): PATCH, fix, homes only: tapping "X not responding" opens that device's own card (it opened the Heating page when the device had no room); a home without smart radiators never shows Worthing's room list; "Water detected" in a home no longer uses the letting's words (utility room, Airbnb). Matt: "When i selected the printer not working icon, this page opens up". Copenhagen only; hub-files.json stays 3.18.1. 3.19.0 must take patch_3182.py too before it goes into the master.
