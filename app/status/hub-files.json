@@ -5,9 +5,10 @@
   "updates": "2026-12-16e",
   "updates_md5": "24e00ae36aa37e23ec5ca3cf536de188",
   "files_notes": "2026-12-15a: reads the remote-access Apps without the old Supervisor token (ends in Home Assistant 2027.6.0) and reports only repairs that are really open.",
-  "pages": "2026-12-16i",
-  "pages_md5": "9a5b684b38e947d9d1cc5f7394d703c2",
+  "pages": "2026-12-16j",
+  "pages_md5": "58ff8d2156100dbe2043c2a25a8bf5b5",
   "pages_log": {
+    "2026-12-16j": "Homes: a new Spot my habits switch, off until you turn it on. It notices lights people switch at the same time most days and offers to do it for you. A timer can have just an on or just an off time. Holiday lets: no change on screen, it never looks at guests.",
     "2026-12-16i": "Only when someone is home or everyone is out (holiday lets: guests staying or empty), switch off after a set time, pause an alert, what each one last did, and how often it would have happened in the last 7 days.",
     "2026-12-16h": "Homes: the same as 2026-12-16g. Holiday lets: guests no longer get Alerts & automations, and nothing is set twice with the Huso Host dashboard.",
     "2026-12-16g": "Recent: see the alerts this home has sent, in the app. Send a test now waits 10 seconds, so you can close the app first.",

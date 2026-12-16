@@ -615,10 +615,10 @@ const STD = [
         turn(true, f.lights), { wait_for_trigger: [{ trigger: "state", entity_id: f.sensor, to: "off", for: mins(+f.mins) }] }, turn(false, f.lights)], mode: "restart" }) },
   { key: "timer", kind: "auto", icon: "timer", title: "Lights and plugs on a timer", multi: true, also: /timer/i, needs: has(LIGHTS_PLUGS),
     desc: "Switch lights or plugs on and off at set times, on the days you choose. Add as many timers as you like.",
-    fields: [{ id: "name", label: "Name", type: "text", def: "Evening lamps" }, { id: "devices", label: "Lights and plugs", type: "entities", filter: LIGHTS_PLUGS, pre: () => false, min: 1 }, { id: "on", label: "On at", type: "time", def: "17:00" }, { id: "off", label: "Off at", type: "time", def: "23:00" }, { id: "days", label: "Days", type: "select", options: Object.keys(DAYS), def: "Every day" }],
-    title2: (f) => f.name,
-    build: (f) => ({ triggers: [{ trigger: "time", at: f.on + ":00", id: "on" }, { trigger: "time", at: f.off + ":00", id: "off" }, START],
-      variables: { missed: missed([["on", clock(f.on), DAYS[f.days]], ["off", clock(f.off), dayAfter(f.days, f.on, f.off)]], 5, { on: 0, off: 6 }) }, conditions: dayOrMissed(f.days, dayAfter(f.days, f.on, f.off)),
+    fields: [{ id: "name", label: "Name", type: "text", def: "Evening lamps" }, { id: "devices", label: "Lights and plugs", type: "entities", filter: LIGHTS_PLUGS, pre: () => false, min: 1 }, { id: "on", label: "On at (leave empty to only switch off)", type: "time", def: "17:00", optional: true }, { id: "off", label: "Off at (leave empty to only switch on)", type: "time", def: "23:00", optional: true }, { id: "days", label: "Days", type: "select", options: Object.keys(DAYS), def: "Every day" }],
+    title2: (f) => f.name, check: (f) => (f.on || f.off ? "" : "Fill in at least one time."),
+    build: (f) => ({ triggers: [...(f.on ? [{ trigger: "time", at: f.on + ":00", id: "on" }] : []), ...(f.off ? [{ trigger: "time", at: f.off + ":00", id: "off" }] : []), START],
+      variables: { missed: missed([...(f.on ? [["on", clock(f.on), DAYS[f.days]]] : []), ...(f.off ? [["off", clock(f.off), dayAfter(f.days, f.on, f.off)]] : [])], 5, { on: f.off ? 0 : 2, off: 6 }) }, conditions: dayOrMissed(f.days, f.off ? dayAfter(f.days, f.on, f.off) : null), // with no off time, a missed on is only caught up for 2 hours
       actions: [waitIfStart(f.devices), { choose: [{ conditions: isOn, sequence: [turn(true, f.devices)] }], default: [turn(false, f.devices)] }], mode: "single" }) },
   { key: "heat_schedule", kind: "auto", icon: "heat", title: "Heating schedule", multi: true, also: /heating schedule|comfort from|warm from/i, needs: has(CLIM),
     desc: "Rooms warm up and drop back at the times you choose, on the days you choose. Add one for mornings and one for evenings, or one per room.",
@@ -790,6 +790,7 @@ const STYLE = `
 .bg-rows button[aria-pressed=true]{border-color:#13294B;box-shadow:inset 0 0 0 1px #13294B}
 .bg-sens:focus-visible,.bg-step:focus-visible,.bg-seg button:focus-visible,.bg-kinds button:focus-visible,.bg-rows button:focus-visible,.bg summary:focus-visible{outline:3px solid #F2B33D;outline-offset:2px}
 .ba-focus .ba-list{padding-bottom:0}
+.ba-habit{border-color:#F2B33D}.ba-habit p{margin:10px 0 2px;font-size:15px}.ba-habit .bg-t b{font-size:16px}.ba-habit .ba-btns{margin-top:10px}.ba-habit .ba-btns .ba-btn{flex:1 1 auto;min-height:46px}.ba-habit .ba-btns .go{flex:1 0 100%}
 .ba-break{background:#F4EFE6;border-radius:14px;padding:10px 12px;margin:2px 0 8px;display:grid;gap:8px;font-size:15px}
 .ba-break div{display:flex;flex-wrap:wrap;gap:8px}
 .ba-break button{flex:1 1 auto;min-height:44px;padding:6px 14px;border:1.5px solid #13294B;border-radius:22px;background:#fff;color:#13294B;font:600 15px system-ui,sans-serif;cursor:pointer;white-space:nowrap}
@@ -849,7 +850,7 @@ function frame(body) {
   if (bk) bk.onclick = () => { const back = window.__bushbyBack; close(); if (back) back(); };
   sheet.querySelectorAll(".ba-tab").forEach((b) => (b.onclick = () => { tab = b.dataset.t; openId = null; query = ""; sheet.querySelector(".ba-list") && (sheet.querySelector(".ba-list").scrollTop = 0); render(); }));
 }
-function render(quiet) { if (!sheet) return; if (quiet && sheet.querySelector(".ba-form,.ba-break")) return; tab === "recent" ? renderRecent() : tab === "all" ? renderAll(quiet) : renderStd(); }
+function render(quiet) { if (!sheet) return; if (quiet && sheet.querySelector(".ba-form,.ba-break,.ba-habit")) return; tab === "recent" ? renderRecent() : tab === "all" ? renderAll(quiet) : renderStd(); }
 
 // ---- the standard list ----
 const autos = () => ents((id) => id.startsWith("automation."));
@@ -868,11 +869,12 @@ function renderStd() {
   const heat = tab === "auto" && ents(CLIM).length ? `<div class="ba-item"><div class="ba-row"><span class="ba-ico">${icon("heat")}</span><div class="ba-name" style="cursor:default"><b>Heating now</b><small>Turn a room up or down, or set the whole home to Comfort, Eco or Away.</small></div><button class="ba-btn go" type="button" data-climate>Open</button></div></div>` : "";
   const missing = tab === "alert" ? MISSING.filter(([, p]) => !ents(p).length).map(([n]) => n) : [];
   const more = missing.length ? `<div class="ba-more-sensors">More alerts appear here when the home has a ${esc(missing.join(", ").replace(/, ([^,]*)$/, " or $1"))}.</div>` : "";
-  frame(`<div class="ba-list">${intro}${demo}${hostDash ? `<p class="ba-also">Booking heating and the door, cold and low battery alerts are set in <b>Huso Host</b>.</p>` : ""}${heat}${list.map(card).join("") || `<div class="ba-empty">Nothing here yet for this home's devices.</div>`}${more}</div>`);
+  frame(`<div class="ba-list">${intro}${demo}${hostDash ? `<p class="ba-also">Booking heating and the door, cold and low battery alerts are set in <b>Huso Host</b>.</p>` : ""}${heat}${tab === "auto" ? spotCard() : ""}${list.map(card).join("") || `<div class="ba-empty">Nothing here yet for this home's devices.</div>`}${more}</div>`);
   const cl = sheet.querySelector("[data-climate]");
   if (cl) cl.onclick = openClimate;
+  wireSpot();
   list.forEach(wireCard);
-  if (tab === "auto" && !openId) fillLast();
+  if (tab === "auto" && !openId) { fillLast(); showHabit(); }
 }
 // What it last did. An automation's line is filled in once the logbook has answered.
 function lastLine(t, id) {
@@ -1181,11 +1183,120 @@ function lookLine(el, alert) {
   };
 }
 
+// ---------- "spots your habits" (Matt, 16 Dec 2026) ----------
+// Looks at what people switched by hand in the last 10 days, in this home's own logbook, and offers to do it for them.
+// It's worked out here on the screen each time: nothing is stored and nothing leaves the home.
+// Off until somebody in the home switches it on (Matt: "it has to have an option to activate it. Some people won't want it").
+// The switch is kept on the hub, so it's the same for everyone in the home. While it's off the logbook isn't read.
+// Homes only. In a holiday let those would be the guests' habits, so it never looks.
+const HAB_DAYS = 10, HAB_WIN = 20; // minutes either side
+const dayStart = 4 * 60; // a late night belongs to the day before
+// events: [{when (s), entity_id, state, context_user_id, context_domain}] in time order. Returns offers, best first.
+function findHabits(events, now) {
+  const by = {}, prev = {}, active = new Set();
+  for (const e of events) {
+    const was = prev[e.entity_id]; prev[e.entity_id] = e.state;
+    if (!/^(on|off)$/.test(e.state) || was === "unavailable" || was === "unknown" || was === e.state) continue; // a device coming back isn't somebody switching it
+    const d = new Date(e.when * 1000), m = (d.getHours() * 60 + d.getMinutes() - dayStart + 1440) % 1440, day = new Date(e.when * 1000 - dayStart * 6e4), k = day.toDateString();
+    const hand = !/^(automation|script)$/.test(e.context_domain || "") && !e.context_entity_id;
+    const x = { m, k, wd: (day.getDay() + 6) % 7, user: !!e.context_user_id };
+    const b = (by[e.entity_id + "|" + e.state] = by[e.entity_id + "|" + e.state] || { hand: [], auto: [] });
+    (hand ? b.hand : b.auto).push(x); if (hand && x.user) active.add(k + "|" + x.wd);
+  }
+  const days = [...active].map((s) => +s.split("|")[1]), count = (f) => days.filter(f).length, found = [];
+  const KINDS = [["Every day", () => true], ["Weekdays", (w) => w < 5], ["Weekends", (w) => w > 4]];
+  for (const key of Object.keys(by)) {
+    const [id, state] = key.split("|"), { hand, auto } = by[key]; let best = null;
+    for (const [name, f] of KINDS) {
+      const h = hand.filter((x) => f(x.wd)), all = count(f); if (all < 3) continue;
+      if (name === "Every day" && (!count((w) => w > 4) || !h.some((x) => x.wd > 4))) continue; // never seen at a weekend: don't claim it
+      for (const c of h) {
+        const near = {}; for (const x of h) if (Math.abs(x.m - c.m) <= HAB_WIN && !(near[x.k] && Math.abs(near[x.k].m - c.m) <= Math.abs(x.m - c.m))) near[x.k] = x;
+        const l = Object.values(near), ms = l.map((x) => x.m).sort((a, b) => a - b), n = l.length;
+        if (n < 3 || n / all < 0.6 || ms[n - 1] - ms[0] < 3) continue; // on the dot every time: a timer somewhere already does it
+        const mid = ms[Math.floor((n - 1) / 2)], score = n * (n / all);
+        if (auto.filter((x) => f(x.wd) && Math.abs(x.m - mid) <= 45).length >= 2) continue; // an automation here already does it
+        if (!best || score > best.score + 0.01) best = { ids: [id], state, days: name, m: mid, n, all, score };
+      }
+    }
+    if (best) found.push(best);
+  }
+  // switched together: one offer
+  found.sort((a, b) => b.score - a.score); const out = [];
+  for (const h of found) { const g = out.find((o) => o.state === h.state && o.days === h.days && Math.abs(o.m - h.m) <= 10); if (g) { g.ids.push(...h.ids); g.n = Math.min(g.n, h.n); } else out.push(h); }
+  const hm = (m) => { const t = (Math.round((m + dayStart) / 5) * 5) % 1440; return String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0"); };
+  const res = out.filter((o) => o.m < 1200).map((o) => ({ ids: o.ids, state: o.state, days: o.days, at: hm(o.m), n: o.n, all: o.all })); // 00:00 to 04:00 is left alone: which day it belongs to isn't clear
+  // on and off at their usual times: one timer
+  const same = (a, b) => a.days === b.days && [...a.ids].sort().join() === [...b.ids].sort().join();
+  for (const o of res) if (o.state === "on") { const p = res.find((x) => x.state === "off" && same(x, o) && x.at > o.at); if (p) { o.off = p.at; o.n = Math.min(o.n, p.n); p.drop = true; } }
+  return res.filter((x) => !x.drop);
+}
+// never offered to switch ON by itself: things that get hot (switching them off is fine)
+const HOT = /\biron\b|_iron\b|heater|radiator|fire|oven|hob|cook|grill|toast|kettle|fry|hair|straighten|curl|tong|blanket|candle|solder|sauna|tub|3d.?print/i;
+const NO_THANKS = "huso:no-habit:" + location.host;
+const habitKey = (h) => h.state + h.days + h.at.slice(0, 2) + [...h.ids].sort().join();
+const refused = () => { try { return JSON.parse(localStorage.getItem(NO_THANKS)) || []; } catch (e) { return []; } };
+let habCache = null, habAt = 0;
+const SPOT = "input_boolean.huso_spot_habits";
+let spotDemo = false;
+const spotOn = () => (B.demo ? spotDemo : (hass().states[SPOT] || {}).state === "on");
+const spotCard = () => (isLet() || !ents(LIGHTS_PLUGS).length ? "" : `<div class="ba-item ba-spot${spotOn() ? " on" : ""}"><div class="ba-row"><span class="ba-ico">${icon("past")}</span><div class="ba-name" style="cursor:default"><b>Spot my habits</b><small>${spotOn() ? "On. Offers show at the top of this page. Nothing leaves your home." : "Off. Notices lights you switch at the same time most days and offers to do it for you."}</small></div><button class="ba-sw" type="button" role="switch" aria-checked="${spotOn()}" aria-label="Spot my habits"></button></div></div>`);
+function wireSpot() {
+  const el = sheet.querySelector(".ba-spot"), sw = el && el.querySelector(".ba-sw"); if (!sw) return;
+  sw.onclick = async () => {
+    const on = !spotOn(); sw.setAttribute("aria-checked", String(on)); sw.disabled = true;
+    try {
+      if (B.demo) spotDemo = on;
+      else {
+        if (!hass().states[SPOT]) await hass().callWS({ type: "input_boolean/create", name: "Huso spot habits", icon: "mdi:lightbulb-auto-outline" });
+        await callHome("input_boolean", on ? "turn_on" : "turn_off", { entity_id: SPOT });
+        for (let i = 0; i < 15 && spotOn() !== on; i++) await new Promise((r) => setTimeout(r, 200));
+      }
+      habCache = null; const h = sheet && sheet.querySelector(".ba-habit"); if (h) h.remove(); render();
+    } catch (err) { sw.disabled = false; sw.setAttribute("aria-checked", String(!on)); say(el, adminMsg(err, "change")); }
+  };
+}
+async function habits() {
+  if (B.demo || isLet() || !hass().states || !spotOn()) return [];
+  if (!habCache || Date.now() - habAt > 18e5) {
+    const ids = ents(LIGHTS_PLUGS); if (!ids.length) return [];
+    habCache = findHabits(await hass().callWS({ type: "logbook/get_events", start_time: new Date(Date.now() - HAB_DAYS * 864e5).toISOString(), entity_ids: ids }), Date.now()); habAt = Date.now();
+  }
+  // already on a timer here: nothing to offer
+  const timers = []; for (const id of instances("timer")) timers.push((await current(cfgId(id))) || {});
+  const mins = (t) => +t.slice(0, 2) * 60 + +t.slice(3), no = refused();
+  const free = (h) => h.ids.filter((id) => hass().states[id] && !(h.state === "on" && HOT.test(nameOf(id) + " " + id)) && !timers.some((v) => { const t = v[h.state]; return (v.devices || []).includes(id) && t && Math.abs(mins(t) - mins(h.at)) <= 45; }));
+  return habCache.map((h) => Object.assign({}, h, { ids: free(h) })).filter((h) => h.ids.length && !no.includes(habitKey(h)));
+}
+const few = (ids) => (ids.length < 4 ? joined(ids) : ids.slice(0, 2).map(nameOf).join(", ") + ` and ${ids.length - 2} more`);
+const DAYWORDS = { "Every day": "every day", Weekdays: "on weekdays", Weekends: "at weekends" };
+const habitVals = (h) => { const n = `${few(h.ids)} ${h.state} ${h.at}`; return { name: n.length > 40 ? `${nameOf(h.ids[0])} and ${h.ids.length - 1} more ${h.state} ${h.at}`.slice(0, 40) : n, devices: h.ids, on: h.state === "on" ? h.at : "", off: h.state === "off" ? h.at : h.off || "", days: h.days }; };
+let seed = null; // a half filled timer, for "Change it first"
+async function showHabit() {
+  if (!sheet || tab !== "auto" || openId || !spotOn()) return;
+  let h = null; try { h = (await habits())[0]; } catch (e) { return; } // no logbook: say nothing
+  const list = sheet && sheet.querySelector(".ba-list"); if (!list || tab !== "auto" || openId || !list.querySelector('[data-k="timer"]')) return;
+  const old = list.querySelector(".ba-habit"); if (!h) { if (old) old.remove(); return; }
+  if (old && old.dataset.key === habitKey(h)) return; if (old) old.remove();
+  const t = STD.find((x) => x.key === "timer"), many = h.ids.length > 1, kind = h.days === "Weekdays" ? "weekdays" : h.days === "Weekends" ? "weekend days" : "days";
+  const d = document.createElement("div"); d.className = "ba-item ba-habit"; d.dataset.key = habitKey(h);
+  d.innerHTML = `<div class="ba-row"><span class="ba-ico">${icon("past")}</span><div class="bg-t"><b>${esc(few(h.ids))} usually ${many ? "go" : "goes"} ${h.state} around ${h.at}${h.off ? ` and off around ${h.off}` : ""} ${DAYWORDS[h.days]}</b><small>Switched by hand on ${h.n} of the last ${h.all} ${kind} someone was using the lights.</small></div></div>
+    <p>Want Huso to do it at ${h.at}${h.off ? ` and ${h.off}` : ""} ${DAYWORDS[h.days]}?</p><div class="ba-btns"><button class="ba-btn go" type="button" data-yes>Yes, do it</button><button class="ba-btn" type="button" data-edit1>Change it first</button><button class="ba-btn" type="button" data-no>No thanks</button></div>`;
+  const first = list.querySelector(".ba-item"); list.insertBefore(d, first);
+  d.querySelector("[data-yes]").onclick = async (e) => {
+    const b = d.querySelectorAll("button"); b.forEach((x) => (x.disabled = true)); e.target.textContent = "Saving…";
+    try { await save(t, "bushby_std_timer__" + Date.now().toString(36), habitVals(h)); d.dataset.key = "done"; d.innerHTML = `<div class="ba-row"><span class="ba-ico">${icon("done")}</span><div class="bg-t"><b>Done. ${many ? "They go" : "It goes"} ${h.state} at ${h.at}${h.off ? ` and off at ${h.off}` : ""} ${DAYWORDS[h.days]}</b><small>Change or delete it any time under Lights and plugs on a timer.</small></div></div>`; d.classList.add("on"); }
+    catch (err) { b.forEach((x) => (x.disabled = false)); e.target.textContent = "Yes, do it"; say(d, adminMsg(err, "add")); }
+  };
+  d.querySelector("[data-edit1]").onclick = () => { seed = habitVals(h); openId = "new:timer"; render(); setTimeout(() => { const f = sheet && sheet.querySelector('[data-k="timer"] .ba-form'); if (f) f.scrollIntoView({ block: "center" }); }, 400); };
+  d.querySelector("[data-no]").onclick = () => { try { localStorage.setItem(NO_THANKS, JSON.stringify([...refused(), habitKey(h)].slice(-50))); } catch (e) { habCache = []; } d.remove(); showHabit(); };
+}
+
 async function form(t, el, cid) {
   const slot = el.querySelector(".ba-slot");
   slot.innerHTML = `<div class="ba-more"><p>Loading…</p></div>`;
   const list = await phones();
-  const cur = (await current(cid)) || {};
+  const cur = (await current(cid)) || (!cid && t.key === "timer" && seed) || {}; if (!cid) seed = null;
   const val = (f) => (cur[f.id] !== undefined ? cur[f.id] : f.def);
   const also = others(t);
   const field = (f) => {
@@ -1240,7 +1351,7 @@ async function form(t, el, cid) {
         if (f.type === "number" && (+v[f.id] < f.min || +v[f.id] > f.max)) return bad(`${f.label}: choose between ${f.min} and ${f.max}.`);
       }
     }
-    if ((t.key === "timer" || t.key === "heat_schedule") && v.on === v.off) return bad("On and off times can't be the same.");
+    if ((t.key === "timer" || t.key === "heat_schedule") && v.on && v.on === v.off) return bad("On and off times can't be the same.");
     const wrong = t.check && t.check(v); if (wrong) return bad(wrong);
     const btn = slot.querySelector("[data-save]"); btn.disabled = true; btn.textContent = "Saving…";
     const id = cid || (t.multi ? "bushby_std_" + t.key + "__" + Date.now().toString(36) : "bushby_std_" + t.key);
