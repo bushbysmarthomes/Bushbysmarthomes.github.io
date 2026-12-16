@@ -10,7 +10,7 @@
   var DEMO = /[?&]demo\b/.test(location.search);
   // Version shown on screen (13 Dec 2026, Matt: "start adding a version number"). Raise it with every change
   // that goes live; the rules and the list are in app/status/VERSIONS.md.
-  var APP_VERSION = "2.17";
+  var APP_VERSION = "2.18";
   if (/[?&]fresh=\d+/.test(location.search)) history.replaceState(null, "", location.pathname + location.search.replace(/[?&]fresh=\d+/, "").replace(/^&/, "?") + location.hash);
   var PAGE_LOADED = Date.now();
 
@@ -545,15 +545,16 @@
       .then(function (j) { if (j && j.status && j.updates) state.hubFiles = j; })
       .catch(function () {});
   }
-  // null: can't tell yet; []: up to date; otherwise what is old, in plain words
+  // null: can't tell yet; []: up to date; otherwise what is old, in plain words. Newer than listed is fine (v2.18, 16 Dec
+  // 2026): Copenhagen may run files that aren't offered to the other homes yet. Versions are dates, so they sort as text.
   function filesBehind(p) {
     var want = state.hubFiles;
     if (!want || !p || !p.known) return null;
     if (!p.files) return ["status report (older than version numbers)", "one-tap updates (not reported)"];
     var out = [];
-    if (p.files.status !== want.status) out.push("status report " + p.files.status + " (newest " + want.status + ")");
+    if (p.files.status < want.status) out.push("status report " + p.files.status + " (newest " + want.status + ")");
     if (p.files.updates === "missing") out.push("one-tap updates not installed");
-    else if (p.files.updates !== want.updates) out.push("one-tap updates " + p.files.updates + " (newest " + want.updates + ")");
+    else if (p.files.updates < want.updates) out.push("one-tap updates " + p.files.updates + " (newest " + want.updates + ")");
     return out;
   }
   function loadReview() {
@@ -980,7 +981,7 @@
     if (isCanary(h)) return { ok: true };
     var c = canaryHome(), cname = c ? c.check.name : "the test home";
     var cb = c && cachedBody(c), cp = cb ? parseBody(cb) : null;
-    if (!cp || !cp.files || cp.files.status !== hf.status || cp.files.updates !== hf.updates) return { ok: false, why: "Update " + cname + " to these Bushby files first." };
+    if (!cp || !cp.files || cp.files.status < hf.status || cp.files.updates === "missing" || cp.files.updates < hf.updates) return { ok: false, why: "Update " + cname + " to these Bushby files first." };
     if (c.kind === "offline" || c.kind === "late") return { ok: false, why: cname + " isn't reporting right now, so this waits." };
     if (cp.afterUpdate && !cp.afterUpdate.ok) return { ok: false, why: "On hold: something stopped working at " + cname + " after its last update." };
     // each file counts from when it first went on there, and the newer of the two decides (one file can be updated alone)

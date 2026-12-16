@@ -566,10 +566,32 @@
     const C = window.Capacitor;
     const PN = C && C.isNativePlatform && C.isNativePlatform() && C.Plugins && C.Plugins.PushNotifications;
     if (!PN) return;
+    // 0.9 (16 Dec 2026): the app shows alerts itself, with buttons, and can tell the hub "home" or "out". The page that
+    // offers it is Alerts & automations > Who's home. Only the word is sent, to the home's own hub, never a position.
+    const HH = C.isPluginAvailable && C.isPluginAvailable("HusoHome") ? C.Plugins.HusoHome : null;
+    let VER = "0.4";
+    if (HH) { VER = "0.9"; try { VER = (await C.Plugins.App.getInfo()).version || VER; } catch (e) {} }
+    const key = "push:" + base;
+    const known = () => { try { return JSON.parse(store.get(key) || "null"); } catch (e) { return null; } };
+    const presence = async () => {
+      if (!HH) return;
+      const me = known(), id = me && me.webhook_id; let s = {};
+      if (id) { try { s = await HH.setHome({ id, url: base + "/api/webhook/" + id }); HH.check(); } catch (e) {} }
+      window.__husoPresence = {
+        on: () => !!s.share,
+        set: async (want) => {
+          if (!id) return "Allow notifications for Huso in the phone's settings first, then close and reopen the app.";
+          if (!want) { await HH.stop({ id }); s = { share: false }; return "ok"; }
+          const z = hass.states["zone.home"], c = hass.config || {}, at = (z && z.attributes) || {};
+          const a = await HH.share({ id, lat: at.latitude ?? c.latitude, lon: at.longitude ?? c.longitude, radius: at.radius || 150 });
+          s = { share: !!a.ok }; return a.ok ? "ok" : a.problem || "Couldn't switch it on. Try again.";
+        },
+      };
+    };
     try {
       let perm = await PN.checkPermissions();
       if (perm.receive === "prompt" || perm.receive === "prompt-with-rationale") perm = await PN.requestPermissions();
-      if (perm.receive !== "granted") return;
+      if (perm.receive !== "granted") { await presence(); return; }
       try { await PN.createChannel({ id: "bushby_alerts", name: "Home alerts", description: "Leaks, doors, batteries and other alerts from your home", importance: 5, visibility: 1, vibration: true }); } catch (e) {}
       const token = await new Promise((res, rej) => {
         let done = false;
@@ -578,18 +600,17 @@
         PN.register();
         setTimeout(() => { if (!done) { done = true; rej(new Error("no push token")); } }, 20000);
       });
-      const key = "push:" + base;
-      const saved = (() => { try { return JSON.parse(store.get(key) || "null"); } catch (e) { return null; } })();
+      const saved = known();
       const ua = navigator.userAgent, m = ua.match(/Android\s+([\d.]+);\s*([^;)]+)/);
       let model = (m && m[2] ? m[2].replace(/\s*Build\/.*$/, "").trim() : "phone").slice(0, 40);
       if (/^K$/.test(model)) model = "phone"; // Chrome hides the real model ("Android 10; K")
       const osv = m ? m[1] : "";
       const app_data = { push_token: token, push_url: PUSH_URL };
       if (saved && saved.webhook_id) {
-        if (saved.token === token) return;
+        if (saved.token === token && (saved.v || "0.4") === VER) { await presence(); return; }
         const r = await fetch(base + "/api/webhook/" + saved.webhook_id, { method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ type: "update_registration", data: { app_data, app_version: "0.4", device_name: saved.device_name, manufacturer: "Android", model, os_version: osv } }) });
-        if (r.ok) { store.set(key, JSON.stringify({ ...saved, token })); return; }
+          body: JSON.stringify({ type: "update_registration", data: { app_data, app_version: VER, device_name: saved.device_name, manufacturer: "Android", model, os_version: osv } }) });
+        if (r.ok) { store.set(key, JSON.stringify({ ...saved, token, v: VER })); await presence(); return; }
         // registration was removed in Home Assistant: register again below
       }
       let who = "";
@@ -597,11 +618,12 @@
       const device_name = ("Bushby " + (who || "phone") + " " + model).replace(/\s+/g, " ").trim().slice(0, 60);
       const reg = await hass.callApi("POST", "mobile_app/registrations", {
         device_id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),
-        app_id: "uk.co.bushbysmarthomes.app", app_name: "Bushby", app_version: "0.4",
+        app_id: "uk.co.bushbysmarthomes.app", app_name: "Bushby", app_version: VER,
         device_name, manufacturer: "Android", model, os_name: "Android", os_version: osv,
         supports_encryption: false, app_data,
       });
-      if (reg && reg.webhook_id) store.set(key, JSON.stringify({ webhook_id: reg.webhook_id, token, device_name }));
+      if (reg && reg.webhook_id) store.set(key, JSON.stringify({ webhook_id: reg.webhook_id, token, device_name, v: VER }));
+      await presence();
     } catch (e) { console.warn("Bushby push alerts not set up", e); }
   }
 
