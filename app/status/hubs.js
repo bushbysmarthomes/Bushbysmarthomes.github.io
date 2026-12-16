@@ -148,6 +148,19 @@
     });
   }
 
+  // Can the hub itself be reached from here? (16 Dec 2026) Asks Home Assistant's own API, with the sign-in. An answer from
+  // Home Assistant is proof; Cloudflare or Tailscale answering with their own error page is not (they do when the hub's
+  // end is down), and the browser shows that as a blocked request.
+  function reach(home) {
+    return rest(home, "GET", "/api/").then(function () { return { ok: true }; }, function (e) {
+      var m = (e && e.message) || "";
+      if (m === "signed out") return { ok: true, out: true };             // the hub answered, the sign-in is old
+      if (/^the hub answered but blocked/.test(m)) return { ok: false, why: "its address answers, but not the hub behind it" };
+      if (/^the hub answered \d/.test(m)) return { ok: false, why: "its address answers with an error (" + m.replace(/\D+/g, "") + ")" };
+      return { ok: false, why: /^no answer/.test(m) ? "no answer in 25 seconds" : "no connection" };
+    });
+  }
+
   // One small answer from the hub (not every state): waiting updates with the same text the status
   // ping uses, whether the update package is there, the last progress line and the guest switch.
   var READ_TEMPLATE = "{% set ns = namespace(l=[]) %}{% for s in states.update if s.state == 'on' %}" +
@@ -270,7 +283,7 @@
 
   window.BushbyHubs = {
     repairs: repairs, ignoreRepair: ignoreRepair, fixRepair: fixRepair, fixStep: fixStep, fixCancel: fixCancel,
-    template: template, statistics: statistics, historyOf: historyOf, zigbee: zigbee,
+    template: template, statistics: statistics, historyOf: historyOf, reach: reach, zigbee: zigbee,
     normalise: normalise, address: address, setAddress: setAddress, signedIn: signedIn, forget: forget, adoptVault: adoptVault, seen: markSeen,
     signIn: signIn, finishSignIn: finishSignIn, read: read, install: install, engine: engine, files: files, pages: pages
   };

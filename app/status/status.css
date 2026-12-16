@@ -760,3 +760,38 @@ html { scroll-padding-top: var(--pin-h, 60px); }
 .smap .smap-wl li, .rows .smap .smap-wl li { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0; border: 0; font-size: var(--t-s); }
 .smap-wl .smap-sw { flex: none; } .smap-sw.gone { background: var(--dot-idle); } .smap-wn { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 420px) { .rows .row-health .smap { margin-left: -6px; margin-right: -8px; } }
+
+/* v2.17: on a phone the top scrolls away and only the tabs stay, with one status line above them */
+.pin-in { position: relative; }
+.pinline { position: absolute; left: 0; right: 0; height: 50px; padding: 20px 18px 0; display: flex; align-items: center; gap: 8px; border: 0; cursor: pointer;
+  background: var(--bg); color: var(--text); font-size: var(--t-s); font-weight: 800; text-align: left; visibility: hidden; opacity: 0; transition: opacity .12s; }
+.pinline #pinline-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pin.stuck .pinline { visibility: visible; opacity: 1; }
+.pl-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--dot-idle); }
+.pl-dot.ok { background: var(--dot-ok); } .pl-dot.warn { background: var(--dot-warn); } .pl-dot.down { background: var(--dot-down); }
+@media (prefers-reduced-motion: reduce) { .pinline { transition: none; } }
+
+/* v2.17: one set of signal colours everywhere: red weak, amber fair, green strong; offline is slate so it can't be mistaken for weak */
+:root { --sig-weak: var(--dot-down); --sig-low: color-mix(in srgb, var(--dot-down) 60%, var(--dot-warn)); --sig-fair: var(--dot-warn); --sig-strong: var(--dot-ok); --sig-gone: #3C4A5C; }
+@media (prefers-color-scheme: dark) { :root { --sig-weak: var(--dot-down); --sig-fair: var(--dot-warn); --sig-strong: var(--dot-ok); --sig-gone: #A9B7C6; } }
+.hm-off, .cb-off { background: var(--sig-gone); }
+.dp-val.warn { color: var(--bad); }
+
+/* v2.17: folding Dashboard sections */
+.dfold { display: block; padding: 0; }
+.dfold > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 12px; padding: 12px 16px; min-height: 56px; }
+.dfold > summary::-webkit-details-marker { display: none; }
+.dfold-t { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.dfold h3 { margin: 0; font-size: var(--t-l); font-weight: 850; }
+.dfold-n { font-size: var(--t-s); color: var(--muted); overflow-wrap: anywhere; } .dfold-n.warn { color: var(--late); font-weight: 700; }
+.dash .dfold > summary .chev { width: 22px; height: 22px; flex: none; fill: none; stroke: var(--muted); stroke-width: 2; transition: transform .2s cubic-bezier(.2, .8, .2, 1); }
+.dfold[open] > summary .chev { transform: rotate(180deg); }
+.dfold-in, .dfold > .hist { display: grid; gap: 12px; padding: 0 16px 16px; min-width: 0; }
+.dfold > .hist { gap: 18px; } .dfold > .hist > .dhead h3 { display: none; }
+.dp-name, .hm-name { white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.2; padding: 2px 0; }
+.hm-row { grid-template-columns: minmax(0, 32%) 1fr 76px; } .hm-axis.named { margin-right: 86px; }
+.pl-dot.info { background: var(--dot-idle); }
+.plist { list-style: none; margin: 0; padding: 0; }
+.plist li { display: grid; grid-template-columns: 10px minmax(0, 1fr) minmax(0, 42%); gap: 10px; align-items: baseline; padding: 9px 0; border-top: 1px solid var(--line); font-size: var(--t-s); }
+.plist li:first-child { border-top: 0; }
+.plist .p-l { font-weight: 700; } .plist .p-w { color: var(--muted); text-align: right; overflow-wrap: anywhere; }

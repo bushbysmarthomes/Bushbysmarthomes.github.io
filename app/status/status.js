@@ -10,7 +10,7 @@
   var DEMO = /[?&]demo\b/.test(location.search);
   // Version shown on screen (13 Dec 2026, Matt: "start adding a version number"). Raise it with every change
   // that goes live; the rules and the list are in app/status/VERSIONS.md.
-  var APP_VERSION = "2.16";
+  var APP_VERSION = "2.17";
   if (/[?&]fresh=\d+/.test(location.search)) history.replaceState(null, "", location.pathname + location.search.replace(/[?&]fresh=\d+/, "").replace(/^&/, "?") + location.hash);
   var PAGE_LOADED = Date.now();
 
@@ -145,6 +145,10 @@
         out.phones = listOf(m[2]).map(function (x) { var d = /^(.*) (\d+(?:\.\d+)?) days$/.exec(x); return d ? { n: d[1], d: +d[2] } : null; }).filter(Boolean);
         return;
       }
+      if ((m = /^Remote address:\s*(.*)$/i.exec(t))) {  /* v2.17: the hub's own test of its outside address */
+        out.address = { text: m[1], ok: /^answering/i.test(m[1]) ? true : /^not answering/i.test(m[1]) ? false : null };
+        return;
+      }
       if ((m = /^Remote access apps:\s*(.*)$/i.exec(t))) {
         out.remote = /^not reported$/i.test(m[1]) ? null : listOf(m[1]).map(function (x) { var d = /^(.*) (running|stopped)$/.exec(x); return d ? { n: d[1], up: d[2] === "running" } : null; }).filter(Boolean);
         out.remoteKnown = !/^not reported$/i.test(m[1]);
@@ -174,6 +178,7 @@
   }
 
   /* What is wrong (one line) and what to do (one line) for a home. */
+  function reachWhy(h) { var r = remoteOk[h.check.name]; return r && r.why ? " (" + r.why + ", since " + clock(r.since) + ")" : ""; }
   function explain(h, p, now) {
     var c = h.check, k = h.kind;
     if (k === "offline") return {
@@ -191,10 +196,14 @@
     if (k === "ok") return { issue: "", next: "" };
     if (k === "setup") return { issue: "Being set up, not live yet. Being switched off or unfinished is expected and is not a fault.", next: "" };
     // attention
+    var REACH_NEXT = "The customer's app and remote support can't get in either. Ask someone there to switch the hub off and on; if that doesn't do it, check the Cloudflared or Tailscale App on the hub.";
+    if (h.unreach && h.base === "ok") return { issue: "The hub is reporting in, but nobody can reach it from outside" + reachWhy(h) + ".", next: REACH_NEXT };
     if (h.readOnly) return { issue: "The hub reported a problem.", next: "Add this project's full key in Settings to see what it is." };
     if (!p) return { issue: "The hub reported a problem.", next: "Loading its report…" };
     if (!p.known) return { issue: "The hub reported a problem.", next: "Its report is shown below." };
     var bits = [], todo = [];
+    if (h.unreach) { bits.push("can't be reached from outside"); todo.push("get remote access back (switch the hub off and on, or check the Cloudflared or Tailscale App)"); }
+    else if (p.address && p.address.ok === false) { bits.push("its remote address isn't answering"); todo.push("check the Cloudflared or Tailscale App on the hub, or switch the hub off and on"); }
     if (p.safety && p.safety.off.length) {
       bits.push(plural(p.safety.off.length, "leak/smoke sensor offline", "leak/smoke sensors offline") + " (" + p.safety.off.join(", ") + ")");
       todo.push("get " + (p.safety.off.length === 1 ? "it" : "them") + " back online first: a leak there would go unnoticed");
@@ -307,12 +316,15 @@
       if (res.lists.some(function (l) { return l !== null; })) {
         var homes = [];
         res.lists.forEach(function (l) { (l || []).forEach(function (h) { homes.push(h); }); });
-        homes.forEach(function (h) { h.kind = isSetup(h) ? "setup" : classify(h.check, now); });
+        homes.forEach(function (h) { h.base = h.kind = isSetup(h) ? "setup" : classify(h.check, now); });
         state.homes = homes;
+        applyReach();
+        homes.forEach(checkRemote);
         state.loadedAt = now;
         state.failedAt = res.errors.length ? now : null;
       } else {
         state.failedAt = now;
+        applyReach();
       }
       render();
       // Homes Studio has linked (a locked key in the check's description) sign in here by themselves.
@@ -360,7 +372,7 @@
       if (on) t.push("Setup");
       return t.join(" ");
     }
-    if (DEMO) { h.check.tags = change(h.check.tags); h.kind = isSetup(h) ? "setup" : classify(h.check, Date.now()); render(); return Promise.resolve(); }
+    if (DEMO) { h.check.tags = change(h.check.tags); h.base = h.kind = isSetup(h) ? "setup" : classify(h.check, Date.now()); applyReach(); render(); return Promise.resolve(); }
     var path = "/checks/" + encodeURIComponent(h.check.uuid);
     // read the tags fresh, so a tag added elsewhere since the last refresh isn't lost; no JSON header: their server turns it away from a web page
     return api(h.key, path).then(function (c) {
@@ -368,7 +380,7 @@
     }).then(function (r) {
       if (!r.ok) throw new Error("http " + r.status);
       return r.json();
-    }).then(function (c) { h.check.tags = c.tags; h.kind = isSetup(h) ? "setup" : classify(h.check, Date.now()); render(); });
+    }).then(function (c) { h.check.tags = c.tags; h.base = h.kind = isSetup(h) ? "setup" : classify(h.check, Date.now()); applyReach(); render(); });
   }
   function setupToggle(h) {
     if (h.readOnly || !h.check.uuid || isCanary(h)) return null;
@@ -416,6 +428,8 @@
       !n.ok ? "No live homes reporting yet" :
       (n.ok === 1 ? "The home is fine" : "All " + n.ok + " homes are fine");
     if (headline !== lastHeadline) { $("headline").textContent = headline; lastHeadline = headline; }
+    $("pinline-dot").className = "pl-dot " + (n.offline ? "down" : n.attention || n.late ? "warn" : n.ok ? "ok" : "idle");
+    $("pinline-text").textContent = headline + (state.loadedAt ? " · " + clock(state.loadedAt) : "");
 
     var sub = $("subline");
     if (state.failedAt && state.loadedAt && state.failedAt > state.loadedAt) {
@@ -449,6 +463,7 @@
     if (DEMO) notes.unshift("Demo: these are made-up homes, to show how the board looks.");
     if (!DEMO && homes.some(function (h) { return h.readOnly && h.kind === "attention"; }))
       notes.push("Some homes use a read-only key, which shows status only. Add the project's full key to see what's wrong.");
+    if (phoneTailscaleOff()) notes.push("Can't reach " + homes.filter(function (h) { return canCheck(h) && viaTailscale(h.check.name) && missed(h.check.name); }).map(function (h) { return h.check.name; }).join(" or ") + " from this phone. Both the hubs' reports and this page are fine, so this phone's Tailscale is probably off.");
     $("notice").hidden = !notes.length;
     $("notice").textContent = notes.join(" ");
 
@@ -468,13 +483,21 @@
 
   /* ---------- pinned top (v2.13): its height changes with the text, so the page is told it ---------- */
   function watchPin() {
-    var pin = $("pin"), root = document.documentElement;
+    var pin = $("pin"), root = document.documentElement, line = $("pinline"), stuckAt = 0;
+    line.addEventListener("click", function () { window.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); });
+    function stuck() { pin.classList.toggle("stuck", stuckAt > 0 && window.scrollY >= stuckAt - 2); }
+    window.addEventListener("scroll", stuck, { passive: true });
     function set() {
-      var tall = pin.offsetHeight, tabs = $("views").hidden ? tall : pin.getBoundingClientRect().bottom - $("views").getBoundingClientRect().top + 8;
-      // Short screens (phone on its side): only the tabs stay, or the pinned part would fill the screen
-      var skip = tall > window.innerHeight * 0.5 ? Math.max(0, Math.round(tall - tabs)) : 0;
+      var tall = pin.offsetHeight, wide = matchMedia("(min-width: 1024px)").matches;
+      // v2.17 (Matt: the pinned top took a third of the phone): on a phone the top scrolls away with the page and only the
+      // tabs stay, with a one-line status above them. On a wide screen it is one row already, so it all stays.
+      var tabs = $("views").hidden ? tall : pin.getBoundingClientRect().bottom - $("views").getBoundingClientRect().top + (tall > window.innerHeight * 0.5 ? 8 : 36);
+      var skip = wide ? 0 : Math.max(0, Math.round(tall - tabs));
+      line.style.bottom = (pin.getBoundingClientRect().bottom - $("views").getBoundingClientRect().top) + "px";
+      stuckAt = skip;
       root.style.setProperty("--pin-skip", -skip + "px");
       root.style.setProperty("--pin-h", tall - skip + "px");
+      stuck();
     }
     set();
     if (window.ResizeObserver) new ResizeObserver(set).observe(pin);
@@ -637,7 +660,7 @@
         return n ? n + " " + c.label.toLowerCase() : null;
       }).filter(Boolean).join(", ") + ".");
     }
-    if (silent) notes.push(plural(silent, "home doesn't", "homes don't") + " report updates yet: they need the latest bushby_status.yaml.");
+    if (silent) notes.push(plural(silent, "home doesn't", "homes don't") + " report updates yet: they need the newest Huso files.");
     if (readOnly) notes.push(plural(readOnly, "home uses", "homes use") + " a read-only key, so its updates can't be seen.");
     $("updates-hint").hidden = !notes.length;
     $("updates-hint").textContent = notes.join(" ");
@@ -967,18 +990,52 @@
     if (hit && dayDiff(hit.date) < SOAK_DAYS) return { ok: false, why: cname + " has run them since " + fmtDay(hit.date) + ". Ready here on " + fmtDay(addDays(hit.date, SOAK_DAYS)) + "." };
     return { ok: true };
   }
-  /* Remote access from here: can this device open the hub's own address right now? (no-cors: only "it answered") */
-  var remoteOk = {};
+  /* Can this home be reached from outside? (v2.17, 16 Dec 2026, Matt: "Make it happen")
+     A hub can go on reporting in while nobody can get to it (its Cloudflare or Tailscale connection is down), and the home
+     looked fine. Every signed-in home is now asked every 5 minutes while HQ is open. Two misses in a row, 20 seconds apart,
+     turn the home amber. Tailscale homes depend on this phone's own Tailscale too: if none of them answer it is most likely
+     the phone, so that is said once at the top instead of blaming each home. */
+  var REACH_MS = 5 * 60e3, RETRY_MS = 20e3;
+  var remoteOk = {};   // home name -> { at, ok, fails, why, since, busy }
+  function viaTailscale(name) { var u = window.BushbyHubs && window.BushbyHubs.address(name); return /\.ts\.net$/i.test(String(u || "").replace(/^https:\/\//, "").replace(/[:\/].*$/, "")); }
+  function canCheck(h) { var H = window.BushbyHubs; return !DEMO && !!H && !!H.reach && !!H.address(h.check.name) && H.signedIn(h.check.name); }
+  function missed(name) { var r = remoteOk[name]; return !!r && r.fails >= 2; }
+  // true when every Tailscale home is missing, so this phone's own Tailscale is the likely cause
+  function phoneTailscaleOff() {
+    var ts = state.homes.filter(function (h) { return canCheck(h) && viaTailscale(h.check.name) && h.base !== "offline" && h.base !== "idle" && h.base !== "setup"; });
+    return ts.length > 0 && ts.every(function (h) { return missed(h.check.name); });
+  }
+  function unreachable(h) {
+    if (DEMO) return h.check.name === "bsh-demo4";
+    if (state.failedAt && state.failedAt >= state.loadedAt) return false; // Healthchecks didn't answer either: it's this phone's connection
+    return canCheck(h) && missed(h.check.name) && !(viaTailscale(h.check.name) && phoneTailscaleOff());
+  }
+  function applyReach() {
+    state.homes.forEach(function (h) {
+      h.unreach = (h.base === "ok" || h.base === "attention") && unreachable(h);
+      h.kind = h.unreach ? "attention" : h.base;
+    });
+  }
   function checkRemote(h) {
-    var name = h.check.name, H = window.BushbyHubs, base = H && H.address(name);
-    if (!base || DEMO) return;
-    var r = remoteOk[name];
-    if (r && (r.busy || Date.now() - r.at < 10 * 60e3)) return;
-    remoteOk[name] = { busy: true, at: Date.now(), ok: r && r.ok };
-    var ctl = window.AbortController ? new AbortController() : null, tm = setTimeout(function () { if (ctl) ctl.abort(); }, 12000);
-    fetch(base.replace(/\/$/, "") + "/manifest.json?bz=" + Date.now(), { mode: "no-cors", cache: "no-store", referrerPolicy: "no-referrer", signal: ctl ? ctl.signal : undefined })
-      .then(function () { return true; }, function () { return false; })
-      .then(function (ok) { clearTimeout(tm); remoteOk[name] = { at: Date.now(), ok: ok }; renderHome(h); });
+    var name = h.check.name, r = remoteOk[name] || { fails: 0 };
+    if (!canCheck(h) || r.busy || h.base === "offline" || h.base === "idle" || h.base === "setup") return;
+    if (r.at && Date.now() - r.at < (r.fails ? RETRY_MS - 1000 : REACH_MS)) return;
+    remoteOk[name] = Object.assign({}, r, { busy: true });
+    window.BushbyHubs.reach(name).then(function (a) {
+      if (a.ok) return a;
+      // a miss only counts if this phone is online: ask Healthchecks (no key, only "did it answer")
+      return fetch("https://healthchecks.io/api/v3/status/", { mode: "no-cors", cache: "no-store", referrerPolicy: "no-referrer" }).then(function () { return a; }, function () { return null; });
+    }).then(function (a) {
+      if (!a) { remoteOk[name] = Object.assign({}, r, { busy: false }); return; }
+      h = state.homes.filter(function (x) { return x.check.name === name; })[0] || h; // the list may have refreshed meanwhile
+      if (!a.ok && document.visibilityState !== "visible") { remoteOk[name] = Object.assign({}, r, { busy: false }); return; } // a sleeping phone proves nothing
+      var before = state.homes.map(function (x) { return x.kind; }).join() + phoneTailscaleOff();
+      remoteOk[name] = a.ok ? { at: Date.now(), ok: true, fails: 0 } : { at: Date.now(), ok: false, fails: r.fails + 1, why: a.why, since: r.since || Date.now() };
+      if (!a.ok && r.fails === 0) setTimeout(function () { if (document.visibilityState === "visible") checkRemote(h); }, RETRY_MS);
+      applyReach();
+      var after = state.homes.map(function (x) { return x.kind; }).join() + phoneTailscaleOff();
+      if (before !== after) render(); else renderHome(h);
+    });
   }
 
   // What changed between the version a hub has and the newest (13 Dec 2026, Matt: "When there is a model update I want
@@ -1468,7 +1525,6 @@
   function healthItems(h, p) {
     var now = Date.now(), c = h.check, items = [];
     function add(s, label, value, more, act) { items.push({ s: s, label: label, value: value, more: more || null, act: act || null }); }
-    if (!h.readOnly) checkRemote(h);
     // 1. the hub itself
     var seen = c.last_ping ? sinceText(c.last_ping, now) : null;
     add(h.kind === "offline" ? "bad" : h.kind === "late" ? "warn" : h.kind === "idle" || (h.kind === "setup" && c.status === "down") ? "off" : "ok", "Hub online",
@@ -1507,11 +1563,16 @@
       p.safety.off.length ? plural(p.safety.off.length, "leak/smoke sensor", "leak/smoke sensors") + " offline: a leak or smoke there would go unnoticed" : p.safety.total ? "All " + p.safety.total + " online" : "None at this home",
       p.safety.off.length ? p.safety.off : null);
     // 8c. remote access: the Apps on the hub, and whether this device can reach the hub's address right now
-    if (p.remoteKnown !== undefined || remoteOk[c.name] !== undefined) {
+    if (p.remoteKnown !== undefined || p.address || remoteOk[c.name] !== undefined) {
       var ra = p.remote || [], down = ra.filter(function (x) { return !x.up; }), reach = remoteOk[c.name];
       var rv = down.length ? down.map(function (x) { return x.n; }).join(" and ") + " stopped" : ra.length ? ra.map(function (x) { return x.n; }).join(" and ") + " running" : p.remoteKnown ? "No remote-access App on the hub" : "Apps not reported";
-      if (reach) rv += reach.ok ? " · reachable from here (" + clock(reach.at) + ")" : " · couldn't reach it from here (" + clock(reach.at) + ")";
-      add(down.length || (reach && !reach.ok) ? "bad" : ra.length ? "ok" : "off", "Remote access", rv, down.length ? ["The Bushby app and remote support can't reach this home until it runs again."] : null);
+      var selfBad = !!p.address && p.address.ok === false, mine = !!reach && missed(c.name) && !h.unreach, more = [];
+      if (reach && reach.at) rv += reach.ok ? " · reached from here at " + clock(reach.at) : mine ? " · not reached from this phone" : " · couldn't be reached from here at " + clock(reach.at);
+      if (p.address && p.address.ok === true) rv += " · the hub's own test is fine";
+      if (selfBad) more.push("The hub tested its own outside address and got no answer.");
+      if (down.length || h.unreach || selfBad) more.push("The Bushby app and remote support can't reach this home until this is fixed.");
+      if (mine) more.push("No Tailscale home answered, so this phone's Tailscale is probably off.");
+      add(down.length || h.unreach || selfBad ? "bad" : ra.length || (reach && reach.ok) ? "ok" : "off", "Remote access", rv, more.length ? more : null);
     }
     // 8d. phones that get the alerts
     if (p.phones) {
@@ -1999,6 +2060,7 @@
     state.view = ["dash", "log"].indexOf(load(STORE_VIEW, "board")) >= 0 ? load(STORE_VIEW, "board") : "board";
     document.querySelectorAll("#views [data-view]").forEach(function (b) { b.addEventListener("click", function () { setView(b.getAttribute("data-view")); }); });
     var dashHooks = {
+      unreachable: function (h) { return !!h.unreach; },
       el: el, homes: function () { return state.homes.filter(function (h) { return state.project === "all" || h.project === state.project; }); },
       cachedBody: cachedBody, parseBody: parseBody, filesBehind: filesBehind, vcmp: vcmp, api: api,
       hubFiles: function () { return state.hubFiles; }, demo: function () { return DEMO; }, loaded: function () { return !!state.loadedAt; }
