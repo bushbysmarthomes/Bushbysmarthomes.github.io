@@ -34,9 +34,12 @@ async function phones() {
   let svc = hass().services;
   if (!svc || !svc.notify) { try { svc = await hass().callWS({ type: "get_services" }); } catch (e) { svc = {}; } }
   const list = Object.keys((svc && svc.notify) || {}).filter((s) => s.startsWith("mobile_app_"));
-  const label = (s) => s.startsWith("mobile_app_bushby_")
-    ? s.replace(/^mobile_app_bushby_/, "").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()) + " (Huso app)"
-    : s.replace(/^mobile_app_/, "").replace(/_/g, " ") + " (Home Assistant app)";
+  const label = (s) => {
+    if (!s.startsWith("mobile_app_bushby_")) return s.replace(/^mobile_app_/, "").replace(/_/g, " ").toUpperCase() + " (Home Assistant app)";
+    const [who, ...rest] = s.replace(/^mobile_app_bushby_/, "").split("_"), kit = rest.join(" "), name = who.replace(/^./, (c) => c.toUpperCase());
+    if (!kit) return name;
+    return `${name}${/s$/i.test(name) ? "'" : "'s"} ${/^phone$/.test(kit) ? "phone" : /^tb\d|tab|ipad|^sm [tx]/i.test(kit) ? "tablet" : `phone (${kit.toUpperCase()})`}`;
+  };
   phoneCache = list.map((s) => ({ id: s, label: label(s), bushby: s.startsWith("mobile_app_bushby_") }));
   return phoneCache;
 }
@@ -174,7 +177,7 @@ function customHint(f) {
 function customSummary(f) {
   const n = +f.mins, on = f.act === "Switch on", secs = f.devices && f.devices.length ? joined(f.devices) : "what you pick below";
   const verb = (WHEN(f.sensor)[f.when] || "").toLowerCase();
-  let t = `When ${nameOf(f.sensor)} ${verb}${isLevel(f) ? " " + withUnit(f.level === "" ? "…" : +f.level, f.sensor) : ""}${n ? ` for ${n} min` : ""}${f.from && f.to ? `, between ${f.from} and ${f.to}` : ""}, switch ${on ? "on" : "off"} ${secs}.`;
+  let t = `When ${sayName(f.sensor)} ${verb}${isLevel(f) ? " " + withUnit(f.level === "" ? "…" : +f.level, f.sensor) : ""}${n ? ` for ${n} min` : ""}${f.from && f.to ? `, between ${f.from} and ${f.to}` : ""}, switch ${on ? "on" : "off"} ${secs}.`;
   if (f.back) t += isLevel(f) ? ` Switch ${on ? "off" : "on"} again ${f.when === "above" ? "below" : "above"} ${withUnit(f.backlevel === "" ? "…" : +f.backlevel, f.sensor)}${n ? ` for ${n} min` : ""}.` : ` Switch ${on ? "off" : "on"} again ${+f.backmins ? +f.backmins + " min after it" : "when it"} ${(WHEN(f.sensor)[f.when === "on" ? "off" : "on"] || "").toLowerCase()}.`;
   return t;
 }
@@ -213,6 +216,7 @@ function customWire(slot, read, isNew, t) {
   const levels = () => { const c = scaleOf(sens.value); if (!touched.has("mins")) q("mins").value = c ? 5 : 0; if (!c || !c[when.value]) return; ["level", "backlevel"].forEach((n, i) => { if (q(n) && !touched.has(n)) q(n).value = c[when.value][i]; }); };
   const words = (keep) => { const w = WHEN(sens.value); when.innerHTML = Object.keys(w).map((k) => `<option value="${k}" ${k === keep ? "selected" : ""}>${esc(w[k])}</option>`).join(""); };
   const refresh = () => {
+    if (sync) sync();
     const c = scaleOf(sens.value), back = q("back").checked, v = read();
     for (const n of ["level", "backlevel"]) { const e = q(n); if (!e) continue; if (c) { e.min = c.min; e.max = c.max; e.step = c.step; } e.nextElementSibling.textContent = unitOf(sens.value); }
     row("level").hidden = !c;
@@ -221,8 +225,9 @@ function customWire(slot, read, isNew, t) {
     if (row("backlevel")) row("backlevel").firstChild.textContent = when.value === "above" ? "Switch back once it's below" : "Switch back once it's above";
     const st = (hass().states[sens.value] || {}).state, live = c && st !== undefined && !isNaN(parseFloat(st)) ? ` It reads ${withUnit(Math.round(parseFloat(st) * 10) / 10, sens.value)} now.` : "";
     const bad = t.check(v), hint = bad || t.kind === "alert" ? "" : customHint(v);
-    out.innerHTML = bad ? `<div class="ba-err">${esc(bad)}</div>` : `<div class="ba-say">${esc(t.summary(v) + live)}</div>${hint ? `<div class="ba-also">${esc(hint)}</div>` : ""}`;
+    out.innerHTML = bad ? `<div class="ba-err">${esc(bad)}</div>` : `<div class="ba-say">${esc(t.summary(v))}</div>${hint ? `<div class="ba-also">${esc(hint)}</div>` : ""}`;
   };
+  let sync = null;
   words(when.value);
   if (isNew) levels(); else ["level", "backlevel", "mins"].forEach((n) => touched.add(n));
   sens.addEventListener("change", () => { if (dc(sens.value) !== kind) { kind = dc(sens.value); touched.clear(); words(when.value); levels(); } refresh(); });
@@ -230,8 +235,149 @@ function customWire(slot, read, isNew, t) {
   ["level", "backlevel", "mins"].filter(q).forEach((n) => q(n).addEventListener("input", () => touched.add(n)));
   slot.querySelector(".ba-form").addEventListener("input", refresh);
   slot.querySelector(".ba-form").addEventListener("change", refresh);
+  sync = guide(slot, t, isNew, out);
   refresh();
 }
+
+// ---------- the custom form as a simple screen (Matt, 16 Dec 2026: "the layout is terrible, not user friendly at all") ----------
+// The boxes are the same ones the rest of the page reads and saves; this only lays them out: one question per card,
+// a sensor list by room with live readings, big buttons, and everything optional folded away.
+const KIND = {
+  temperature: ["Temperature", "temperature"], humidity: ["Humidity", "humidity"], carbon_dioxide: ["Air", "CO₂"],
+  door: ["Doors", ""], motion: ["Movement", "motion"], leak: ["Leaks", "leak sensor"], power: ["Power", "power"],
+};
+const kindOf = (id) => (scaleOf(id) ? dc(id) : DOORS(id) ? "door" : MOTION(id) ? "motion" : "leak");
+const kindIcon = (k) => icon({ temperature: "heat", humidity: "damp", carbon_dioxide: "air", door: "door", motion: "motion", leak: "leak", power: "plug" }[k]);
+const areaOf = (id) => { const r = reg(id), d = (hass().devices || {})[r.device_id] || {}, a = (hass().areas || {})[r.area_id || d.area_id]; return (a && a.name) || ""; };
+const shortName = (id) => nameOf(id).replace(/\b(temp(erature)?|humidity|carbon dioxide|co2|power|occupancy|motion|water leak|leak|air quality|monitor|sensor)\b|[/]/gi, " ").replace(/\s+/g, " ").trim().replace(/^./, (c) => c.toUpperCase());
+// Where it is, in the fewest words: the room, or the thing itself for doors and plugs.
+function spotOf(id) {
+  const k = kindOf(id);
+  if (k === "door") return nameOf(id).replace(/\s+sensor$/i, "");
+  if (k === "power") return shortName(id) || nameOf(id);
+  return areaOf(id) || shortName(id) || nameOf(id);
+}
+function placeOf(id) {
+  const s = spotOf(id), twin = sensorChoices(id).some((x) => x !== id && kindOf(x) === kindOf(id) && spotOf(x) === s), n = shortName(id);
+  return twin && n && n !== s ? `${s} (${n})` : s;
+}
+const sayName = (id) => (id ? (placeOf(id) + " " + KIND[kindOf(id)][1]).trim() : "the sensor");
+// One line per sensor: a motion sensor that reports movement twice (motion and occupancy) is listed once.
+function sensorChoices(keep) {
+  const seen = new Set();
+  return ents(CUSTOM_SENSOR).sort((a, b) => (b === keep) - (a === keep)).filter((id) => {
+    const key = kindOf(id) + "|" + (scaleOf(id) ? id : areaOf(id) && kindOf(id) === "motion" ? areaOf(id) : id);
+    if (seen.has(key)) return false; seen.add(key); return true;
+  });
+}
+function reading(id) {
+  const s = (hass().states[id] || {}).state;
+  if (s === undefined || s === "unavailable" || s === "unknown") return "Offline";
+  if (scaleOf(id)) return withUnit(dc(id) === "temperature" ? Math.round(+s * 10) / 10 : Math.round(+s), id);
+  return DOORS(id) ? (s === "on" ? "Open" : "Closed") : MOTION(id) ? (s === "on" ? "Movement" : "Quiet") : s === "on" ? "Wet" : "Dry";
+}
+function guide(slot, t, isNew, out) {
+  const q = (n) => slot.querySelector(`[name="${n}"]`), lab = (n) => q(n) && q(n).closest("label"), alert = t.kind === "alert";
+  const form = slot.querySelector(".ba-form"), item = slot.closest(".ba-item"), shell = slot.closest(".ba-card");
+  const mk = (cls, html) => { const d = document.createElement("div"); d.className = cls; if (html) d.innerHTML = html; return d; };
+  const sens = q("sensor"), when = q("when"), level = q("level"), name = q("name");
+  // its own screen
+  shell.classList.add("ba-focus"); item.classList.add("ba-now");
+  shell.querySelector(".ba-head h2").textContent = alert ? (isNew ? "New alert" : "Change alert") : isNew ? "New automation" : "Change automation";
+  const x = shell.querySelector(".ba-x"); x.setAttribute("aria-label", "Close without saving"); x.onclick = () => slot.querySelector("[data-cancel]").click();
+  const btns = slot.querySelector(".ba-btns"); btns.prepend(slot.querySelector(".ba-msg")); // always in view, above the buttons
+  // 1. when
+  const c1 = mk("bg", `<h3>When</h3><button type="button" class="bg-sens"></button><div class="bg-seg" role="radiogroup" aria-label="What it does"></div>`);
+  const pickBtn = c1.querySelector(".bg-sens"), seg = c1.querySelector(".bg-seg");
+  lab("sensor").hidden = lab("when").hidden = true; c1.append(lab("sensor"), lab("when"));
+  const lv = lab("level"); lv.classList.add("bg-level"); lv.firstChild.textContent = ""; level.setAttribute("aria-label", "Level"); c1.append(lv);
+  const stepBy = () => ({ temperature: 0.5, humidity: 1, carbon_dioxide: 50, power: 5 }[dc(sens.value)] || 1);
+  const nudge = (d) => { const c = scaleOf(sens.value); level.value = Math.min(c.max, Math.max(c.min, Math.round((+level.value + d * stepBy()) * 10) / 10)); level.dispatchEvent(new Event("input", { bubbles: true })); };
+  const stepper = (txt, d, label) => {
+    const b = document.createElement("button"); b.type = "button"; b.className = "bg-step"; b.textContent = txt; b.setAttribute("aria-label", label);
+    let h = null; const stop = () => { clearTimeout(h); h = null; };
+    b.onclick = (e) => { e.preventDefault(); if (!b.held) nudge(d); b.held = false; };
+    b.onpointerdown = () => { b.held = false; const go = () => { b.held = true; nudge(d); h = setTimeout(go, 90); }; h = setTimeout(go, 450); };
+    b.onpointerup = b.onpointerleave = b.onpointercancel = stop; b.oncontextmenu = (e) => e.preventDefault();
+    return b;
+  };
+  const r = lv.querySelector(".ba-row"), mid = mk("bg-num"); mid.append(level, r.querySelector(".ba-note")); r.append(stepper("−", -1, "Lower"), mid, stepper("+", 1, "Higher"));
+  // 2. then / tell
+  const c2 = mk("bg", `<h3>${alert ? "Tell" : "Then"}</h3>`);
+  if (alert) {
+    const box = form.querySelector('.ba-picks[data-f="phones"]');
+    if (box) {
+      const rows = [...box.children], extra = rows.filter((l) => /\(Home Assistant app\)/.test(l.textContent) && !l.querySelector("input").checked);
+      box.previousElementSibling.remove(); c2.append(box.parentElement);
+      if (extra.length && extra.length < rows.length) { const d = document.createElement("details"); d.className = "bg-others"; d.innerHTML = `<summary>Other phones</summary>`; extra.forEach((l) => d.append(l)); box.append(d); }
+    } else c2.append(form.querySelector(".ba-err"));
+  } else {
+    const act = q("act"), s2 = mk("bg-seg"); s2.setAttribute("role", "radiogroup"); lab("act").hidden = true;
+    [...act.options].forEach((o) => { const b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "radio"); b.textContent = o.value; b.dataset.v = o.value; b.onclick = () => { act.value = o.value; act.dispatchEvent(new Event("change", { bubbles: true })); }; s2.append(b); });
+    const dev = form.querySelector('.ba-picks[data-f="devices"]'); dev.previousElementSibling.remove();
+    c2.append(s2, lab("act"), dev.parentElement, lab("back"), lab("backlevel"), lab("backmins")); c2.seg = s2;
+  }
+  // 3. the sentence, then everything optional
+  const more = document.createElement("details"); more.className = "bg bg-more"; more.innerHTML = `<summary>More options</summary>`;
+  const rename = (n, txt) => { const l = lab(n); if (l) { const k = [...l.childNodes].find((c) => c.nodeType === 3 && c.textContent.trim()); if (k) k.textContent = txt; } };
+  rename("mins", "Only if it lasts at least"); rename("text", "Your own words in the message"); rename("urgent", " Urgent: wake the phone up"); rename("back", alert ? " Tell me again when it's back to normal" : " Switch back afterwards"); rename("from", "Only from"); rename("to", "Until"); rename("name", "Name");
+  const times = mk("bg-two"); times.append(lab("from"), lab("to"));
+  [lab("mins"), lab("text"), alert && lab("back"), lab("urgent"), times, lab("name")].filter(Boolean).forEach((e) => more.append(e));
+  form.append(c1, c2, out, more);
+  if (!isNew && ["from", "text"].some((n) => q(n) && q(n).value)) more.open = true;
+  // a name is written for you until you type your own
+  let own = !isNew; name.addEventListener("input", () => { own = !!name.value.trim(); });
+  const autoName = () => {
+    const id = sens.value, k = kindOf(id), p = placeOf(id);
+    const what = scaleOf(id) ? `${p} ${KIND[k][1]} ${when.value} ${withUnit(level.value, id)}` : k === "door" ? `${p} ${when.value === "on" ? "opens" : "closes"}` : k === "motion" ? `${when.value === "on" ? "Movement in" : "No movement in"} ${p}` : `${p} ${when.value === "on" ? "leak" : "dry again"}`;
+    const d = [...slot.querySelectorAll('.ba-picks[data-f="devices"] input:checked')].map((e) => nameOf(e.value));
+    const full = alert ? what : d.length ? joined([...slot.querySelectorAll('.ba-picks[data-f="devices"] input:checked')].map((e) => e.value)) : what;
+    return full.length > 40 ? full.slice(0, 39).trim() + "…" : full;
+  };
+  // sensor list
+  pickBtn.onclick = () => {
+    const all = sensorChoices(sens.value), kinds = Object.keys(KIND).filter((k) => all.some((id) => kindOf(id) === k));
+    let k = kindOf(sens.value);
+    const p = mk("bg-pick"); p.setAttribute("role", "dialog"); p.setAttribute("aria-label", "Choose a sensor");
+    const draw = () => {
+      const rows = all.filter((id) => kindOf(id) === k).sort((a, b) => placeOf(a).localeCompare(placeOf(b)));
+      p.innerHTML = `<div class="ba-head"><h2>What should it watch?</h2><button class="ba-x" type="button" aria-label="Back">✕</button></div>
+        <div class="bg-kinds">${kinds.map((x) => `<button type="button" data-kind="${x}" aria-pressed="${x === k}">${kindIcon(x)}<span>${esc(KIND[x][0])}</span></button>`).join("")}</div>
+        <div class="bg-rows">${rows.map((id) => `<button type="button" data-id="${esc(id)}" aria-pressed="${id === sens.value}"><b>${esc(placeOf(id))}</b><span>${esc(reading(id))}</span></button>`).join("")}</div>`;
+      p.querySelector(".ba-x").onclick = () => p.remove();
+      p.querySelectorAll("[data-kind]").forEach((b) => (b.onclick = () => { k = b.dataset.kind; draw(); }));
+      p.querySelectorAll("[data-id]").forEach((b) => (b.onclick = () => { sens.value = b.dataset.id; sens.dispatchEvent(new Event("change", { bubbles: true })); p.remove(); pickBtn.focus(); }));
+    };
+    draw(); shell.append(p); const f = p.querySelector('.bg-rows [aria-pressed="true"]') || p.querySelector(".bg-rows button"); if (f) f.focus();
+  };
+  if (isNew) { const first = ["temperature", "humidity"][alert ? 0 : 1], s0 = sensorChoices().find((id) => kindOf(id) === first && reading(id) !== "Offline"); if (s0 && s0 !== sens.value) { sens.value = s0; sens.dispatchEvent(new Event("change", { bubbles: true })); } }
+  item.closest(".ba-list").scrollTop = 0;
+  // kept in step with the boxes
+  return () => {
+    const id = sens.value, k = id ? kindOf(id) : "temperature";
+    pickBtn.innerHTML = id ? `<span class="ba-ico">${kindIcon(k)}</span><span class="bg-t"><b>${esc(placeOf(id))}</b><small>${esc({ door: "Door", motion: "Movement", leak: "Leak sensor", carbon_dioxide: "Air quality (CO₂)" }[k] || KIND[k][0])} · ${esc(reading(id))}</small></span><span class="bg-ch">Change</span>` : `<span class="bg-t"><b>Choose a sensor</b><small>The old one is gone</small></span>`;
+    seg.innerHTML = [...when.options].map((o) => `<button type="button" role="radio" data-v="${o.value}" aria-checked="${o.value === when.value}">${esc(o.textContent)}</button>`).join("");
+    seg.querySelectorAll("button").forEach((b) => (b.onclick = () => { when.value = b.dataset.v; when.dispatchEvent(new Event("change", { bubbles: true })); }));
+    if (c2.seg) c2.seg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.v === q("act").value)));
+    level.style.width = Math.max(1, String(level.value).length) + 0.3 + "ch";
+    if (!own && id) name.value = autoName();
+  };
+}
+
+// Android shows nothing for an alert that arrives while the app is open on screen, so the page shows it (Matt, 16 Dec 2026: "Nothing came up").
+function showArriving() {
+  const C = window.Capacitor, PN = C && C.isNativePlatform && C.isNativePlatform() && C.Plugins && C.Plugins.PushNotifications;
+  if (!PN || window.__husoBanner) return;
+  window.__husoBanner = true;
+  PN.addListener("pushNotificationReceived", (n) => {
+    const old = document.querySelector(".ba-banner"); if (old) old.remove();
+    const d = document.createElement("div"); d.className = "ba-banner"; d.setAttribute("role", "alert");
+    d.innerHTML = `<style>.ba-banner{position:fixed;z-index:99;left:12px;right:12px;top:calc(env(safe-area-inset-top,0px) + 12px);max-width:560px;margin:0 auto;display:flex;gap:12px;align-items:flex-start;background:#fff;color:#0F1B2D;border:1.5px solid #F2B33D;border-radius:16px;padding:14px;box-shadow:0 8px 28px rgba(15,27,45,.35);font:16px/1.35 system-ui,-apple-system,Roboto,sans-serif}.ba-banner div{flex:1;min-width:0;overflow-wrap:anywhere}.ba-banner b{display:block}.ba-banner button{flex:none;width:44px;height:44px;margin:-6px -6px -6px 0;border:0;background:none;color:inherit;font-size:20px;cursor:pointer}</style>${icon("bell")}<div><b>${esc(n.title || "Alert from your home")}</b>${esc(n.body || "")}</div><button type="button" aria-label="Close">✕</button>`;
+    d.querySelector("button").onclick = () => d.remove(); document.body.appendChild(d); // stays until it's closed: it may be a leak
+    try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) { /* not every phone */ }
+  });
+}
+
 
 // ---------- "Custom alert": the same choices, but it tells your phone (Matt, 16 Dec 2026) ----------
 const plain = (t) => String(t || "").replace(/[{}]/g, "").trim(); // typed words are never read as a template
@@ -244,13 +390,13 @@ function normalLevel(f) {
 }
 function alertSummary(f) {
   const n = +f.mins, level = isLevel(f);
-  return `When ${nameOf(f.sensor)} ${(WHEN(f.sensor)[f.when] || "").toLowerCase()}${level ? " " + withUnit(f.level === "" ? "…" : +f.level, f.sensor) : ""}${n ? ` for ${n} min` : ""}${f.from && f.to ? `, between ${f.from} and ${f.to}` : ""}, send ${f.urgent ? "an urgent alert" : "an alert"}.${f.back ? " Send another when it's back to normal." : ""}`;
+  return `When ${sayName(f.sensor)} ${(WHEN(f.sensor)[f.when] || "").toLowerCase()}${level ? " " + withUnit(f.level === "" ? "…" : +f.level, f.sensor) : ""}${n ? ` for ${n} min` : ""}${f.from && f.to ? `, between ${f.from} and ${f.to}` : ""}, send ${f.urgent ? "an urgent alert" : "an alert"}.${f.back ? " Send another when it's back to normal." : ""}`;
 }
 function alertBuild(f) {
   const level = isLevel(f), hold = +f.mins > 0 ? { for: mins(+f.mins) } : {}, other = { above: "below", below: "above", on: "off", off: "on" }[f.when];
   const win = f.from && f.to ? [{ condition: "time", after: f.from + ":00", before: f.to + ":00" }] : [];
   const reached = level ? { condition: "numeric_state", entity_id: f.sensor, [f.when]: +f.level } : { condition: "state", entity_id: f.sensor, state: f.when };
-  const unit = unitOf(f.sensor), now = `{{ states('${f.sensor}') | float(0) | round(1) | string | regex_replace('\\.0$', '') }}${unit === "%" ? "%" : " " + unit}`, who = plain(nameOf(f.sensor)), name = plain(f.name);
+  const unit = unitOf(f.sensor), now = `{{ states('${f.sensor}') | float(0) | round(1) | string | regex_replace('\\.0$', '') }}${unit === "%" ? "%" : " " + unit}`, who = plain(sayName(f.sensor)), name = plain(f.name);
   const say = plain(f.text), tag = "custom-" + f.sensor;
   const msg = (say ? say + (/[.!?]$/.test(say) ? " " : ". ") : "") + (level ? `${who} is ${now}.` : `${who} ${DID(f.sensor)[f.when]}.`);
   const again = level || (LEAKS(f.sensor) && f.when === "on"); // worth saying again after a hub restart; "the door opened" isn't
@@ -491,7 +637,13 @@ const SVGI = {
   heat: '<path d="M8 3c-1.5 2 1.5 3 0 5"/><path d="M12 3c-1.5 2 1.5 3 0 5"/><path d="M16 3c-1.5 2 1.5 3 0 5"/><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11v10"/><path d="M12 11v10"/><path d="M17 11v10"/>',
 };
 const icon = (k) => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SVGI[k] || SVGI.offline}</svg>`;
-const why = (err) => { const m = String((err && (err.message || err.code)) || err || ""); return /time|connect|socket|lost|network/i.test(m) ? "The connection to the home dropped. Try again in a moment." : "Home Assistant didn't accept that. Try again, or ask Huso."; };
+const lost = (err) => [1, 3].includes(err);
+// The app may still be reconnecting after the phone was in another app: nothing was sent, so wait and try once more.
+async function callHome(d, sv, data) {
+  try { return await hass().callService(d, sv, data); }
+  catch (err) { if (!lost(err)) throw err; await new Promise((r) => setTimeout(r, 4000)); return hass().callService(d, sv, data); }
+}
+const why = (err) => { const m = lost(err) ? "lost" : String((err && (err.message || err.code)) || err || ""); return /time|connect|socket|lost|network/i.test(m) ? "The connection to the home dropped. Try again in a moment." : "Home Assistant didn't accept that. Try again, or ask Huso."; };
 const adminMsg = (err, what) => /401|403|unauthor|admin/i.test(String(err && (err.message || err.body || err.status_code || err)))
   ? `Only a Home Assistant admin can ${what} automations. Ask Huso, or sign in as an admin.`
   : `Couldn't ${what} it. ${why(err)}`;
@@ -557,7 +709,50 @@ const STYLE = `
 .ba-err{color:#A3261C;font-size:14px}
 .ba-ok{color:#13294B;font-size:14px}
 .ba-empty{color:#5A6472;text-align:center;padding:30px 10px}
-.ba-more-sensors{color:#5A6472;font-size:13px;padding:6px 4px}`;
+.ba-more-sensors{color:#5A6472;font-size:13px;padding:6px 4px}
+.ba-card{position:relative}
+.ba-focus .ba-tabs,.ba-focus .ba-back,.ba-focus .ba-item:not(.ba-now),.ba-focus .ba-intro,.ba-focus .ba-more-sensors,.ba-focus .ba-empty,.ba-focus .ba-now>.ba-row,.ba-focus .ba-now>.ba-subs,.ba-focus .ba-now .ba-more>p,.ba-focus [data-cancel]{display:none}
+.ba-focus .ba-now{border:0;background:none;padding:0}.ba-focus .ba-more{margin:0}
+.bg{background:#fff;border:1px solid #E6DCCB;border-radius:16px;padding:14px;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.bg h3{margin:0;font-size:13px;font-weight:700;color:#5A6472;text-transform:none}
+.bg-sens{display:flex;align-items:center;gap:12px;width:100%;min-height:60px;padding:8px 10px;border:1.5px solid #E6DCCB;border-radius:14px;background:#fff;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.bg-t{flex:1;min-width:0}.bg-t b{display:block;font-size:17px;overflow-wrap:anywhere}.bg-t small{color:#5A6472;font-size:14px}
+.bg-ch{flex:none;color:#13294B;font-weight:700;font-size:14px}
+.bg-seg{display:flex;gap:4px;background:#F4EFE6;border-radius:14px;padding:4px}
+.bg-seg button{flex:1;min-width:0;min-height:48px;border:0;border-radius:11px;background:transparent;color:#5A6472;font:600 15px/1.2 system-ui,sans-serif;cursor:pointer;padding:6px}
+.bg-seg button[aria-checked=true]{background:#13294B;color:#fff}
+.bg-level .ba-row{justify-content:space-between;gap:12px}
+.bg-step{flex:none;width:56px;height:56px;border-radius:50%;border:1.5px solid #E6DCCB;background:#fff;color:#13294B;font:600 28px/1 system-ui,sans-serif;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.bg-num{flex:1;min-width:0;display:flex;align-items:baseline;justify-content:center;gap:4px}
+.ba-form .bg-num input[type=number]{flex:none!important;border:0;background:none;text-align:right;font:700 38px/1.1 system-ui,sans-serif;padding:4px 0;-moz-appearance:textfield;appearance:textfield}
+.bg-num input::-webkit-inner-spin-button,.bg-num input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.bg-num .ba-note{font-size:20px;font-weight:600}
+.bg .ba-picks{border:0;padding:0;max-height:none}
+.bg .ba-picks label{min-height:48px;padding:4px 2px;font-size:16px;border-top:1px solid #F4EFE6}.bg .ba-picks>label:first-child{border-top:0}
+.bg .ba-picks input,.ba-form .bg input[type=checkbox]{width:24px;height:24px}
+.bg .ba-check{min-height:44px;font-size:16px}
+.bg summary{cursor:pointer;font-weight:700;color:#13294B;min-height:44px;display:flex;align-items:center;list-style:none}.bg summary::-webkit-details-marker{display:none}
+.bg summary::after{content:"";margin-left:auto;width:9px;height:9px;border:solid #13294B;border-width:0 2px 2px 0;transform:rotate(45deg) translate(-2px,-2px);margin-right:6px}.bg details[open]>summary::after,details.bg[open]>summary::after{transform:rotate(225deg)}
+.bg-others summary{font-weight:600;font-size:15px;color:#5A6472}
+.bg-more{padding:4px 14px}.bg-more[open]{padding-bottom:14px}.bg-more:not([open]){gap:0}
+.bg-more>*:not(summary){margin-bottom:12px}
+.bg-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.ba-focus .ba-say{font-size:16px;padding:14px;border-radius:16px}
+.ba-focus .ba-btns{position:sticky;bottom:0;background:#F8F5EF;padding:10px 0 4px;margin:0}
+.ba-focus .ba-btns .go{flex:1 0 100%;min-height:54px;font-size:17px;border-radius:14px}.ba-focus .ba-btns .ba-btn:not(.go){flex:1;min-height:46px}
+.ba-focus .ba-msg{font-size:15px}
+.bg-pick{position:absolute;inset:0;z-index:2;background:#F8F5EF;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 14px) 16px calc(env(safe-area-inset-bottom,0px) + 12px)}
+.bg-kinds{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.bg-kinds button{display:flex;align-items:center;gap:6px;min-height:44px;padding:6px 14px 6px 10px;border-radius:22px;border:1.5px solid #E6DCCB;background:#fff;color:#0F1B2D;font:600 15px system-ui,sans-serif;cursor:pointer}
+.bg-kinds button[aria-pressed=true]{background:#13294B;border-color:#13294B;color:#fff}
+.bg-rows{flex:1;overflow:auto;margin:-6px;padding:6px;display:grid;gap:8px;align-content:start;grid-template-columns:minmax(0,1fr)}
+.bg-rows button{display:flex;align-items:center;gap:12px;min-height:60px;padding:10px 16px;border-radius:14px;border:1.5px solid #E6DCCB;background:#fff;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.bg-rows b{flex:1;min-width:0;font-size:17px;overflow-wrap:anywhere}.bg-rows span{flex:none;color:#5A6472;font-size:16px}
+.bg-rows button[aria-pressed=true]{border-color:#13294B;box-shadow:inset 0 0 0 1px #13294B}
+.bg-sens:focus-visible,.bg-step:focus-visible,.bg-seg button:focus-visible,.bg-kinds button:focus-visible,.bg-rows button:focus-visible,.bg summary:focus-visible{outline:3px solid #F2B33D;outline-offset:2px}
+.ba-focus .ba-list{padding-bottom:0}
+.ba-focus .ba-btns .ba-msg{flex:1 0 100%}
+`;
 
 let sheet = null, tab = "alert", query = "", openId = null, unsub = null;
 const cfgCache = {};
@@ -625,7 +820,7 @@ function card(t) {
   const status = !ins.length ? "Off" : t.multi ? `${ins.filter((id) => hass().states[id].state === "on").length} of ${ins.length} on` : on ? "On" : "Off";
   const sw = t.multi ? "" : `<button class="ba-sw" type="button" role="switch" aria-checked="${on}" aria-label="${esc(t.title)}"></button>`;
   const isOpen = openId === t.key || (openId || "").startsWith("new:" + t.key) || ins.some((id) => openId === cfgId(id));
-  const subs = t.multi ? `<div class="ba-subs">${ins.map((id) => `<div class="ba-sub" data-sub="${esc(cfgId(id))}"><button class="ba-name" type="button" data-edit="${esc(cfgId(id))}"><b>${esc(nameOf(id).replace(t.title + ": ", ""))}</b><small>${esc(ago(hass().states[id].attributes.last_triggered))} · tap to change</small></button><button class="ba-sw" type="button" role="switch" aria-checked="${hass().states[id].state === "on"}" aria-label="${esc(nameOf(id))}" data-ent="${esc(id)}"></button></div>`).join("")}<button class="ba-btn add" type="button" data-new>+ ${t.addLabel || (ins.length ? "Add another" : "Set one up")}</button></div>` : "";
+  const subs = t.multi ? `<div class="ba-subs">${ins.map((id) => `<div class="ba-sub" data-sub="${esc(cfgId(id))}"><button class="ba-name" type="button" data-edit="${esc(cfgId(id))}"><b>${esc(nameOf(id).replace(t.title + ": ", ""))}</b><small>${esc(t.kind === "alert" ? ago(hass().states[id].attributes.last_triggered).replace("Never run", "Not set off yet").replace(/^Ran/, "Last checked") : ago(hass().states[id].attributes.last_triggered))} · tap to change</small></button><button class="ba-sw" type="button" role="switch" aria-checked="${hass().states[id].state === "on"}" aria-label="${esc(nameOf(id))}" data-ent="${esc(id)}"></button></div>`).join("")}<button class="ba-btn add" type="button" data-new>+ ${t.addLabel || (ins.length ? "Add another" : "Set one up")}</button></div>` : "";
   return `<div class="ba-item${on ? " on" : ""}" data-k="${t.key}">
     <div class="ba-row"><span class="ba-ico">${icon(t.icon)}</span><button class="ba-name" type="button" data-toggle aria-expanded="${isOpen && !t.multi}"><b>${esc(t.title)}</b><small>${status}${t.multi ? "" : " · settings"}</small></button>${sw}</div>
     ${subs}<div class="ba-slot"></div></div>`;
@@ -710,7 +905,8 @@ async function save(t, cid, vals) {
 // One that somebody has changed by hand in Home Assistant, or that is running now, is left alone.
 let upgrading = false;
 async function upgradeOld() {
-  if (upgrading || B.demo || !(hass().user && hass().user.is_admin)) return;
+  const me = hass().user; // the Huso app's own connection has no user: then try, and stop at the first refusal
+  if (upgrading || B.demo || (me && !me.is_admin)) return;
   upgrading = true;
   for (const t of STD) for (const id of t.key.startsWith("custom") ? [] : instances(t.key)) {
     try {
@@ -719,7 +915,7 @@ async function upgradeOld() {
       const old = JSON.stringify(c.triggers), now = JSON.stringify(t.build(b.vals).triggers.filter((x) => x.id !== "start"));
       if (old !== now) { console.info("Huso: left as it is, changed by hand:", id); continue; }
       await save(t, cfgId(id), b.vals);
-    } catch (e) { console.info("Huso: couldn't bring up to date:", id, e && e.message); }
+    } catch (e) { console.info("Huso: couldn't bring up to date:", id, e && e.message); if (/401|403|unauthor/i.test(String((e && (e.status_code || e.message)) || e))) { upgrading = false; return; } }
   }
   upgrading = false;
 }
@@ -811,11 +1007,16 @@ async function form(t, el, cid) {
     try {
       if (B.demo) { msg.className = "ba-msg ba-ok"; msg.textContent = t.kind === "alert" ? "In your home this sends a test alert to your phone." : "In your home this runs it straight away."; return; }
       if (t.kind === "alert") {
-        const p = cur.phones || defaultPhones(list);
-        await Promise.all(p.map((s) => hass().callService("notify", s, { title: homeName() + ": test", message: `This is how "${t.title}" alerts will arrive.` })));
-        msg.className = "ba-msg ba-ok"; msg.textContent = "Test sent. Check your phone.";
+        const p = [...slot.querySelectorAll('.ba-picks[data-f="phones"] input:checked')].map((x) => x.value);
+        if (!p.length) return bad("Pick at least one phone first.");
+        msg.className = "ba-msg ba-ok"; msg.textContent = "Sending…";
+        const r = await Promise.allSettled(p.map((s) => callHome("notify", s, { title: homeName() + ": test", message: `This is how "${t.title}" alerts will arrive.` })));
+        const no = r.filter((x) => x.status === "rejected"), who = (ok) => p.filter((_, i) => (r[i].status === "fulfilled") === ok).map((x) => (list.find((l) => l.id === x) || {}).label || x).join(" and ");
+        if (no.length === p.length) throw no[0].reason;
+        if (no.length) return bad(`Sent to ${who(true)}, but not to ${who(false)}.`);
+        msg.textContent = `Sent to ${who(true)}. It should arrive in a few seconds.`;
       } else { await hass().callService("automation", "trigger", { entity_id: ent() }); msg.className = "ba-msg ba-ok"; msg.textContent = "Done: it ran just now."; }
-    } catch (err) { bad("Couldn't run it. " + why(err)); }
+    } catch (err) { bad((t.kind === "alert" ? "The test wasn't sent. " : "Couldn't run it. ") + why(err)); }
   };
   const del = slot.querySelector("[data-del]");
   if (del) del.onclick = async () => {
@@ -897,6 +1098,7 @@ export function install() {
   else if (bar) bar.appendChild(btn);
   else { btn.style.cssText = "position:fixed;z-index:20;right:16px;bottom:120px"; document.body.appendChild(btn); }
   window.__bushbyAutomations = { open, close, STD };
+  showArriving();
   // Quick access page (lights, plugs, hoover) and the Hot tub page live in their own files beside this one,
   // then the phone menu, which tidies the top buttons (it needs the Quick and Automations buttons to exist first)
   if (B.demo) return; // customer preview page: no other modules beside it
