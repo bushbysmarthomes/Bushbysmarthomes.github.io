@@ -51,7 +51,7 @@ const isDomain = (...d) => (id) => d.includes(id.split(".")[0]);
 const reg = (id) => (hass().entities || {})[id] || {};
 const visible = (id) => { const r = reg(id); return !(r.hidden || r.hidden_by || r.entity_category); };
 const isGroup = (id) => Array.isArray((hass().states[id] || {}).attributes?.entity_id);
-const NOT_ROOM = /processor|cpu|\bpi\b|printer|nozzle|\bbed\b|spa|hot tub|outdoor|outside|fridge|freezer|chip|device temp|gateway|router|weather/i;
+const NOT_ROOM = /processor|cpu|\bpi\b|printer|nozzle|\bbed\b|(?:^|[^a-z])spa(?![a-z])|hot tub|outdoor|outside|fridge|freezer|chip|device temp|gateway|router|weather/i;
 const room = (id) => visible(id) && !NOT_ROOM.test(nameOf(id) + " " + id);
 const notHidden = (id) => { const r = reg(id); return !(r.hidden || r.hidden_by); };
 const bs = (...cls) => (id) => isDomain("binary_sensor")(id) && cls.includes(dc(id)) && room(id);
