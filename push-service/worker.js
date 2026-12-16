@@ -6,6 +6,9 @@
 //
 // Secret (set by Matt in the Cloudflare dashboard, never in code or Notion):
 //   FCM_SERVICE_ACCOUNT  the Firebase service account JSON (Project settings > Service accounts > Generate new private key)
+//   VAPID_KEY            the web push signing key (a private P-256 key as JSON), for iPhones using Huso from the Home Screen
+// iPhones (16 Dec 2026): their push_token is "webpush:" plus the address Apple gave the phone. Those alerts are encrypted
+// for that phone and go straight to Apple, not through Firebase. GET /webpush-key gives the app the public half of the key.
 // Nothing about the home is stored here. Messages are passed straight through.
 
 const APP_ID = "uk.co.bushbysmarthomes.app";
@@ -54,10 +57,70 @@ async function accessToken(sa) {
   return cachedToken.value;
 }
 
+// ---------- web push (iPhone Home Screen app) ----------
+const enc = (s) => new TextEncoder().encode(s);
+const unb64 = (s) => Uint8Array.from(atob(String(s).replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+const join = (...parts) => { const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let i = 0; for (const p of parts) { out.set(p, i); i += p.length; } return out; };
+const EC = { name: "ECDH", namedCurve: "P-256" };
+
+// The phone's address, or null. Only Apple's own push servers are allowed, so nobody can make this service call elsewhere.
+function webSub(token) {
+  try {
+    const s = JSON.parse(token.slice(8)), u = new URL(s.endpoint);
+    if (u.protocol !== "https:" || u.port || u.username || !u.hostname.endsWith(".push.apple.com")) return null;
+    const p256dh = unb64(s.p256dh), auth = unb64(s.auth);
+    return p256dh.length === 65 && p256dh[0] === 4 && auth.length === 16 ? { url: u, p256dh, auth } : null;
+  } catch (e) { return null; }
+}
+function vapid(env) {
+  const k = JSON.parse(env.VAPID_KEY);
+  if (!k.d || !k.x || !k.y) throw new Error("bad key");
+  return { jwk: { kty: "EC", crv: "P-256", d: k.d, x: k.x, y: k.y }, pub: b64url(join(Uint8Array.of(4), unb64(k.x), unb64(k.y))) };
+}
+async function hkdf(salt, ikm, info, len) {
+  const k = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, k, len * 8));
+}
+// RFC 8291 (aes128gcm): only the phone can read the result
+async function encryptFor(sub, text) {
+  const pair = await crypto.subtle.generateKey(EC, true, ["deriveBits"]);
+  const mine = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const theirs = await crypto.subtle.importKey("raw", sub.p256dh, EC, false, []);
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: theirs }, pair.privateKey, 256));
+  const ikm = await hkdf(sub.auth, shared, join(enc("WebPush: info\0"), sub.p256dh, mine), 32);
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const cek = await hkdf(salt, ikm, enc("Content-Encoding: aes128gcm\0"), 16);
+  const nonce = await hkdf(salt, ikm, enc("Content-Encoding: nonce\0"), 12);
+  const key = await crypto.subtle.importKey("raw", cek, "AES-GCM", false, ["encrypt"]);
+  const body = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, key, join(enc(text), Uint8Array.of(2))));
+  return join(salt, Uint8Array.of(0, 0, 16, 0, mine.length), mine, body); // record size 4096
+}
+async function vapidHeader(v, url) {
+  const t = b64url(JSON.stringify({ typ: "JWT", alg: "ES256" })) + "." +
+    b64url(JSON.stringify({ aud: url.origin, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: "mailto:hello@husohome.co.uk" }));
+  const key = await crypto.subtle.importKey("jwk", v.jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, enc(t));
+  return `vapid t=${t}.${b64url(sig)}, k=${v.pub}`;
+}
+async function sendWeb(v, sub, title, message, tag) {
+  // Apple takes 4 KB at most, so shorten by size, not by letters (an emoji is 4 bytes)
+  let body = message.slice(0, 2000), text;
+  while (enc(text = JSON.stringify({ title, body, tag })).length > 3500) body = Array.from(body).slice(0, -100).join("");
+  return fetch(sub.url.href, {
+    method: "POST", redirect: "manual",
+    headers: { authorization: await vapidHeader(v, sub.url), "content-encoding": "aes128gcm", "content-type": "application/octet-stream", ttl: "86400", urgency: "high" },
+    body: await encryptFor(sub, text),
+  });
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (req.method === "GET" && url.pathname === "/") return json(200, { service: "Bushby push", ok: true });
+    if (req.method === "GET" && url.pathname === "/webpush-key") {
+      let r; try { r = json(200, { key: vapid(env).pub }); } catch (e) { r = json(503, { message: "iPhone alerts not set up" }); }
+      r.headers.set("access-control-allow-origin", "*"); return r; // the public half only, safe for anyone to see
+    }
     if (req.method !== "POST" || url.pathname !== "/notify") return json(404, { message: "Not found" });
 
     let body;
@@ -75,6 +138,18 @@ export default {
     // Home Assistant's special commands for other apps (clear_notification, request_location_update…) are ignored.
     const message = String(body.message ?? "");
     if (/^(clear_notification|remove_channel|request_location_update|command_)/.test(message)) return json(201, { rateLimits: limits(c) });
+
+    if (token.startsWith("webpush:")) {
+      const sub = webSub(token); if (!sub) return json(400, { message: "Bad push token" });
+      let v; try { v = vapid(env); } catch (e) { return json(500, { message: "iPhone alerts not set up" }); }
+      try {
+        const tag = body.data && typeof body.data.tag === "string" ? body.data.tag.slice(0, 100) : undefined;
+        const r = await sendWeb(v, sub, body.title ? String(body.title).slice(0, 200) : "Huso", message, tag);
+        if (r.ok) { c.ok++; return json(201, { rateLimits: limits(c) }); }
+        c.err++;
+        return json(500, { message: r.status === 410 || r.status === 404 ? "This iPhone has turned alerts off or removed Huso" : "Apple refused the message", errorMessage: "status " + r.status, rateLimits: limits(c) });
+      } catch (e) { c.err++; return json(500, { message: "Push failed", rateLimits: limits(c) }); }
+    }
 
     let sa;
     try { sa = JSON.parse(env.FCM_SERVICE_ACCOUNT); } catch (e) { return json(500, { message: "Push service not set up" }); }
