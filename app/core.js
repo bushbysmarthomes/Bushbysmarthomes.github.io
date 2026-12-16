@@ -180,6 +180,7 @@
       ${list.length > 1 ? `<button class="bhx-b go" type="button" data-a="all">All homes overview</button>` : ""}
       ${list.filter((h) => h.id !== act).map((h) => `<button class="bhx-b" type="button" data-open="${esc(h.id)}">Switch to ${esc(h.name || codeOf(h.url))}</button>`).join("")}
       <button class="bhx-b" type="button" data-a="add">+ Add a home</button>
+      ${peopleHome ? `<button class="bhx-b" type="button" data-a="people">People in this home</button>` : ""}
       ${webAlerts ? `<button class="bhx-b" type="button" data-a="alerts">Allow alerts on this iPhone</button>` : ""}
       <button class="bhx-b out" type="button" data-a="out">Sign out of this home</button>
       <button class="bhx-b" type="button" data-a="close">Close</button></div>`;
@@ -191,6 +192,7 @@
       if (b.dataset.open) { rset("active", b.dataset.open); return go("?home=" + encodeURIComponent(b.dataset.open)); }
       const a = b.dataset.a;
       if (a === "all") go("?view=homes"); else if (a === "add") go("?view=add"); else if (a === "out") { close(); signOut(); }
+      else if (a === "people") { close(); peopleSheet(); }
       else if (a === "alerts") { close(); webAlerts(); } else close();
     });
   }
@@ -450,6 +452,150 @@
     });
   }
 
+  // ---------- people in this home: add or remove someone without leaving Huso (Matt, 16 Dec 2026) ----------
+  // Shown only to a login that may manage the home, and never in a holiday let. The new person chooses their own password on
+  // this phone; it goes straight to the home's own hub and is kept nowhere else. They are never given the owner's rights.
+  let peopleHome = null; // { hass, base, conn, me } once such a login is signed in
+  async function setupPeople(hass, base, conn) {
+    peopleHome = null;
+    if (!GEN || HOME.wall || hass.states["input_boolean.guests_staying"]) return;
+    try { const me = await HAWS.getUser(conn); if (me && me.is_admin) peopleHome = { hass, base, conn, me }; } catch (e) {}
+  }
+  const PPL_CSS = `.bhp{max-height:92vh;max-height:92dvh;overflow:auto;-webkit-overflow-scrolling:touch}
+  .bhp p{margin:0 0 12px}.bhp .sub{color:#5A6472;font-size:14px}
+  .bhp-row{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 12px;margin:0 0 6px;border:1px solid #E6DCCB;border-radius:12px;background:#fff;box-sizing:border-box}
+  .bhp-row div{flex:1;min-width:0;overflow-wrap:anywhere}.bhp-row b{display:block;font-weight:650}.bhp-row small{color:#5A6472;font-size:13.5px}
+  .bhp-row button{flex:none;min-height:44px;padding:0 12px;border:1px solid #E6DCCB;border-radius:10px;background:#fff;color:#A3261C;font:600 14px system-ui,sans-serif;cursor:pointer}
+  .bhp label{display:block;margin:0 0 12px;font-weight:600}
+  .bhp input{display:block;width:100%;min-height:48px;margin-top:5px;padding:0 12px;border:1px solid #CFC4B0;border-radius:10px;background:#fff;color:#0F1B2D;font:16px system-ui,sans-serif;box-sizing:border-box}
+  .bhp .bh-pw{display:block;position:relative}.bhp .bh-pw input{padding-right:52px}
+  .bhp .bh-eye{position:absolute;right:2px;bottom:2px;width:44px;height:44px;margin:0;padding:0;border:0;background:none;color:#13294B;display:grid;place-items:center;cursor:pointer}
+  .bhp :is(button,input):focus-visible{outline:3px solid #13294B;outline-offset:2px}
+  .bhp .err{color:#A3261C;font-weight:600;margin:0 0 10px}.bhp .err:empty{display:none}
+  .bhp ol{margin:0 0 14px;padding-left:22px}.bhp li{margin:0 0 8px;overflow-wrap:anywhere}`;
+  const signInName = (n) => String(n || "").trim().split(/\s+/)[0].toLowerCase().replace(/æ/g, "ae").replace(/ø/g, "o").replace(/å/g, "a").replace(/ß/g, "ss").normalize("NFD").replace(/[^a-z0-9]/g, "") || "person";
+  const isSupport = (u) => /support/i.test(u.name + " " + u.username) && /huso|bushby/i.test(u.name + " " + u.username);
+  function peopleSheet() {
+    const { conn, base, me } = peopleHome;
+    if (!document.getElementById("bhp-css")) { const s = document.createElement("style"); s.id = "bhp-css"; s.textContent = PPL_CSS; document.head.appendChild(s); }
+    const wrap = document.createElement("div"); wrap.className = "bhx"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-label", "People in this home");
+    wrap.innerHTML = `<div class="bhx-card bhp"></div>`; document.body.appendChild(wrap);
+    const card = wrap.firstChild, q = (s) => card.querySelector(s); let busy = false, users = [], persons = [];
+    const close = () => { if (!busy) wrap.remove(); };
+    wrap.addEventListener("click", (e) => { if (e.target === wrap && !q("input")) close(); });
+    wrap.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+    const ws = (m) => Promise.race([conn.sendMessagePromise(m), new Promise((_, r) => setTimeout(() => r({ code: "timeout" }), 15000))]);
+    const show = (html) => { card.innerHTML = html; card.scrollTop = 0; };
+    const read = async () => {
+      users = (await ws({ type: "config/auth/list" })).filter((u) => !u.system_generated && u.username);
+      persons = (await ws({ type: "person/list" })).storage || [];
+    };
+    const nameOf = (u) => ((persons.find((p) => p.user_id === u.id) || {}).name) || u.name || u.username;
+    const isAdmin = (u) => u.is_owner || (u.group_ids || []).includes("system-admin");
+    const mayGo = (u) => u.id !== me.id && !isAdmin(u) && !isSupport(u); // only somebody without the owner's rights can be removed here
+
+    async function list(note) {
+      show(`<h2>People in this home</h2><p class="sub">One moment…</p>`);
+      try { await read(); } catch (e) {
+        show(`<h2>People in this home</h2><p>Couldn't reach your home just now.</p><button class="bhx-b go" type="button" data-a="again">Try again</button><button class="bhx-b" type="button" data-a="close">Close</button>`);
+        q("[data-a=again]").onclick = () => list(); q("[data-a=close]").onclick = close; return;
+      }
+      const order = (u) => (u.id === me.id ? 0 : isSupport(u) ? 2 : 1);
+      const rows = [...users].sort((a, b) => order(a) - order(b) || nameOf(a).localeCompare(nameOf(b)));
+      show(`<h2>People in this home</h2>${note ? `<p role="status">${esc(note)}</p>` : `<p class="sub">Everyone here has their own sign-in for Huso.</p>`}
+        ${rows.map((u) => `<div class="bhp-row"><div><b>${esc(isSupport(u) ? "Huso support" : nameOf(u))}${u.id === me.id ? " (you)" : ""}</b><small>${isSupport(u) ? "For help when you ask for it" : `Signs in as ${esc(u.username)}${isAdmin(u) ? ". Can change everything" : ""}`}${u.is_active === false ? ". Switched off" : ""}</small></div>${mayGo(u) ? `<button type="button" data-rm="${esc(u.id)}" aria-label="Remove ${esc(nameOf(u))}">Remove</button>` : ""}</div>`).join("")}
+        <button class="bhx-b go" type="button" data-a="add">+ Add a person</button><button class="bhx-b" type="button" data-a="close">Close</button>`);
+      q("[data-a=add]").onclick = () => form(); q("[data-a=close]").onclick = close;
+      card.querySelectorAll("[data-rm]").forEach((b) => (b.onclick = () => ask(users.find((u) => u.id === b.dataset.rm))));
+    }
+
+    function form() {
+      show(`<h2>Add a person</h2><p>Type their name, then hand them this phone to choose a password only they know.</p>
+        <label>Name<input id="bhp-name" type="text" autocomplete="off" autocapitalize="words" maxlength="40"></label>
+        <label>Sign-in name<input id="bhp-user" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="30"></label>
+        ${pwBox("bhp-p1", "Password", "new-password")}${pwBox("bhp-p2", "Password again", "new-password")}
+        <p class="sub">At least 10 characters. A few random words together works well. If this phone offers to save it, say no: it's theirs.</p>
+        <div class="err" role="alert"></div>
+        <button class="bhx-b go" type="button" data-a="save">Add them</button><button class="bhx-b" type="button" data-a="back">Cancel</button>`);
+      const n = q("#bhp-name"), u = q("#bhp-user"); let typed = false;
+      const free = (x) => { let y = x, i = 2; while (users.some((z) => z.username.toLowerCase() === y)) y = x + i++; return y; };
+      n.oninput = () => { if (!typed) u.value = n.value.trim() ? free(signInName(n.value)) : ""; };
+      u.oninput = () => { typed = !!u.value; const c = u.value.toLowerCase().replace(/[^a-z0-9._-]/g, ""); if (c !== u.value) u.value = c; };
+      card.querySelectorAll(".bh-eye").forEach((b) => (b.onclick = () => {
+        const i = q("#" + b.dataset.for), on = i.type === "password"; i.type = on ? "text" : "password"; b.innerHTML = on ? EYE_OFF : EYE;
+        b.setAttribute("aria-pressed", String(on)); b.setAttribute("aria-label", on ? "Hide password" : "Show password"); i.focus();
+      }));
+      q("[data-a=back]").onclick = () => { if (!busy) list(); };
+      const save = async () => {
+        if (busy) return;
+        const name = n.value.trim().replace(/\s+/g, " "), user = u.value.trim(), p1 = q("#bhp-p1").value, p2 = q("#bhp-p2").value, er = (m, f) => { q(".err").textContent = m; if (f) q(f).focus(); };
+        if (!name) return er("Type their name.", "#bhp-name");
+        if (users.some((x) => nameOf(x).toLowerCase() === name.toLowerCase())) return er(`There's already a ${name} here. Add a surname or an initial.`, "#bhp-name");
+        if (!/^[a-z0-9][a-z0-9._-]+$/.test(user)) return er("The sign-in name needs at least 2 letters or numbers.", "#bhp-user");
+        if (users.some((x) => x.username.toLowerCase() === user)) return er("That sign-in name is taken. Try another.", "#bhp-user");
+        if (p1.length < 10) return er("The password needs at least 10 characters.", "#bhp-p1");
+        if (p1.toLowerCase().includes(user) && p1.length < user.length + 6) return er("Choose a password that isn't just the name.", "#bhp-p1");
+        if (p1 !== p2) return er("The two passwords don't match.", "#bhp-p2");
+        const b = q("[data-a=save]"); busy = true; b.disabled = true; b.textContent = "Adding…"; er("");
+        const before = new Set(users.map((x) => x.id)); let ok = false, why = null;
+        try {
+          const made = (await ws({ type: "config/auth/create", name, group_ids: ["system-users"], local_only: false })).user;
+          await ws({ type: "config/auth_provider/homeassistant/create", user_id: made.id, username: user, password: p1 });
+          const spare = persons.find((p) => !p.user_id && p.name.toLowerCase() === name.toLowerCase()); // named here before, without a sign-in
+          await ws(spare ? { type: "person/update", person_id: spare.id, user_id: made.id } : { type: "person/create", name, user_id: made.id, device_trackers: [] });
+          await read(); const now = users.find((x) => x.id === made.id);
+          ok = !!now && now.username === user && !isAdmin(now);
+        } catch (e) { why = e; }
+        if (ok) { busy = false; q("#bhp-p1").value = q("#bhp-p2").value = ""; return done(name, user); }
+        // Never leave half a sign-in behind
+        let left = false;
+        try { for (const x of await ws({ type: "config/auth/list" })) if (!before.has(x.id) && x.name === name && !x.system_generated && !x.is_owner) await ws({ type: "config/auth/delete", user_id: x.id }); } catch (e) { left = true; }
+        try { await read(); } catch (e) {}
+        busy = false; b.disabled = false; b.textContent = "Add them";
+        er(left ? "Lost touch with your home part-way. Close this, then look at the list before trying again." : /exist|taken/i.test(JSON.stringify(why || "")) ? "That sign-in name is taken. Try another." : "Couldn't add them just now. Nothing was changed. Please try again.");
+      };
+      q("[data-a=save]").onclick = save; q("#bhp-p2").onkeydown = (e) => { if (e.key === "Enter") save(); };
+      n.focus();
+    }
+
+    function done(name, user) {
+      const first = name.split(" ")[0], app = location.origin + "/app/home/", code = codeOf(base);
+      const steps = [`On their own phone, open ${app} in Safari (iPhone) or Chrome (Android).`, "Add it to the Home Screen: Share, then Add to Home Screen on iPhone. The ⋮ menu, then Add to Home screen on Android.", `Open Huso from the Home Screen and type the home code: ${code}`, `Sign in as ${user}, with the password they chose.`, "Say yes to alerts when Huso asks."];
+      show(`<h2>${esc(first)} is added</h2><p>Now put Huso on their phone:</p><ol>${steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>
+        <p class="sub">${esc(first)} can see the home, use lights and heating, and get alerts. Changing alerts and automations stays with you.</p>
+        <button class="bhx-b go" type="button" data-a="send">Send these steps</button><button class="bhx-b" type="button" data-a="list">Done</button>`);
+      const text = `Huso for ${first}\n` + steps.map((s, i) => `${i + 1}. ${s}`).join("\n");
+      q("[data-a=send]").onclick = async (e) => {
+        const b = e.currentTarget;
+        try { if (navigator.share) await navigator.share({ title: "Huso", text }); else { await navigator.clipboard.writeText(text); b.textContent = "Copied"; } }
+        catch (x) { if (!x || x.name !== "AbortError") b.textContent = "Couldn't send. Take a screenshot instead."; }
+      };
+      q("[data-a=list]").onclick = () => list();
+    }
+
+    async function ask(u) {
+      if (!u || !mayGo(u)) return;
+      const name = nameOf(u), p = persons.find((x) => x.user_id === u.id); let uses = [];
+      if (p) try {
+        const ent = Object.keys(peopleHome.hass.states).find((i) => i.startsWith("person.") && (peopleHome.hass.states[i].attributes || {}).id === p.id);
+        if (ent) uses = ((await ws({ type: "search/related", item_type: "entity", item_id: ent })).automation || []).map((i) => ((peopleHome.hass.states[i] || {}).attributes || {}).friendly_name || i);
+      } catch (e) {}
+      show(`<h2>Remove ${esc(name)}?</h2><p>They're signed out of this home straight away, and their phone stops getting its alerts. This can't be undone, but you can add them again.</p>
+        ${uses.length ? `<p>These use ${esc(name)} and will need changing: <b>${uses.map(esc).join(", ")}</b></p>` : ""}<div class="err" role="alert"></div>
+        <button class="bhx-b" type="button" data-a="keep">Keep ${esc(name)}</button><button class="bhx-b out" type="button" data-a="go">Remove ${esc(name)}</button>`);
+      q("[data-a=keep]").onclick = () => { if (!busy) list(); }; q("[data-a=keep]").focus();
+      q("[data-a=go]").onclick = async () => {
+        if (busy) return; busy = true; q("[data-a=go]").textContent = "Removing…";
+        try { await ws({ type: "config/auth/delete", user_id: u.id }); }
+        catch (e) { busy = false; q("[data-a=go]").textContent = `Remove ${name}`; q(".err").textContent = "Couldn't remove them just now. Please try again."; return; }
+        let note = `${name} is removed.`;
+        if (p) try { await ws({ type: "person/delete", person_id: p.id }); } catch (e) { note += " Their name is still in Who's home."; }
+        busy = false; list(note);
+      };
+    }
+    list();
+  }
+
   // ---------- start ----------
   async function start() {
     const query = new URLSearchParams(location.search);
@@ -555,7 +701,7 @@
     setInterval(() => { if (document.visibilityState === "visible") checkConn(); }, 30000);
     HAWS.subscribeEntities(conn, (ents) => {
       hass.states = ents;
-      if (!started) { started = true; document.body.appendChild(el); setTimeout(() => { setupPush(hass, base, conn); setupWebPush(hass, base, conn); }, 4000); }
+      if (!started) { started = true; document.body.appendChild(el); setTimeout(() => { setupPush(hass, base, conn); setupWebPush(hass, base, conn); setupPeople(hass, base, conn); }, 4000); }
       el.hass = { ...hass };
     });
   }
