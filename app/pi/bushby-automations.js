@@ -759,6 +759,7 @@ const STYLE = `
 .ba-day{margin:8px 2px 0;font-size:14px;font-weight:700;color:#5A6472}.ba-day:first-child{margin-top:0}
 .ba-past .ba-row{align-items:flex-start;gap:12px}.ba-past b{font-size:16px}.ba-what{display:block;overflow-wrap:anywhere;margin:1px 0 3px}.ba-past small{font-size:13px}
 @media (max-width:400px){.ba-tab{font-size:14px;padding:10px 2px}}
+.ba-barred{display:none!important}
 .ba-focus .ba-btns .ba-msg{flex:1 0 100%}
 `;
 
@@ -766,6 +767,7 @@ let sheet = null, tab = "alert", query = "", openId = null, unsub = null;
 const cfgCache = {};
 
 function open(t) {
+  if (barred()) { askHost().then(() => { if (!barred()) open(t); }); return; }
   if (t === "mine") t = "all";
   if (t === "alert" && !sheet && unseen()) t = "recent"; // something new: show it first
   if (t === "recent" && !recentLog()) t = "alert";
@@ -812,7 +814,7 @@ function instances(key) {
 function others(t) { return autos().filter((id) => !cfgId(id).startsWith("bushby_std_") && t.also && t.also.test(nameOf(id))).map(nameOf); }
 
 function renderStd() {
-  const list = STD.filter((t) => t.kind === tab && t.needs());
+  const mine = (t) => hostDash && BY_HOST.includes(t.key) && !instances(t.key).length, list = STD.filter((t) => t.kind === tab && t.needs() && !mine(t));
   const intro = tab === "alert"
     ? `<p class="ba-intro">Choose what your phone is told about. Only alerts that work with the sensors in this home are shown.</p>`
     : `<p class="ba-intro">Choose what the home does by itself. Only choices that work with the devices in this home are shown.</p>`;
@@ -820,7 +822,7 @@ function renderStd() {
   const heat = tab === "auto" && ents(CLIM).length ? `<div class="ba-item"><div class="ba-row"><span class="ba-ico">${icon("heat")}</span><div class="ba-name" style="cursor:default"><b>Heating now</b><small>Turn a room up or down, or set the whole home to Comfort, Eco or Away.</small></div><button class="ba-btn go" type="button" data-climate>Open</button></div></div>` : "";
   const missing = tab === "alert" ? MISSING.filter(([, p]) => !ents(p).length).map(([n]) => n) : [];
   const more = missing.length ? `<div class="ba-more-sensors">More alerts appear here when the home has a ${esc(missing.join(", ").replace(/, ([^,]*)$/, " or $1"))}.</div>` : "";
-  frame(`<div class="ba-list">${intro}${demo}${heat}${list.map(card).join("") || `<div class="ba-empty">Nothing here yet for this home's devices.</div>`}${more}</div>`);
+  frame(`<div class="ba-list">${intro}${demo}${hostDash ? `<p class="ba-also">Booking heating and the door, cold and low battery alerts are set in <b>Huso Host</b>.</p>` : ""}${heat}${list.map(card).join("") || `<div class="ba-empty">Nothing here yet for this home's devices.</div>`}${more}</div>`);
   const cl = sheet.querySelector("[data-climate]");
   if (cl) cl.onclick = openClimate;
   list.forEach(wireCard);
@@ -945,13 +947,24 @@ async function runSaved(cid) {
 // Kept by the hub in sensor.huso_alerts_sent (bushby_updates.yaml 2026-12-16c): newest first, whoever sent them. null = the hub doesn't keep one yet.
 const RECENT = "sensor.huso_alerts_sent";
 const demoLog = () => { const at = (h) => new Date(Date.now() - h * 36e5).toISOString(); return [{ t: at(2), title: "Too cold", msg: "Bedroom temperature is 7.5 °C. Check the heating.", to: ["bushby_phone"] }, { t: at(27), title: "Low battery", msg: "Front door sensor is at 15%. Change it soon.", to: ["bushby_phone"] }]; };
-// Holiday lets (a home with a Guests staying switch): hosts only (Matt, 16 Dec 2026), because alerts can mention bookings
-// or faults. Hidden until the hub has said this login is an admin. Other homes: everyone in the household.
-let isHost = false;
-async function askHost() { if (B.demo || isHost) return; try { const u = await hass().callWS({ type: "auth/current_user" }); isHost = !!(u && u.is_admin); } catch (e) { /* stays hidden */ } if (isHost) badges(); }
+// Holiday lets (a home with a Guests staying switch), Matt 16 Dec 2026:
+//  - guests never get this page: any login can switch automations off, and a leak alert must not be one tap away on the tablet.
+//    It stays hidden until the hub has said this login is an admin.
+//  - no Recent list: the hub doesn't keep one there, because alerts can mention bookings and nothing is written down about guests.
+//  - where the Huso Host dashboard runs the booking rules, the choices it already covers are left to it, so nothing is sent or set twice.
+const isLet = () => !B.demo && !!(hass() && hass().states && hass().states["input_boolean.guests_staying"]);
+let isHost = false, hostDash = false;
+const BY_HOST = ["door_open", "door_away", "cold", "battery", "heat_schedule"];
+const barred = () => isLet() && !isHost;
+async function askHost() {
+  if (!isLet() || isHost) return;
+  try { const u = await hass().callWS({ type: "auth/current_user" }); isHost = !!(u && u.is_admin); } catch (e) { /* stays hidden */ }
+  if (isHost) { try { await hass().callWS({ type: "huso_host/guest" }); hostDash = true; } catch (e) { hostDash = false; } }
+  badges();
+}
 function recentLog() {
   if (B.demo) return demoLog();
-  if (hass() && hass().states && hass().states["input_boolean.guests_staying"] && !isHost) return null;
+  if (isLet()) return null;
   const s = hass() && hass().states && hass().states[RECENT]; if (!s) return null;
   return Array.isArray(s.attributes.log) ? s.attributes.log : [];
 }
@@ -983,6 +996,11 @@ function renderRecent() {
 }
 // A small number on the Menu button and its Alerts & automations line, until the list has been looked at.
 function badges() {
+  if (isLet()) { // the Menu line and the button
+    const off = barred(), row = [...document.querySelectorAll("#bzmenu .mi")].find((e) => /Alerts & automations/.test(e.textContent));
+    for (const e of [row, document.getElementById("vAlerts"), ...document.querySelectorAll(".ba-open")]) if (e) e.classList.toggle("ba-barred", off);
+    if (off && sheet) close();
+  }
   const n = unseen(), put = (el) => { if (!el) return; let b = el.querySelector(":scope > .ba-dot"); if (!n) { if (b) b.remove(); return; } if (!b) { b = document.createElement("i"); b.className = "ba-dot"; el.appendChild(b); if (getComputedStyle(el).position === "static") el.style.position = "relative"; } const t = n > 9 ? "9+" : String(n); if (b.textContent !== t) { b.textContent = t; b.setAttribute("aria-label", n + " new alerts"); } };
   put(document.getElementById("vMenu"));
   put([...document.querySelectorAll("#bzmenu .mi")].find((e) => /Alerts & automations/.test(e.textContent)));
