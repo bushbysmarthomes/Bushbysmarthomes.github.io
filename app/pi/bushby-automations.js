@@ -417,6 +417,12 @@ const STYLE = `
 .ba-note{color:#5A6472;font-size:13px}
 .ba-also{background:#FFF7E6;border:1px solid #F0D9A8;border-radius:10px;padding:8px 10px;font-size:13px;color:#5A4410}
 .ba-form [hidden]{display:none}
+/* long device names must never push the page wider than the screen (Matt, 16 Dec 2026) */
+.ba-list,.ba-subs,.ba-more,.ba-form,.ba-form label,.ba-picks,.ba-sum{grid-template-columns:minmax(0,1fr)}
+.ba-list{overflow-x:hidden}
+.ba-form select,.ba-form input[type=number],.ba-form input[type=time],.ba-form input[type=text]{width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+.ba-form select{text-overflow:ellipsis}
+.ba-item,.ba-picks label,.ba-say,.ba-also,.ba-err,.ba-ok,.ba-desc{min-width:0;overflow-wrap:anywhere}
 .ba-sum{display:grid;gap:8px}
 .ba-say{background:#F4EFE6;border-radius:10px;padding:10px 12px;font-size:14px}
 .ba-btns{display:flex;gap:8px;flex-wrap:wrap}

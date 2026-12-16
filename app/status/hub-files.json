@@ -5,9 +5,10 @@
   "updates": "2026-12-16a",
   "updates_md5": "736503776d6ef934f778910610d0adc7",
   "files_notes": "2026-12-15a: reads the remote-access Apps without the old Supervisor token (ends in Home Assistant 2027.6.0) and reports only repairs that are really open.",
-  "pages": "2026-12-16b",
-  "pages_md5": "035d469a7001fe095f1bb85fd0ace9ec",
+  "pages": "2026-12-16c",
+  "pages_md5": "9cc9f729867643e6e0fc42245060d93c",
   "pages_log": {
+    "2026-12-16c": "Alerts & automations always fits the phone screen, even with long device names.",
     "2026-12-16b": "The Menu now opens the newest Alerts & automations page, so Custom automation shows.",
     "2026-12-16a": "Custom automation: add your own, e.g. when humidity goes above 60%, switch on the dehumidifier's plug."
   },
