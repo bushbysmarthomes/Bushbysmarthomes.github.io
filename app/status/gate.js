@@ -52,6 +52,12 @@
     };
     draw(); return;
   }
+
+  /* ---------- an odd spelling of the address, such as app%2Fstatus, gets past Cloudflare's lock: go to the real one ---------- */
+  if (ON && location.hostname === HOME && location.pathname !== "/app/status/") {
+    window.HQ_MOVED = true; window.HQ_LOCKED = true;
+    location.replace(NEW); return;
+  }
   if (!ON || DEMO) return;
 
   /* ---------- the lock ---------- */
@@ -67,10 +73,10 @@
   // Signed in: the page's own file comes back. Not signed in: Cloudflare answers 401/403, or tries to send us to its login page.
   function ask() {
     var ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, 10000);
-    return fetch("update-review.json?gate=" + Date.now(), { cache: "no-store", redirect: "manual", signal: ctl.signal, headers: { "X-Requested-With": "XMLHttpRequest" } })
+    return fetch("/app/status/update-review.json?gate=" + Date.now(), { cache: "no-store", redirect: "manual", signal: ctl.signal, headers: { "X-Requested-With": "XMLHttpRequest" } })
       .then(function (r) { clearTimeout(t); return r.type === "opaqueredirect" || r.status === 401 || r.status === 403 ? "out" : r.ok ? "in" : "unsure"; }, function () { clearTimeout(t); return "unsure"; });
   }
-  function signIn() { location.replace(location.pathname + "?fresh=" + Date.now()); }
+  function signIn() { location.replace("/app/status/?fresh=" + Date.now()); }
   function check(covered) {
     if (busy || locked) return; busy = true;
     ask().then(function (a) {

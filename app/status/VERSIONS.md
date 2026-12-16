@@ -38,3 +38,4 @@ Rules (13 Dec 2026, Matt: "start adding a version number"):
 | 2.18 | 16 Dec 2026 | The test home may run newer hub files than the list offers: it is no longer shown as out of date, and it no longer stops other homes updating to the listed ones |
 | 2.19 | 16 Dec 2026 | Shows when somebody is locked out of a home after too many wrong passwords, and lets them back in with a press and hold (the hub restarts; needs hub files 2026-12-16h) |
 | 2.20 | 16 Dec 2026 | Opens with a face or fingerprint (a passkey, through Cloudflare's login). The board covers itself and asks again when the sign-in runs out, also when left open. Copies of HQ on any other address only say where it has moved |
+| 2.21 | 16 Dec 2026 | Closes a way round the lock: odd spellings of HQ's address go to the real one instead of opening the board |
