@@ -5,25 +5,25 @@
     {
       "match": "Tailscale 0.32.1",
       "home": "Copenhagen",
-      "category": "safe",
-      "note": "Only change: the newer Tailscale program inside (1.106.6). Tailscale drops for about a minute while it restarts."
+      "category": "wait",
+      "note": "Not urgent: goes in the January update round (bench hub first). Only change: the newer Tailscale program inside (1.106.6). Tailscale drops for about a minute while it restarts."
     },
     {
       "match": "Tailscale 0.32.1",
       "home": "Worthing",
-      "category": "check",
-      "note": "Worthing is on 0.30.7, so this is several versions at once (0.31 renamed one option). Tailscale is Worthing's remote access: do it when someone is on site, in case it doesn't come back."
+      "category": "wait",
+      "note": "Not urgent: goes in the January update round (bench hub first). Worthing is on 0.30.7, so this is several versions at once (0.31 renamed one option). Tailscale is Worthing's remote access: do it when someone is on site, in case it doesn't come back."
     },
     {
       "match": "Alexa Media Player v5.25.0",
-      "category": "safe",
-      "note": "Fixes for Do Not Disturb, alarms and last-called, and Alexa lists become optional. No breaking changes listed. Needs a Home Assistant restart; then check an Echo still plays and speaks."
+      "category": "wait",
+      "note": "Not urgent: goes in the January update round (bench hub first). Fixes for Do Not Disturb, alarms and last-called, and Alexa lists become optional. No breaking changes listed. Needs a Home Assistant restart; then check an Echo still plays and speaks."
     },
     {
       "match": "HA-MCP — Manage Home Assistant with AI v9.5.0",
       "home": "Worthing",
-      "category": "check",
-      "note": "Needs Home Assistant 2026.12, which Worthing now has. Copenhagen already runs it. This is Claude's connection to the hub: after the restart, check Claude can still reach it."
+      "category": "wait",
+      "note": "Not urgent: goes in the January update round (bench hub first). Needs Home Assistant 2026.12, which Worthing now has. Copenhagen already runs it. This is Claude's connection to the hub: after the restart, check Claude can still reach it."
     },
     {
       "match": "Kitchen temperature sensor Firmware 0x00001007",
