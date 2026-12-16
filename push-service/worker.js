@@ -16,6 +16,7 @@ let cachedToken = null;          // { value, exp }
 function json(status, body) {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
+const newer = (v, a, b) => { const [x, y] = String(v || "0").split(".").map((n) => parseInt(n, 10) || 0); return x > a || (x === a && (y || 0) >= b); };
 function today() { return new Date().toISOString().slice(0, 10); }
 function limits(c) {
   const t = new Date(); t.setUTCHours(24, 0, 0, 0);
@@ -82,7 +83,11 @@ export default {
     const data = {};
     for (const [k, v] of Object.entries(body.data || {})) data[k] = typeof v === "string" ? v : JSON.stringify(v);
     const title = body.title ? String(body.title).slice(0, 200) : "Bushby";
-    const msg = {
+    // Huso app 0.9 and newer shows the alert itself (with its buttons, and while the app is open), so it gets the words as
+    // data only. Older apps can't, and keep getting an ordinary notification. huso_home says which home it's from.
+    const own = newer(info.app_version, 0, 9);
+    if (own) { data.huso_title = title; data.huso_body = message.slice(0, 2000); if (info.webhook_id) data.huso_home = String(info.webhook_id); }
+    const msg = own ? { message: { token, data, android: { priority: "HIGH" } } } : {
       message: {
         token,
         notification: { title, body: message.slice(0, 2000) },
