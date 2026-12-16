@@ -5,7 +5,7 @@
    few hours); online/offline is current. Private to this page: never shown in customer apps or previews. */
 (function () {
   "use strict";
-  var STALE_MS = 50 * 1000, ROW = 34, STEP = 44, X0 = 28;
+  var STALE_MS = 50 * 1000, ROW = 34, STEP = 30, X0 = 26;
   var nets = {}, open = {}, busy = {}, hooks = null;
 
   function num(v) { var n = parseInt(v, 10); return n > 0 ? n : null; }
@@ -128,14 +128,14 @@
       });
       return;
     }
-    if (!s) { say("Reading " + name + "'s Zigbee network…"); return; }
+    if (!s) { say("Reading " + name + "'s Zigbee network…"); wifi(name, body); return; }
     if (s.error) {
       say(s.error === "no zha" ? "This hub has no Zigbee network to show."
         : s.error === "not allowed" ? "The sign-in on this device isn't allowed to read the Zigbee network. It needs an administrator login on the hub."
         : "Couldn't read " + name + "'s hub (" + s.error + ")." + (s.tree ? " This is the map from " + hooks.clock(s.at) + "." : ""));
       if (s.error !== "no zha") btn("Try again", function () { read(name, true); });
     }
-    if (!s.tree) return;
+    if (!s.tree) { wifi(name, body); return; }
     var pic = draw(s.tree);
     if (pic) body.appendChild(pic); else if (!s.tree.lost.length) say("No Zigbee devices on this hub yet.");
     if (pic) body.appendChild(el("ul", { class: "smap-key", "aria-label": "Line colours" }, [["weak", "Weak, under 50"], ["fair", "Fair, 50–99"], ["strong", "Strong, 100+"]].map(function (k) {
@@ -145,7 +145,23 @@
     var names = function (l) { return l.map(function (x) { return x.n; }).join(", "); };
     if (off.length) say("Offline, with no link to show: " + names(off) + ".");
     if (on.length) say("Online, but the hub's last scan didn't show what it connects through: " + names(on) + ".");
+    wifi(name, body);
     if (pic) say("Read from the hub at " + hooks.clock(s.at) + ". The hub re-scans who connects through whom, and the link numbers, every few hours.");
+  }
+
+  // Wi-Fi devices (v2.16, Matt: "I dont see the hot tub"): they aren't on the Zigbee network, they talk straight to the
+  // home's router. From the hub's 15-minute report, with the board's own Wi-Fi bands.
+  function wifi(name, body) {
+    var el = hooks.el, list = hooks.wifi(name);
+    if (!list.length) return;
+    body.appendChild(el("div", { class: "smap-wifi" }, [
+      el("p", { class: "smap-wh", text: "On Wi-Fi, straight to the router" }),
+      el("ul", { class: "smap-wl" }, list.map(function (d) {
+        var b = d.v === null ? "gone" : d.v < -75 ? "weak" : d.v < -67 ? "fair" : "strong";
+        return el("li", null, [el("span", { class: "smap-sw " + b }), el("span", { class: "smap-wn", text: /balboa|gs5xx/i.test(d.n) ? "Hot tub (gateway)" : d.n }),
+          el("span", { class: "smap-v " + b, text: d.wait ? "no reading yet" : d.v === null ? "off" : String(d.v).replace("-", "−") + " dBm" + (b === "weak" ? ", weak" : "") })]);
+      }))
+    ]));
   }
 
   // Redraw wherever this home's fold is on the page now (the board is rebuilt on every refresh).

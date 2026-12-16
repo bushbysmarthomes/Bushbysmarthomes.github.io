@@ -10,7 +10,7 @@
   var DEMO = /[?&]demo\b/.test(location.search);
   // Version shown on screen (13 Dec 2026, Matt: "start adding a version number"). Raise it with every change
   // that goes live; the rules and the list are in app/status/VERSIONS.md.
-  var APP_VERSION = "2.15";
+  var APP_VERSION = "2.16";
   if (/[?&]fresh=\d+/.test(location.search)) history.replaceState(null, "", location.pathname + location.search.replace(/[?&]fresh=\d+/, "").replace(/^&/, "?") + location.hash);
   var PAGE_LOADED = Date.now();
 
@@ -2006,6 +2006,10 @@
     if (window.BushbyDash) window.BushbyDash.attach(dashHooks);
     if (window.BushbyHistory) window.BushbyHistory.attach(dashHooks);
     if (window.HQSignalMap) window.HQSignalMap.attach({ el: el, clock: clock, demo: function () { return DEMO; }, openSettings: openSettings,
+      wifi: function (name) {
+        var h = state.homes.filter(function (x) { return x.check.name === name; })[0], b = h ? cachedBody(h) : null, p = b ? parseBody(b) : null;
+        return (p && p.wifi && p.wifi.list) || [];
+      },
       chev: function () { var s = icon("m6 9 6 6 6-6"); s.setAttribute("class", "chev"); return s; } });
     if (window.HQAsk) window.HQAsk.attach({ el: el, allHomes: function () { return state.homes; }, cachedBody: cachedBody, parseBody: parseBody,
       explain: explain, ago: ago, label: function (k) { return STATE_LABEL[k]; }, isCanary: isCanary, reviewOf: reviewOf, rollout: rollout, updatesOf: updatesOf, openSettings: openSettings, redraw: function () { renderUpdates(); } });
