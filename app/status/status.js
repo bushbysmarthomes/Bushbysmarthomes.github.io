@@ -10,7 +10,7 @@
   var DEMO = /[?&]demo\b/.test(location.search);
   // Version shown on screen (13 Dec 2026, Matt: "start adding a version number"). Raise it with every change
   // that goes live; the rules and the list are in app/status/VERSIONS.md.
-  var APP_VERSION = "2.18";
+  var APP_VERSION = "2.19";
   if (/[?&]fresh=\d+/.test(location.search)) history.replaceState(null, "", location.pathname + location.search.replace(/[?&]fresh=\d+/, "").replace(/^&/, "?") + location.hash);
   var PAGE_LOADED = Date.now();
 
@@ -326,7 +326,7 @@
         state.failedAt = now;
         applyReach();
       }
-      render();
+      render(); if (DEMO) drawAfter();
       // Homes Studio has linked (a locked key in the check's description) sign in here by themselves.
       var HB = window.BushbyHubs;
       if (HB && HB.adoptVault && !DEMO) Promise.all(state.homes.map(function (h) { return HB.adoptVault(h.check.name, h.check); }))
@@ -878,10 +878,82 @@
     window.HQAsk.advise({ home: name, installed: j.notes, left: j.left, says: j.say, result: j.result }).then(function (t) { j.advice = t; }, function () { j.failed = (j.failed || 0) + 1; })
       .then(function () { adviseJob.busy = null; saveJobs(); });
   }
+  /* ---------- locked out (16 Dec 2026) ----------
+     Matt: "We need to be able to reset their login tho if they do get locked out". 15 wrong passwords lock an internet
+     address out of a hub until somebody takes it off the list. Every signed-in home is asked with the 5-minute check. */
+  var locked = {};  // home name -> { list, busy, said, at }
+  var LOCK_WHERE = { home: "on the home's own internet, so probably someone who lives there", away: "from somewhere else", support: "over Huso's own support connection", unknown: "can't tell from where" };
+  function askLocked(h, quick) {
+    var name = h.check.name, H = window.BushbyHubs, l = locked[name] || {};
+    if (DEMO || !H || !H.lockouts || !H.signedIn(name) || l.asking) return;
+    locked[name] = Object.assign({}, l, { asking: true });
+    H.lockouts(name).then(function (list) {
+      var x = locked[name], was = x.busy; x.asking = false; x.list = list || [];
+      if (was && (!x.which || !x.list.some(function (y) { return y.id === x.which; }) && (x.which !== "all" || !x.list.length))) { x.busy = 0; x.said = "Done at " + clock(Date.now()) + ". They can sign in again now, with the right password."; }
+      else if (was && Date.now() - was > 5 * 60e3) { x.busy = 0; x.said = "The hub is back but they are still locked out. Please try again."; }
+      drawAfter();
+      if (x.busy) setTimeout(function () { askLocked(h); }, 8000);
+    }, function () {
+      var x = locked[name]; x.asking = false;
+      if (x.busy && Date.now() - x.busy > 5 * 60e3) { x.busy = 0; x.said = "The hub hasn't come back after 5 minutes. Check it is online below."; }
+      drawAfter();
+      if (x.busy) setTimeout(function () { askLocked(h); }, 8000);
+    });
+  }
+  function startLetIn(h, which) {
+    var name = h.check.name, x = locked[name];
+    x.busy = Date.now(); x.which = which; x.said = ""; drawAfter();
+    if (DEMO) { setTimeout(function () { x.list = which === "all" ? [] : x.list.filter(function (y) { return y.id !== which; }); x.busy = 0; x.said = "Done at " + clock(Date.now()) + ". They can sign in again now, with the right password."; drawAfter(); }, 4000); return; }
+    window.BushbyHubs.letBackIn(name, which).then(function () { setTimeout(function () { askLocked(h); }, 15000); },
+      function (e) {
+        // the restart can cut the answer off: only an answer that says no is a no
+        if (e && /^the hub answered \d|signed out/.test(e.message || "")) { x.busy = 0; x.said = "The hub didn't accept that (" + e.message + "). Nothing changed."; drawAfter(); }
+        else setTimeout(function () { askLocked(h); }, 15000);
+      });
+  }
+  function openLetIn(h, y) {
+    var name = h.check.name, all = y === "all";
+    openHoldSheet(all ? "Let everyone back in at " + name + "?" : "Let them back in at " + name + "?", [
+      all ? null : "Locked out " + ago(y.at, Date.now()) + ", " + (LOCK_WHERE[y.where] || LOCK_WHERE.unknown) + " (" + y.short + ").",
+      "Check with the customer that it was them. If nobody there typed a wrong password, leave it locked.",
+      "Home Assistant restarts to do it: the app, automations and alerts pause for about a minute. Heating and lights stay as they are.",
+      "Their password doesn't change. If they've forgotten it, the home's owner can set a new one in the Huso app: gear > People in this home."
+    ], "Press and hold to let them in", function () { startLetIn(h, all ? "all" : y.id); });
+  }
+  function drawLocked(box) {
+    var n = 0;
+    state.homes.forEach(function (h) {
+      var name = h.check.name, x = locked[name];
+      if (!x || !(x.busy || x.said || (x.list && x.list.length))) return;
+      n++;
+      var l = x.list || [], kids = [], p = function (t, c) { kids.push(el("p", { class: c || "", text: t })); };
+      if (x.busy) p("Home Assistant is restarting. This takes about a minute.");
+      else {
+        if (x.said) p(x.said);
+        if (l.length) {
+          p("Too many wrong passwords (15). The hub keeps them out until you let them back in.");
+          kids.push(el("ul", { class: "lock-list" }, l.map(function (y) {
+            return el("li", null, [el("span", { text: cap(ago(y.at, Date.now())) + ", " + (LOCK_WHERE[y.where] || LOCK_WHERE.unknown) + " (" + y.short + ")" }),
+              el("button", { class: "btn", type: "button", text: "Let back in…", onclick: function () { openLetIn(h, y); } })]);
+          })));
+        }
+      }
+      var title = x.busy ? name + ": letting them back in" : l.length ? name + ": " + plural(l.length, "address is", "addresses are") + " locked out" : name + ": nobody is locked out";
+      box.appendChild(el("article", { class: "after-card lock-card " + (x.busy ? "busy" : l.length ? "unknown" : "ok") }, [
+        el("h3", { text: title, role: "status" }), el("div", { class: "after-body" }, kids),
+        x.busy ? null : el("div", { class: "after-acts" }, [
+          l.length > 1 ? el("button", { class: "btn", type: "button", text: "Let everyone back in…", onclick: function () { openLetIn(h, "all"); } }) : null,
+          x.said ? el("button", { class: "btn", type: "button", text: "Clear", onclick: function () { x.said = ""; drawAfter(); } }) : null
+        ].filter(Boolean))
+      ].filter(Boolean)));
+    });
+    return n;
+  }
   function drawAfter() {
     var box = $("after"), all = allJobs(), names = Object.keys(all);
     box.textContent = "";
-    box.hidden = !names.length;
+    var n = drawLocked(box);
+    box.hidden = !names.length && !n;
     names.forEach(function (name) {
       var j = all[name], old = j.step !== "done" && Date.now() - j.at > 2 * 3600e3, kids = [];
       var p = function (t, c) { kids.push(el("p", { class: c || "", text: t })); };
@@ -1036,6 +1108,7 @@
       applyReach();
       var after = state.homes.map(function (x) { return x.kind; }).join() + phoneTailscaleOff();
       if (before !== after) render(); else renderHome(h);
+      if (a.ok && !a.out) askLocked(h);
     });
   }
 
@@ -2076,7 +2149,8 @@
       chev: function () { var s = icon("m6 9 6 6 6-6"); s.setAttribute("class", "chev"); return s; } });
     if (window.HQAsk) window.HQAsk.attach({ el: el, allHomes: function () { return state.homes; }, cachedBody: cachedBody, parseBody: parseBody,
       explain: explain, ago: ago, label: function (k) { return STATE_LABEL[k]; }, isCanary: isCanary, reviewOf: reviewOf, rollout: rollout, updatesOf: updatesOf, openSettings: openSettings, redraw: function () { renderUpdates(); } });
-    if (DEMO) jobs = {}; else drawAfter();
+    if (DEMO) { jobs = {}; locked.Copenhagen = { list: [{ id: "a", short: "87.52.x.x", at: new Date(Date.now() - 12 * 60e3).toISOString(), where: "home" }, { id: "b", short: "185.20.x.x", at: new Date(Date.now() - 5 * 3600e3).toISOString(), where: "away" }] }; }
+    else drawAfter();
     forget("bushby-status:filter"); // older versions remembered a filter; it could hide homes
     $("refresh").addEventListener("click", refresh);
     $("updates-jump").addEventListener("click", openUpdates);

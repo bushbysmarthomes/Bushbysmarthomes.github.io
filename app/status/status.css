@@ -795,3 +795,6 @@ html { scroll-padding-top: var(--pin-h, 60px); }
 .plist li { display: grid; grid-template-columns: 10px minmax(0, 1fr) minmax(0, 42%); gap: 10px; align-items: baseline; padding: 9px 0; border-top: 1px solid var(--line); font-size: var(--t-s); }
 .plist li:first-child { border-top: 0; }
 .plist .p-l { font-weight: 700; } .plist .p-w { color: var(--muted); text-align: right; overflow-wrap: anywhere; }
+.lock-list { list-style: none; padding-left: 0 !important; display: grid; gap: 8px; }
+.lock-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: 0 !important; padding: 10px 0 0; border-top: 1px solid var(--line); }
+.lock-list li span { flex: 1 1 200px; min-width: 0; }

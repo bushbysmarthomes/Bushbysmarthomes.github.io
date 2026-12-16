@@ -36,3 +36,4 @@ Rules (13 Dec 2026, Matt: "start adding a version number"):
 | 2.16 | 16 Dec 2026 | Signal map: Wi-Fi devices (such as a hot tub gateway) listed under the Zigbee map; long device names no longer cut off on narrow phones |
 | 2.17 | 16 Dec 2026 | Warns when a home reports in but can't be reached from outside; on a phone only the tabs and one status line stay at the top; Dashboard sections fold to one line with the answer on it; one set of signal colours (red, amber, green); update advice reviewed 16 Dec; small fixes |
 | 2.18 | 16 Dec 2026 | The test home may run newer hub files than the list offers: it is no longer shown as out of date, and it no longer stops other homes updating to the listed ones |
+| 2.19 | 16 Dec 2026 | Shows when somebody is locked out of a home after too many wrong passwords, and lets them back in with a press and hold (the hub restarts; needs hub files 2026-12-16h) |

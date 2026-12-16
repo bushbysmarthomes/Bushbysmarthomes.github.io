@@ -216,6 +216,16 @@
     return rest(home, "POST", "/api/services/script/turn_on", { entity_id: "script.bushby_update_pages", variables: v });
   }
 
+  // Login lockout (16 Dec 2026): who is locked out after too many wrong passwords (null on a hub whose files are too old to
+  // say), and letting one or all of them back in. Only after the press-and-hold confirm; Home Assistant restarts to do it.
+  function lockouts(home) {
+    return rest(home, "POST", "/api/template", { template: "{{ {'list': state_attr('sensor.huso_locked_out', 'list')} | to_json }}" }, true)
+      .then(function (t) { var l = JSON.parse(t).list; return Array.isArray(l) ? l : null; });
+  }
+  function letBackIn(home, which) {
+    return rest(home, "POST", "/api/services/script/turn_on", { entity_id: "script.huso_let_back_in", variables: { which: which || "all" } });
+  }
+
   // History (13 Dec 2026): read-only. A template call for the list of things to chart, the recorder's hourly or
   // 5-minute statistics over the websocket, and raw history (REST) for the few entities that change rarely.
   function template(home, tpl) {
@@ -285,6 +295,6 @@
     repairs: repairs, ignoreRepair: ignoreRepair, fixRepair: fixRepair, fixStep: fixStep, fixCancel: fixCancel,
     template: template, statistics: statistics, historyOf: historyOf, reach: reach, zigbee: zigbee,
     normalise: normalise, address: address, setAddress: setAddress, signedIn: signedIn, forget: forget, adoptVault: adoptVault, seen: markSeen,
-    signIn: signIn, finishSignIn: finishSignIn, read: read, install: install, engine: engine, files: files, pages: pages
+    signIn: signIn, finishSignIn: finishSignIn, read: read, install: install, engine: engine, files: files, pages: pages, lockouts: lockouts, letBackIn: letBackIn
   };
 })();

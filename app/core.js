@@ -466,6 +466,7 @@
   .bhp-row{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 12px;margin:0 0 6px;border:1px solid #E6DCCB;border-radius:12px;background:#fff;box-sizing:border-box}
   .bhp-row div{flex:1;min-width:0;overflow-wrap:anywhere}.bhp-row b{display:block;font-weight:650}.bhp-row small{color:#5A6472;font-size:13.5px}
   .bhp-row button{flex:none;min-height:44px;padding:0 12px;border:1px solid #E6DCCB;border-radius:10px;background:#fff;color:#A3261C;font:600 14px system-ui,sans-serif;cursor:pointer}
+  .bhp-row button.ok{color:#13294B}
   .bhp label{display:block;margin:0 0 12px;font-weight:600}
   .bhp input{display:block;width:100%;min-height:48px;margin-top:5px;padding:0 12px;border:1px solid #CFC4B0;border-radius:10px;background:#fff;color:#0F1B2D;font:16px system-ui,sans-serif;box-sizing:border-box}
   .bhp .bh-pw{display:block;position:relative}.bhp .bh-pw input{padding-right:52px}
@@ -493,6 +494,7 @@
     const nameOf = (u) => ((persons.find((p) => p.user_id === u.id) || {}).name) || u.name || u.username;
     const isAdmin = (u) => u.is_owner || (u.group_ids || []).includes("system-admin");
     const mayGo = (u) => u.id !== me.id && !isAdmin(u) && !isSupport(u); // only somebody without the owner's rights can be removed here
+    const maySet = (u) => !!me.is_owner && u.id !== me.id && !isSupport(u); // the hub lets only the home's owner set someone else's password
 
     async function list(note) {
       show(`<h2>People in this home</h2><p class="sub">One moment…</p>`);
@@ -503,10 +505,11 @@
       const order = (u) => (u.id === me.id ? 0 : isSupport(u) ? 2 : 1);
       const rows = [...users].sort((a, b) => order(a) - order(b) || nameOf(a).localeCompare(nameOf(b)));
       show(`<h2>People in this home</h2>${note ? `<p role="status">${esc(note)}</p>` : `<p class="sub">Everyone here has their own sign-in for Huso.</p>`}
-        ${rows.map((u) => `<div class="bhp-row"><div><b>${esc(isSupport(u) ? "Huso support" : nameOf(u))}${u.id === me.id ? " (you)" : ""}</b><small>${isSupport(u) ? "For help when you ask for it" : `Signs in as ${esc(u.username)}${isAdmin(u) ? ". Can change everything" : ""}`}${u.is_active === false ? ". Switched off" : ""}</small></div>${mayGo(u) ? `<button type="button" data-rm="${esc(u.id)}" aria-label="Remove ${esc(nameOf(u))}">Remove</button>` : ""}</div>`).join("")}
+        ${rows.map((u) => `<div class="bhp-row"><div><b>${esc(isSupport(u) ? "Huso support" : nameOf(u))}${u.id === me.id ? " (you)" : ""}</b><small>${isSupport(u) ? "For help when you ask for it" : `Signs in as ${esc(u.username)}${isAdmin(u) ? ". Can change everything" : ""}`}${u.is_active === false ? ". Switched off" : ""}</small></div>${u.id === me.id ? `<button type="button" class="ok" data-own="1" aria-label="Change your password">Password</button>` : mayGo(u) || maySet(u) ? `<button type="button" class="ok" data-ch="${esc(u.id)}" aria-label="Change ${esc(nameOf(u))}">Change</button>` : ""}</div>`).join("")}
         <button class="bhx-b go" type="button" data-a="add">+ Add a person</button><button class="bhx-b" type="button" data-a="close">Close</button>`);
       q("[data-a=add]").onclick = () => form(); q("[data-a=close]").onclick = close;
-      card.querySelectorAll("[data-rm]").forEach((b) => (b.onclick = () => ask(users.find((u) => u.id === b.dataset.rm))));
+      card.querySelectorAll("[data-ch]").forEach((b) => (b.onclick = () => person(users.find((u) => u.id === b.dataset.ch))));
+      const own = q("[data-own]"); if (own) own.onclick = () => newPassword(users.find((u) => u.id === me.id));
     }
 
     function form() {
@@ -521,10 +524,7 @@
       const free = (x) => { let y = x, i = 2; while (users.some((z) => z.username.toLowerCase() === y)) y = x + i++; return y; };
       n.oninput = () => { if (!typed) u.value = n.value.trim() ? free(signInName(n.value)) : ""; };
       u.oninput = () => { typed = !!u.value; const c = u.value.toLowerCase().replace(/[^a-z0-9._-]/g, ""); if (c !== u.value) u.value = c; };
-      card.querySelectorAll(".bh-eye").forEach((b) => (b.onclick = () => {
-        const i = q("#" + b.dataset.for), on = i.type === "password"; i.type = on ? "text" : "password"; b.innerHTML = on ? EYE_OFF : EYE;
-        b.setAttribute("aria-pressed", String(on)); b.setAttribute("aria-label", on ? "Hide password" : "Show password"); i.focus();
-      }));
+      eyes();
       q("[data-a=back]").onclick = () => { if (!busy) list(); };
       const save = async () => {
         if (busy) return;
@@ -571,6 +571,60 @@
         catch (x) { if (!x || x.name !== "AbortError") b.textContent = "Couldn't send. Take a screenshot instead."; }
       };
       q("[data-a=list]").onclick = () => list();
+    }
+
+    function eyes() {
+      card.querySelectorAll(".bh-eye").forEach((b) => (b.onclick = () => {
+        const i = q("#" + b.dataset.for), on = i.type === "password"; i.type = on ? "text" : "password"; b.innerHTML = on ? EYE_OFF : EYE;
+        b.setAttribute("aria-pressed", String(on)); b.setAttribute("aria-label", on ? "Hide password" : "Show password"); i.focus();
+      }));
+    }
+
+    function person(u) {
+      if (!u) return;
+      const name = nameOf(u);
+      show(`<h2>${esc(name)}</h2><p class="sub">Signs in as ${esc(u.username)}${isAdmin(u) ? ". Can change everything" : ""}.</p>
+        ${maySet(u) ? `<button class="bhx-b" type="button" data-a="pw">New password</button>` : `<p class="sub">Only the home's owner can give them a new password.</p>`}
+        ${mayGo(u) ? `<button class="bhx-b out" type="button" data-a="rm">Remove from this home</button>` : ""}
+        <button class="bhx-b" type="button" data-a="back">Back</button>`);
+      const a = q("[data-a=pw]"), b = q("[data-a=rm]"); if (a) a.onclick = () => newPassword(u); if (b) b.onclick = () => ask(u);
+      q("[data-a=back]").onclick = () => list();
+    }
+
+    // A new password (16 Dec 2026, Matt: "We need to be able to reset their login"). Your own needs the one you have now.
+    // Somebody else's: only the home's owner, and that person types it here themselves.
+    function newPassword(u) {
+      const own = u.id === me.id, name = nameOf(u);
+      if (!own && !maySet(u)) return;
+      show(`<h2>${own ? "Change your password" : `New password for ${esc(name)}`}</h2>
+        <p>${own ? "Type the one you use now, then the new one." : "Hand them this phone to choose one only they know. The old one stops working."}</p>
+        ${own ? pwBox("bhp-p0", "Password now", "current-password") : ""}${pwBox("bhp-p1", "New password", "new-password")}${pwBox("bhp-p2", "New password again", "new-password")}
+        <p class="sub">At least 10 characters. A few random words together works well. Phones already signed in stay signed in.${own ? "" : " If this phone offers to save it, say no: it's theirs."}</p>
+        <div class="err" role="alert"></div>
+        <button class="bhx-b go" type="button" data-a="save">Save</button><button class="bhx-b" type="button" data-a="back">Cancel</button>`);
+      eyes();
+      q("[data-a=back]").onclick = () => { if (!busy) (own ? list() : person(u)); };
+      const save = async () => {
+        if (busy) return;
+        const p0 = own ? q("#bhp-p0").value : "", p1 = q("#bhp-p1").value, p2 = q("#bhp-p2").value, er = (m, f) => { q(".err").textContent = m; if (f) q(f).focus(); };
+        if (own && !p0) return er("Type the password you use now.", "#bhp-p0");
+        if (p1.length < 10) return er("The new password needs at least 10 characters.", "#bhp-p1");
+        if (p1.toLowerCase().includes(u.username.toLowerCase()) && p1.length < u.username.length + 6) return er("Choose a password that isn't just the name.", "#bhp-p1");
+        if (p1 !== p2) return er("The two new passwords don't match.", "#bhp-p2");
+        if (own && p0 === p1) return er("That's the password you have now. Choose a different one.", "#bhp-p1");
+        const b = q("[data-a=save]"); busy = true; b.disabled = true; b.textContent = "Saving…"; er("");
+        try {
+          await ws(own ? { type: "config/auth_provider/homeassistant/change_password", current_password: p0, new_password: p1 }
+            : { type: "config/auth_provider/homeassistant/admin_change_password", user_id: u.id, password: p1 });
+        } catch (e) {
+          busy = false; b.disabled = false; b.textContent = "Save"; const c = (e && e.code) || "";
+          return c === "invalid_current_password" ? er("That isn't the password you use now.", "#bhp-p0") : er(c === "timeout" || !c ? "Lost touch with your home. Try signing in with the new password before trying again." : "Couldn't change it just now. Nothing was changed. Please try again.");
+        }
+        busy = false; card.querySelectorAll("input").forEach((i) => (i.value = ""));
+        list(own ? "Your password is changed." : `${name} has a new password. They sign in as ${u.username}.`);
+      };
+      q("[data-a=save]").onclick = save; q("#bhp-p2").onkeydown = (e) => { if (e.key === "Enter") save(); };
+      card.querySelector("input").focus();
     }
 
     async function ask(u) {
