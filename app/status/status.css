@@ -798,3 +798,13 @@ html { scroll-padding-top: var(--pin-h, 60px); }
 .lock-list { list-style: none; padding-left: 0 !important; display: grid; gap: 8px; }
 .lock-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: 0 !important; padding: 10px 0 0; border-top: 1px solid var(--line); }
 .lock-list li span { flex: 1 1 200px; min-width: 0; }
+/* the lock and the moved page (gate.js, v2.20) */
+body.gated > *:not(.gate) { display: none !important; }
+.gate { position: fixed; inset: 0; z-index: 1000; overflow: auto; display: grid; place-items: center; padding: 20px; background: var(--bg); color: var(--text); }
+.gate-card { width: 100%; max-width: 420px; text-align: center; }
+.gate-card h1 { margin: 14px 0 8px; font-size: var(--t-xl); font-weight: 800; }
+.gate-card p { margin: 0 0 14px; color: var(--muted); overflow-wrap: anywhere; }
+.gate-card .btn { width: 100%; min-height: 48px; margin: 0 0 10px; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; box-sizing: border-box; }
+.gate-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 10px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface); text-align: left; }
+.gate-row span { min-width: 0; overflow-wrap: anywhere; font-weight: 700; } .gate-row .btn { width: auto; margin: 0; flex: none; }
+.gate-small { font-size: var(--t-s); }
