@@ -20,10 +20,11 @@
     "2026-12-16b": "The Menu now opens the newest Alerts & automations page, so Custom automation shows.",
     "2026-12-16a": "Custom automation: add your own, e.g. when humidity goes above 60%, switch on the dehumidifier's plug."
   },
-  "engine": "3.17.0",
-  "engine_md5": "f20c1cde33eee841414049327fc36110",
-  "engine_notes": "3.17.0: the Huso look (navy, sand and amber, Huso logo; on a phone the round logo is the Menu button). Includes 3.10-3.16: tidier phone top bar with floors and Heating in the Menu, Alerts & automations in the Menu, the clock hidden in customer previews, and a first-visit hint to the Menu on previews. The signal map is Studio only.",
+  "engine": "3.18.1",
+  "engine_md5": "2a4e2807a7fef937e252d0b750e5da4c",
+  "engine_notes": "3.18.1: the room card's heating dial is centred, the Climate page's top bar covers the top of the screen while you scroll, and dark painted walls no longer show jagged patches. 3.18.0's pretend hub is for customer previews only; live homes never use it. Not for Worthing: it goes to 3.19.0 by hand on 19 Dec 2026, and 3.18.1 would take the guest tablet buttons off.",
   "engine_log": {
+    "3.18.1": "Heating dial centred on the room cards; the Climate page scrolls cleanly under its top bar; dark walls look smooth.",
     "3.17.0": "Huso look throughout; tidier phone layout with floors and Heating in the Menu; Alerts & automations in the Menu.",
     "3.9.0": "Alexa appears in the Menu on homes set up for it; less flickering on phones; clearer pin names for guests.",
     "3.8.4": "Room and Welcome dials go as low as the home's Away setting, like the Heating page.",
