@@ -31,3 +31,4 @@ Rules (13 Dec 2026, Matt: "start adding a version number"):
 | 2.11 | 15 Dec 2026 | The 2-day wait for the hub files counts each file on its own, so updating one alone at the test home still makes the other homes wait |
 | 2.12 | 15 Dec 2026 | Homes being set up: mark a home (Setup tag in Healthchecks.io) and it moves to its own group, with its own map dot, and is never counted as offline or needing attention |
 | 2.13 | 15 Dec 2026 | The top stays pinned while you scroll: name bar, status, Updates waiting, Ask HQ and the Homes / Dashboard / Updates tabs (on a phone held sideways, just the tabs). Changing tab starts at the top of that tab |
+| 2.14 | 16 Dec 2026 | App pages (Alerts & automations, Menu, Quick access, Alexa) have their own light and press-and-hold update, with Go back; no laptop or hub drive needed |

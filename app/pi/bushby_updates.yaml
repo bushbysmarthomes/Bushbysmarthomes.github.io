@@ -33,6 +33,9 @@
 # the check fails or doesn't finish, the old files go straight back and nothing restarts. If it passes, Home Assistant
 # restarts to load them and the usual after-update check runs 10 minutes later. "Go back" swaps the .prev copies back.
 # Refused while guests are staying. Logged like other updates ("Bushby files 2026-12-12a").
+# App pages (16 Dec 2026): script.bushby_update_pages, same press-and-hold confirm. Downloads bushby_pages-<version>.txt
+# (JSON: version + every page), checks its md5, replaces only the pages the home already has and keeps the set before
+# in /config/bushby-pages. No restart. Refused while guests are staying. Logged as "App pages 2026-12-16a".
 # input_text.bushby_update_progress shows what it is doing; the app reads it.
 # Version: change files_version below on every change, and the matching line in app/status/hub-files.json.
 # The status ping reports it, so the status board flags any hub running an old copy (9 Dec 2026).
@@ -53,13 +56,18 @@ input_text:
     name: "Bushby Status signed in"
     max: 100
     icon: mdi:monitor-dashboard
+  # 16 Dec 2026: the app pages version this hub runs (set by script.bushby_update_pages; Huso HQ reads it)
+  bushby_pages_version:
+    name: "App pages version"
+    max: 40
+    icon: mdi:cellphone-check
 
 template:
   - sensor:
       - name: "Bushby updates package version"
         unique_id: bushby_updates_package_version
         icon: mdi:package-variant
-        state: "2026-12-13b"   # files_version
+        state: "2026-12-16a"   # files_version
   - triggers:
       - trigger: event
         event_type: bushby_update_installed
@@ -310,6 +318,100 @@ shell_command:
     else:
         done("Stopped: unknown action.", 2)' {{ step | default('') }} {{ status_version | default('') }} {{ status_md5 | default('') }} {{ updates_version | default('') }} {{ updates_md5 | default('') }}
 
+  # App pages (16 Dec 2026, Matt: "Its annoying we have to do this"): Alerts & automations, Menu, Quick access and Alexa.
+  # Same rules as the engine above. act = update | back. One download holds every page; only pages the home already has
+  # are replaced, the set before is kept in /config/bushby-pages/prev.json, and a failed write puts it straight back.
+  bushby_pages: |-
+    python3 -c 'import sys, os, re, json, hashlib, glob, urllib.request
+    act, v, m = (sys.argv[1:] + ["", "", ""])[:3]
+    R = os.environ.get("BZ_ROOT", "/config")
+    D = R + "/bushby-pages"
+    PREV = D + "/prev.json"
+    NOW = D + "/now.json"
+    SITE = os.environ.get("BZ_SITE", "https://app.bushbysmarthomes.co.uk/app/hubfiles/")
+    NAME = re.compile(r"bushby-[a-z0-9]+\.js")
+    def done(t, code):
+        print(t)
+        sys.exit(code)
+    def put(path, data):
+        t = path + ".new"
+        open(t, "wb").write(data)
+        if hashlib.md5(open(t, "rb").read()).hexdigest() != hashlib.md5(data).hexdigest():
+            os.remove(t)
+            raise OSError("write check failed for " + os.path.basename(path))
+        os.replace(t, path)
+    def swap(new):
+        old = dict((p, open(R + "/" + p, "rb").read()) for p in new)
+        try:
+            for p in new:
+                put(R + "/" + p, new[p])
+        except Exception as e:
+            for p in old:
+                try:
+                    put(R + "/" + p, old[p])
+                except Exception:
+                    pass
+            done("Stopped: " + str(e)[:120] + ". The old pages were put back.", 5)
+        return old
+    def note(path, ver, files):
+        put(path, json.dumps(dict(version=ver, files=dict((p, files[p].decode("utf8")) for p in files))).encode("utf8"))
+    def count(n):
+        return str(n) + " page" + ("" if n == 1 else "s")
+    try:
+        have = json.load(open(NOW, encoding="utf8"))["version"]
+    except Exception:
+        have = ""
+    if act == "update":
+        if not re.fullmatch(r"\d{4}-\d\d-\d\d[a-z]?", v) or not re.fullmatch(r"[0-9a-f]{32}", m):
+            done("Stopped: the version or check number looks wrong. Nothing changed.", 2)
+        try:
+            req = urllib.request.Request(SITE + "bushby_pages-" + v + ".txt", headers={"User-Agent": "BushbyHub/1.0 (Home Assistant)", "Accept-Encoding": "identity"})
+            data = urllib.request.urlopen(req, timeout=40).read()
+        except Exception as e:
+            done("Stopped: could not download app pages " + v + " (" + str(e)[:80] + "). Nothing changed.", 3)
+        if hashlib.md5(data).hexdigest() != m:
+            done("Stopped: the download did not match app pages " + v + ". Nothing changed.", 4)
+        try:
+            b = json.loads(data.decode("utf8"))
+            pages = b["files"]
+            good = b["version"] == v and len(pages) > 0 and all(NAME.fullmatch(n) and isinstance(pages[n], str) and len(pages[n]) > 500 for n in pages)
+        except Exception:
+            good = False
+        if not good:
+            done("Stopped: app pages " + v + " could not be read. Nothing changed.", 4)
+        found = sorted(p for n in pages for p in glob.glob(R + "/www/*/" + n) + glob.glob(R + "/www/*/*/" + n))
+        if not found:
+            done("Stopped: this hub has no app pages to update.", 2)
+        os.makedirs(D, exist_ok=True)
+        new = dict((os.path.relpath(p, R), pages[os.path.basename(p)].encode("utf8")) for p in found)
+        new = dict((p, new[p]) for p in new if open(R + "/" + p, "rb").read() != new[p])
+        if new:
+            try:
+                note(PREV + ".next", have, dict((p, open(R + "/" + p, "rb").read()) for p in new))
+            except Exception as e:
+                done("Stopped: could not keep a copy of the old pages (" + str(e)[:80] + "). Nothing changed.", 5)
+            swap(new)
+            os.replace(PREV + ".next", PREV)
+        note(NOW, v, {})
+        done("Installed app pages " + v + " (" + (count(len(new)) + " changed" if new else "already the same") + ").", 0)
+    elif act == "back":
+        if not os.path.exists(PREV):
+            done("Stopped: there are no earlier app pages on this hub.", 2)
+        try:
+            b = json.load(open(PREV, encoding="utf8"))
+            new = dict((p, b["files"][p].encode("utf8")) for p in b["files"])
+            good = len(new) > 0 and all(NAME.fullmatch(os.path.basename(p)) and p.startswith("www/") and ".." not in p and os.path.exists(R + "/" + p) for p in new)
+        except Exception:
+            good = False
+        if not good:
+            done("Stopped: the earlier app pages could not be read. Nothing changed.", 4)
+        old = swap(new)
+        note(PREV, have, old)
+        note(NOW, b["version"], {})
+        done("Back on app pages " + (b["version"] or "(earlier)") + " (" + count(len(new)) + " changed).", 0)
+    else:
+        done("Stopped: unknown action.", 2)' {{ step | default('') }} {{ version | default('') }} {{ md5 | default('') }}
+
 script:
   bushby_install_updates:
     alias: "Bushby: install updates"
@@ -557,6 +659,69 @@ script:
         target: { entity_id: input_text.bushby_update_progress }
         data: { value: "{{ ('Restarting to load the new Bushby files (' ~ said ~ ')')[:255] if step == 'update' else ('Restarting to load the earlier Bushby files (' ~ said ~ ')')[:255] }}" }
       - action: homeassistant.restart
+
+  bushby_update_pages:
+    alias: "Bushby: update the app pages"
+    description: "Started from the Huso HQ app after a press-and-hold confirm. Downloads and checks the app pages (Alerts & automations, Menu, Quick access, Alexa), replaces the ones this home has and keeps the ones before so it can go back. No restart."
+    icon: mdi:cellphone-arrow-down
+    mode: single
+    max_exceeded: silent
+    fields:
+      step:
+        name: Step
+        description: update (to the given version) or back (to the pages before).
+        required: true
+        selector:
+          select:
+            options: ["update", "back"]
+      version:
+        name: Version
+        description: The app pages version, e.g. 2026-12-16a (update only).
+        selector:
+          text:
+      md5:
+        name: Check number
+        description: The download's md5 from hub-files.json (update only).
+        selector:
+          text:
+    sequence:
+      - if: "{{ is_state('input_boolean.guests_staying', 'on') }}"   # homes without the switch skip this
+        then:
+          - action: input_text.set_value
+            target: { entity_id: input_text.bushby_update_progress }
+            data: { value: "App pages not changed {{ now().strftime('%d %b %H:%M') }}: guests are staying." }
+          - stop: Guests are staying
+      - action: input_text.set_value
+        target: { entity_id: input_text.bushby_update_progress }
+        data:
+          value: "{{ 'Updating the app pages to ' ~ version if step == 'update' else 'Going back to the previous app pages' }}"
+      - action: shell_command.bushby_pages
+        data:
+          step: "{{ step }}"
+          version: "{{ version | default('') }}"
+          md5: "{{ md5 | default('') }}"
+        response_variable: r
+        continue_on_error: true
+      - variables:
+          ok: "{{ r is defined and r is mapping and r.returncode is defined and r.returncode == 0 }}"
+          said: "{{ ((r.stdout | default('') | trim) if r is defined and r is mapping else '') or 'the hub gave no answer' }}"
+      - if: "{{ ok }}"
+        then:
+          - action: input_text.set_value
+            target: { entity_id: input_text.bushby_pages_version }
+            data: { value: "{{ said | regex_findall('app pages ([0-9]{4}-[0-9]{2}-[0-9]{2}[a-z]?)') | first | default('earlier') }}" }
+          - event: bushby_update_installed
+            event_data:
+              item: "{{ 'App pages ' ~ version if step == 'update' else 'App pages: went back (' ~ said ~ ')' }}"
+      - action: input_text.set_value
+        target: { entity_id: input_text.bushby_update_progress }
+        data:
+          value: >-
+            {{ (('Finished ' if ok else 'App pages not changed ') ~ now().strftime('%d %b %H:%M') ~ ': ' ~ said
+               ~ (' Close and reopen the app to see them.' if ok else ''))[:255] }}
+      - action: automation.trigger
+        target: { entity_id: automation.bushby_status_ping_to_the_status_board }
+        continue_on_error: true
 
 automation:
   - id: bushby_updates_after_restart

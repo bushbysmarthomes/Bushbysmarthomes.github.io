@@ -7,7 +7,7 @@
 // "bushby_std_<key>__<n>" where a home can have several, like a light on with movement per room). Their settings
 // are kept inside the automation (variables.bushby), so the page reads them back to edit.
 // Alerts go to the Bushby app phones by default (notify.mobile_app_bushby_*), else every phone with the Home Assistant app.
-// Colours: Bushby light scheme (dark teal #08807C, light teal #4FD1C0, navy #0B1F33 on a light background).
+// Colours: Huso (14 Dec 2026; was the Bushby light scheme: navy #13294B, amber #F2B33D, navy #0F1B2D on a light background).
 // Uses the signed-in person's own Home Assistant connection; saving or deleting needs an admin login.
 const B = window.__bushby;
 const hass = () => B.hass();
@@ -35,7 +35,7 @@ async function phones() {
   if (!svc || !svc.notify) { try { svc = await hass().callWS({ type: "get_services" }); } catch (e) { svc = {}; } }
   const list = Object.keys((svc && svc.notify) || {}).filter((s) => s.startsWith("mobile_app_"));
   const label = (s) => s.startsWith("mobile_app_bushby_")
-    ? s.replace(/^mobile_app_bushby_/, "").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()) + " (Bushby app)"
+    ? s.replace(/^mobile_app_bushby_/, "").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()) + " (Huso app)"
     : s.replace(/^mobile_app_/, "").replace(/_/g, " ") + " (Home Assistant app)";
   phoneCache = list.map((s) => ({ id: s, label: label(s), bushby: s.startsWith("mobile_app_bushby_") }));
   return phoneCache;
@@ -94,6 +94,110 @@ const real = [{ condition: "template", value_template: "{{ trigger.from_state is
 const dayCond = (d) => (DAYS[d] ? [{ condition: "time", weekday: DAYS[d] }] : []);
 const phonesF = { id: "phones", label: "Send the alert to", type: "phones" };
 const offset = (o) => { const a = Math.abs(+o); return (+o < 0 ? "-" : "") + `${String(Math.floor(a / 60)).padStart(2, "0")}:${String(a % 60).padStart(2, "0")}:00`; };
+
+// ---------- "Custom automation": when a sensor does something, switch lights or plugs (16 Dec 2026) ----------
+const READING = (id) => HUM(id) || TEMP(id) || CO2(id) || POWER(id);
+const ONOFF = (id) => DOORS(id) || MOTION(id) || LEAKS(id);
+const CUSTOM_SENSOR = (id) => READING(id) || ONOFF(id);
+// Per kind of reading: unit, allowed range, number step, smallest gap between the two levels, and the starting levels.
+const SCALE = {
+  humidity: { group: "Humidity", unit: "%", min: 0, max: 100, step: 1, gap: 2, above: [60, 55], below: [40, 45] },
+  temperature: { group: "Temperature", unit: "°C", min: -20, max: 50, step: 0.5, gap: 0.5, above: [25, 23], below: [17, 19] },
+  carbon_dioxide: { group: "Air quality (CO₂)", unit: "ppm", min: 400, max: 5000, step: 50, gap: 50, above: [1000, 800], below: [600, 700] },
+  power: { group: "Power", unit: "W", min: 0, max: 4000, step: 1, gap: 1, above: [10, 5], below: [5, 10] },
+};
+const scaleOf = (id) => SCALE[dc(id)] || null;
+const unitOf = (id) => (hass().states[id] || {}).attributes?.unit_of_measurement || (scaleOf(id) || {}).unit || "";
+const sensorGroup = (id) => (scaleOf(id) ? scaleOf(id).group : DOORS(id) ? "Doors and windows" : MOTION(id) ? "Movement" : "Leaks");
+const WHEN = (id) => (scaleOf(id) ? { above: "Goes above", below: "Drops below" } : DOORS(id) ? { on: "Opens", off: "Closes" } : MOTION(id) ? { on: "Sees movement", off: "Stops seeing movement" } : { on: "Gets wet", off: "Is dry again" });
+const isLevel = (f) => f.when === "above" || f.when === "below";
+const withUnit = (n, id) => `${n}${unitOf(id) === "%" ? "%" : " " + unitOf(id)}`;
+const joined = (ids) => ids.map(nameOf).join(", ").replace(/, ([^,]*)$/, " and $1");
+// What's wrong with these choices, in plain words, or "".
+function customProblem(f) {
+  if (!f.sensor) return "Pick a sensor.";
+  if (isLevel(f)) {
+    const c = scaleOf(f.sensor), u = unitOf(f.sensor);
+    if (!c) return "Pick what the sensor should do.";
+    if (f.level === "" || isNaN(+f.level) || +f.level < c.min || +f.level > c.max) return `Level: choose between ${c.min} and ${c.max} ${u}.`;
+    if (f.back) {
+      if (f.backlevel === "" || isNaN(+f.backlevel) || +f.backlevel < c.min || +f.backlevel > c.max) return `Switch back level: choose between ${c.min} and ${c.max} ${u}.`;
+      if (f.when === "above" && +f.backlevel > +f.level - c.gap) return `The switch back level must be at least ${withUnit(c.gap, f.sensor)} lower than ${withUnit(+f.level, f.sensor)}, or it would keep switching on and off.`;
+      if (f.when === "below" && +f.backlevel < +f.level + c.gap) return `The switch back level must be at least ${withUnit(c.gap, f.sensor)} higher than ${withUnit(+f.level, f.sensor)}, or it would keep switching on and off.`;
+    }
+  }
+  if (!!f.from !== !!f.to) return "Fill in both times, or leave both empty.";
+  if (f.from && f.from === f.to) return "The two times can't be the same.";
+  return "";
+}
+// A choice that works but probably isn't what was meant.
+function customHint(f) {
+  const what = [f.name, ...(f.devices || []).map(nameOf)].join(" ");
+  const runsWhen = f.act === "Switch on" ? f.when : f.when === "above" ? "below" : f.when === "below" ? "above" : "";
+  if (dc(f.sensor) !== "humidity") return "";
+  if (/de-?humidif/i.test(what)) return runsWhen === "below" ? "Check this: a dehumidifier dries the air, so it normally runs when humidity goes above a level. Here it would run when the air is already dry." : "";
+  if (/humidif/i.test(what)) return runsWhen === "above" ? "Check this: a humidifier adds moisture, so it normally runs when humidity drops below a level. Here it would run when the air is already damp." : "";
+  return "";
+}
+function customSummary(f) {
+  const n = +f.mins, on = f.act === "Switch on", secs = f.devices && f.devices.length ? joined(f.devices) : "what you pick below";
+  const verb = (WHEN(f.sensor)[f.when] || "").toLowerCase();
+  let t = `When ${nameOf(f.sensor)} ${verb}${isLevel(f) ? " " + withUnit(f.level === "" ? "…" : +f.level, f.sensor) : ""}${n ? ` for ${n} min` : ""}${f.from && f.to ? `, between ${f.from} and ${f.to}` : ""}, switch ${on ? "on" : "off"} ${secs}.`;
+  if (f.back) t += isLevel(f) ? ` Switch ${on ? "off" : "on"} again ${f.when === "above" ? "below" : "above"} ${withUnit(f.backlevel === "" ? "…" : +f.backlevel, f.sensor)}${n ? ` for ${n} min` : ""}.` : ` Switch ${on ? "off" : "on"} again ${+f.backmins ? +f.backmins + " min after it" : "when it"} ${(WHEN(f.sensor)[f.when === "on" ? "off" : "on"] || "").toLowerCase()}.`;
+  return t;
+}
+// The actions look at the sensor's level now, not at what started the run, so saving, "Run now" and a hub restart all end up right.
+function customBuild(f) {
+  const on = f.act === "Switch on", level = isLevel(f), hold = (n) => (+n > 0 ? { for: mins(+n) } : {});
+  const other = { above: "below", below: "above", on: "off", off: "on" }[f.when];
+  const win = f.from && f.to ? [{ condition: "time", after: f.from + ":00", before: f.to + ":00" }] : [];
+  const reached = level ? { condition: "numeric_state", entity_id: f.sensor, [f.when]: +f.level } : { condition: "state", entity_id: f.sensor, state: f.when };
+  const over = level ? { condition: "numeric_state", entity_id: f.sensor, [other]: +f.backlevel } : { condition: "state", entity_id: f.sensor, state: other };
+  const by = (...ids) => ({ condition: "trigger", id: ids });
+  const triggers = [
+    level ? { trigger: "numeric_state", entity_id: f.sensor, [f.when]: +f.level, ...hold(f.mins), id: "reached" } : { trigger: "state", entity_id: f.sensor, to: f.when, ...hold(f.mins), id: "reached" },
+    { trigger: "homeassistant", event: "start", id: "start" },
+  ];
+  const choose = [];
+  if (win.length) triggers.push({ trigger: "time", at: f.from + ":00", id: "from" });
+  if (f.back) {
+    triggers.push(level ? { trigger: "numeric_state", entity_id: f.sensor, [other]: +f.backlevel, ...hold(f.mins), id: "back" } : { trigger: "state", entity_id: f.sensor, to: other, ...hold(f.backmins), id: "back" });
+    if (win.length) { triggers.push({ trigger: "time", at: f.to + ":00", id: "to" }); choose.push({ conditions: [by("to")], sequence: [turn(!on, f.devices)] }); }
+    // Never leave something running on a sensor that has gone quiet.
+    if (on) { triggers.push({ trigger: "state", entity_id: f.sensor, to: ["unavailable", "unknown"], for: mins(30), id: "lost" }); choose.push({ conditions: [by("lost")], sequence: [turn(false, f.devices)] }); }
+  }
+  choose.push({ conditions: [reached, ...win], sequence: [turn(on, f.devices)] });
+  if (f.back) choose.push({ conditions: level ? [over] : [by("back"), over], sequence: [turn(!on, f.devices)] });
+  return { triggers, conditions: [], actions: [{ choose }], mode: "queued", max: 10 };
+}
+// Keeps the form in step with the sensor picked: the right words, units and limits, only the boxes that apply, and the live sentence.
+function customWire(slot, read, isNew) {
+  const q = (n) => slot.querySelector(`[name="${n}"]`), row = (n) => q(n) && q(n).closest("label");
+  const sens = q("sensor"), when = q("when"); if (!sens || !when) return;
+  const out = document.createElement("div"); out.className = "ba-sum"; out.setAttribute("aria-live", "polite");
+  slot.querySelector(".ba-form").appendChild(out);
+  const touched = new Set();
+  let kind = dc(sens.value);
+  const levels = () => { const c = scaleOf(sens.value); if (!c || !c[when.value]) return; ["level", "backlevel"].forEach((n, i) => { if (!touched.has(n)) q(n).value = c[when.value][i]; }); };
+  const words = (keep) => { const w = WHEN(sens.value); when.innerHTML = Object.keys(w).map((k) => `<option value="${k}" ${k === keep ? "selected" : ""}>${esc(w[k])}</option>`).join(""); };
+  const refresh = () => {
+    const c = scaleOf(sens.value), back = q("back").checked, v = read();
+    for (const n of ["level", "backlevel"]) { const e = q(n); if (c) { e.min = c.min; e.max = c.max; e.step = c.step; } e.nextElementSibling.textContent = unitOf(sens.value); }
+    row("level").hidden = !c; row("backlevel").hidden = !c || !back; row("backmins").hidden = !!c || !back;
+    row("backlevel").firstChild.textContent = when.value === "above" ? "Switch back once it's below" : "Switch back once it's above";
+    const st = (hass().states[sens.value] || {}).state, live = c && st !== undefined && !isNaN(parseFloat(st)) ? ` It reads ${withUnit(Math.round(parseFloat(st) * 10) / 10, sens.value)} now.` : "";
+    const bad = customProblem(v), hint = bad ? "" : customHint(v);
+    out.innerHTML = bad ? `<div class="ba-err">${esc(bad)}</div>` : `<div class="ba-say">${esc(customSummary(v) + live)}</div>${hint ? `<div class="ba-also">${esc(hint)}</div>` : ""}`;
+  };
+  words(when.value);
+  if (isNew) levels(); else { touched.add("level"); touched.add("backlevel"); }
+  sens.addEventListener("change", () => { if (dc(sens.value) !== kind) { kind = dc(sens.value); touched.clear(); words(when.value); levels(); } refresh(); });
+  when.addEventListener("change", () => { touched.clear(); levels(); refresh(); });
+  ["level", "backlevel"].forEach((n) => q(n).addEventListener("input", () => touched.add(n)));
+  slot.querySelector(".ba-form").addEventListener("input", refresh);
+  slot.querySelector(".ba-form").addEventListener("change", refresh);
+  refresh();
+}
 
 // ---------- the standard list ----------
 // kind: alert or auto. needs: shown only when it returns true. multi: the home can have several.
@@ -174,6 +278,22 @@ const STD = [
       actions: tell(f, "Hub running hot", "The smart home hub is at {{ trigger.to_state.state | float(0) | round(0) | int }} °C. Make sure it has space around it and isn't covered.", "hub-hot"), mode: "single" }) },
 
   // ---- Automations ----
+  // Matt, 16 Dec 2026: add your own, e.g. humidity goes above 60% -> the dehumidifier's plug comes on.
+  { key: "custom", kind: "auto", icon: "custom", title: "Custom automation", multi: true, addLabel: "Add an automation", needs: () => has(CUSTOM_SENSOR)() && has(LIGHTS_PLUGS)(),
+    desc: "Pick a sensor, what it has to do, and what should switch on or off. For example: when the bathroom goes above 60% humidity, switch on the dehumidifier's plug.",
+    fields: [{ id: "name", label: "Name", type: "text", def: "", hint: "e.g. Dehumidifier" },
+      { id: "sensor", label: "When this sensor", type: "entity", filter: CUSTOM_SENSOR, group: sensorGroup, groups: ["Humidity", "Temperature", "Air quality (CO₂)", "Doors and windows", "Movement", "Leaks", "Power"] },
+      { id: "when", label: "Does this", type: "select", options: ["above", "below", "on", "off"], def: "above" },
+      { id: "level", label: "Level", type: "number", unit: "%", def: 60, skip: (v) => !isLevel(v) },
+      { id: "mins", label: "For at least (0 = straight away)", type: "number", unit: "minutes", def: 5, min: 0, max: 720 },
+      { id: "act", label: "Then", type: "select", options: ["Switch on", "Switch off"], def: "Switch on" },
+      { id: "devices", label: "Plugs and lights", type: "entities", filter: LIGHTS_PLUGS, pre: () => false, min: 1 },
+      { id: "back", label: "Switch back afterwards", type: "check", def: true },
+      { id: "backlevel", label: "Switch back once it's below", type: "number", unit: "%", def: 55, skip: (v) => !v.back || !isLevel(v) },
+      { id: "backmins", label: "Switch back after", type: "number", unit: "minutes", def: 2, min: 0, max: 720, skip: (v) => !v.back || isLevel(v) },
+      { id: "from", label: "Only between (leave both empty for any time)", type: "time", def: "", optional: true },
+      { id: "to", label: "and", type: "time", def: "", optional: true }],
+    title2: (f) => f.name, build: customBuild, wire: customWire, check: customProblem, runAfterSave: true },
   { key: "away_off", kind: "auto", icon: "away", title: "Switch off when everyone leaves", also: /gone out|everyone leaves|nobody home/i, needs: () => people() && has(LIGHTS)(),
     desc: "Once everyone has been out for a while, the lights and plugs you pick switch off. Uses the phones signed in to the home to know who is in.",
     fields: [{ id: "devices", label: "Switch off", type: "entities", filter: LIGHTS_PLUGS, pre: LIGHTS, min: 1 }, { id: "mins", label: "Once everyone has been out for", type: "number", unit: "minutes", def: 10, min: 1, max: 240 }],
@@ -238,69 +358,73 @@ const SVGI = {
   sunset: '<path d="M3 18h18"/><path d="M7 18a5 5 0 0 1 10 0"/><path d="M12 6v3"/><path d="m5.6 10.6 1.4 1.4"/><path d="m18.4 10.6-1.4 1.4"/><path d="M9 22h6"/>',
   night: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
   motion: '<circle cx="13" cy="4" r="2"/><path d="m9 21 2-6 3 3v3"/><path d="m6 12 3-3 4 1 3 3"/><path d="m11 15-1-5"/>',
+  custom: '<path d="M4 7h9"/><path d="M19 7h1"/><circle cx="16" cy="7" r="3"/><path d="M4 17h1"/><path d="M11 17h9"/><circle cx="8" cy="17" r="3"/>',
   timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M9 2h6"/>',
   window: '<rect x="4" y="3" width="16" height="18" rx="1"/><path d="M12 3v18"/><path d="M4 12h16"/>',
   heat: '<path d="M8 3c-1.5 2 1.5 3 0 5"/><path d="M12 3c-1.5 2 1.5 3 0 5"/><path d="M16 3c-1.5 2 1.5 3 0 5"/><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11v10"/><path d="M12 11v10"/><path d="M17 11v10"/>',
 };
 const icon = (k) => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SVGI[k] || SVGI.offline}</svg>`;
-const why = (err) => { const m = String((err && (err.message || err.code)) || err || ""); return /time|connect|socket|lost|network/i.test(m) ? "The connection to the home dropped. Try again in a moment." : "Home Assistant didn't accept that. Try again, or ask Bushby Smart Homes."; };
+const why = (err) => { const m = String((err && (err.message || err.code)) || err || ""); return /time|connect|socket|lost|network/i.test(m) ? "The connection to the home dropped. Try again in a moment." : "Home Assistant didn't accept that. Try again, or ask Huso."; };
 const adminMsg = (err, what) => /401|403|unauthor|admin/i.test(String(err && (err.message || err.body || err.status_code || err)))
-  ? `Only a Home Assistant admin can ${what} automations. Ask Bushby Smart Homes, or sign in as an admin.`
+  ? `Only a Home Assistant admin can ${what} automations. Ask Huso, or sign in as an admin.`
   : `Couldn't ${what} it. ${why(err)}`;
 const CSS_ESC = (s) => (window.CSS && CSS.escape ? CSS.escape(s) : s.replace(/"/g, '\\"'));
 
 // ---------- page ----------
 const STYLE = `
 .ba-open{font:inherit}
-.ba-sheet{position:fixed;inset:0;z-index:50;background:rgba(11,31,51,.45);display:flex;justify-content:center}
-.ba-card{width:100%;max-width:640px;height:100%;display:flex;flex-direction:column;background:#FBFDFC;color:#0B1F33;font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;box-sizing:border-box;padding:calc(env(safe-area-inset-top,0px) + 14px) 16px calc(env(safe-area-inset-bottom,0px) + 12px)}
-.ba-head{display:flex;align-items:center;gap:10px;margin-bottom:12px;padding-bottom:12px;border-bottom:3px solid #4FD1C0}
+.ba-sheet{position:fixed;inset:0;z-index:50;background:rgba(15,27,45,.45);display:flex;justify-content:center}
+.ba-card{width:100%;max-width:640px;height:100%;display:flex;flex-direction:column;background:#F8F5EF;color:#0F1B2D;font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;box-sizing:border-box;padding:calc(env(safe-area-inset-top,0px) + 14px) 16px calc(env(safe-area-inset-bottom,0px) + 12px)}
+.ba-head{display:flex;align-items:center;gap:10px;margin-bottom:12px;padding-bottom:12px;border-bottom:3px solid #F2B33D}
 .ba-head h2{flex:1;margin:0;font-size:22px}
-.ba-back{border:1.5px solid #B9D3CE;background:#fff;color:#0B1F33;border-radius:10px;height:42px;padding:0 14px;font:700 15px system-ui,sans-serif;cursor:pointer;white-space:nowrap}
-.ba-x{border:1.5px solid #CFE3DF;background:#FFFFFF;color:#0B1F33;border-radius:12px;width:44px;height:44px;font-size:20px;cursor:pointer}
-.ba-tabs{display:flex;gap:4px;margin-bottom:12px;background:#E6F0EE;border-radius:12px;padding:4px}
-.ba-tab{flex:1;min-height:44px;padding:10px 6px;border-radius:9px;border:0;background:transparent;color:#4A5B68;font:600 15px system-ui,sans-serif;cursor:pointer}
-.ba-tab[aria-selected=true]{background:#FFFFFF;color:#0B1F33;font-weight:700;box-shadow:0 1px 3px rgba(11,31,51,.15)}
-.ba-tab:focus-visible,.ba-sw:focus-visible,.ba-btn:focus-visible,.ba-x:focus-visible,.ba-back:focus-visible,.ba-search:focus-visible,.ba-name:focus-visible{outline:3px solid #4FD1C0;outline-offset:2px}
-.ba-search{width:100%;box-sizing:border-box;padding:11px 12px;border-radius:12px;border:1px solid #CFE3DF;background:#FFFFFF;color:#0B1F33;font:inherit;margin-bottom:10px;outline:none}
+.ba-back{border:1.5px solid #E6DCCB;background:#fff;color:#0F1B2D;border-radius:10px;height:42px;padding:0 14px;font:700 15px system-ui,sans-serif;cursor:pointer;white-space:nowrap}
+.ba-x{border:1.5px solid #E6DCCB;background:#FFFFFF;color:#0F1B2D;border-radius:12px;width:44px;height:44px;font-size:20px;cursor:pointer}
+.ba-tabs{display:flex;gap:4px;margin-bottom:12px;background:#F4EFE6;border-radius:12px;padding:4px}
+.ba-tab{flex:1;min-height:44px;padding:10px 6px;border-radius:9px;border:0;background:transparent;color:#5A6472;font:600 15px system-ui,sans-serif;cursor:pointer}
+.ba-tab[aria-selected=true]{background:#FFFFFF;color:#0F1B2D;font-weight:700;box-shadow:0 1px 3px rgba(15,27,45,.15)}
+.ba-tab:focus-visible,.ba-sw:focus-visible,.ba-btn:focus-visible,.ba-x:focus-visible,.ba-back:focus-visible,.ba-search:focus-visible,.ba-name:focus-visible{outline:3px solid #F2B33D;outline-offset:2px}
+.ba-search{width:100%;box-sizing:border-box;padding:11px 12px;border-radius:12px;border:1px solid #E6DCCB;background:#FFFFFF;color:#0F1B2D;font:inherit;margin-bottom:10px;outline:none}
 .ba-list{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;display:grid;gap:8px;align-content:start;padding-bottom:8px}
-.ba-intro{color:#4A5B68;font-size:14px;margin:0 2px 4px}
-.ba-item{background:#FFFFFF;border:1px solid #CFE3DF;border-radius:14px;padding:12px}
-.ba-item.on{border-color:#8FCFC6}
+.ba-intro{color:#5A6472;font-size:14px;margin:0 2px 4px}
+.ba-item{background:#FFFFFF;border:1px solid #E6DCCB;border-radius:14px;padding:12px}
+.ba-item.on{border-color:#F2B33D}
 .ba-row{display:flex;align-items:center;gap:10px}
 .ba-name{flex:1;min-width:0;background:none;border:0;padding:0;text-align:left;color:inherit;font:inherit;cursor:pointer}
 .ba-name b{display:block;font-weight:650}
-.ba-name small{color:#4A5B68}
-.ba-ico{flex:none;width:40px;height:40px;border-radius:11px;background:#E6F4F2;color:#08807C;display:grid;place-items:center}
+.ba-name small{color:#5A6472}
+.ba-ico{flex:none;width:40px;height:40px;border-radius:11px;background:#F4EFE6;color:#13294B;display:grid;place-items:center}
 .ba-sw{position:relative;width:50px;height:30px;flex:none;border-radius:15px;border:0;background:#B7C5CC;cursor:pointer;transition:background .2s}
 .ba-sw::before{content:"";position:absolute;inset:-7px -2px}
 .ba-sw::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:left .2s}
-.ba-sw[aria-checked=true]{background:#08807C}.ba-sw[aria-checked=true]::after{left:23px}
+.ba-sw[aria-checked=true]{background:#13294B}.ba-sw[aria-checked=true]::after{left:23px}
 .ba-sw:disabled{opacity:.5}
-.ba-btn{border:1px solid #CFE3DF;background:#fff;color:#0B1F33;border-radius:10px;padding:9px 12px;font:600 14px system-ui,sans-serif;cursor:pointer;min-height:40px}
-.ba-btn.go{background:#08807C;color:#fff;border-color:#08807C}
+.ba-btn{border:1px solid #E6DCCB;background:#fff;color:#0F1B2D;border-radius:10px;padding:9px 12px;font:600 14px system-ui,sans-serif;cursor:pointer;min-height:40px}
+.ba-btn.go{background:#13294B;color:#fff;border-color:#13294B}
 .ba-btn.del{color:#A3261C;border-color:rgba(163,38,28,.4)}
-.ba-btn.add{border-style:dashed;color:#08807C;width:100%}
+.ba-btn.add{border-style:dashed;color:#13294B;width:100%}
 .ba-more{margin-top:12px;display:grid;gap:12px}
-.ba-more p{margin:0;color:#4A5B68;font-size:14px}
+.ba-more p{margin:0;color:#5A6472;font-size:14px}
 .ba-subs{margin-top:10px;display:grid;gap:6px}
-.ba-sub{display:flex;align-items:center;gap:10px;border-top:1px solid #E6F0EE;padding-top:8px}
+.ba-sub{display:flex;align-items:center;gap:10px;border-top:1px solid #F4EFE6;padding-top:8px}
 .ba-form{display:grid;gap:12px}
 .ba-form label{display:grid;gap:6px;font-weight:600;font-size:14px}
-.ba-form input[type=number],.ba-form input[type=time],.ba-form input[type=text],.ba-form select{padding:10px 12px;border-radius:12px;border:1px solid #CFE3DF;background:#FFFFFF;color:#0B1F33;font:inherit}
-.ba-picks{display:grid;gap:2px;max-height:220px;overflow:auto;background:#FFFFFF;border:1px solid #CFE3DF;border-radius:12px;padding:4px}
+.ba-form input[type=number],.ba-form input[type=time],.ba-form input[type=text],.ba-form select{padding:10px 12px;border-radius:12px;border:1px solid #E6DCCB;background:#FFFFFF;color:#0F1B2D;font:inherit}
+.ba-picks{display:grid;gap:2px;max-height:220px;overflow:auto;background:#FFFFFF;border:1px solid #E6DCCB;border-radius:12px;padding:4px}
 .ba-picks label{display:flex;gap:10px;align-items:center;font-weight:500;padding:7px 6px}
-.ba-picks input,.ba-form input[type=checkbox]{width:20px;height:20px;accent-color:#08807C;flex:none}
+.ba-picks input,.ba-form input[type=checkbox]{width:20px;height:20px;accent-color:#13294B;flex:none}
 .ba-form label.ba-check{display:flex;align-items:center;gap:10px;font-weight:500}
 .ba-flabel{font-weight:600;font-size:14px;margin-bottom:6px}
-.ba-note{color:#4A5B68;font-size:13px}
+.ba-note{color:#5A6472;font-size:13px}
 .ba-also{background:#FFF7E6;border:1px solid #F0D9A8;border-radius:10px;padding:8px 10px;font-size:13px;color:#5A4410}
+.ba-form [hidden]{display:none}
+.ba-sum{display:grid;gap:8px}
+.ba-say{background:#F4EFE6;border-radius:10px;padding:10px 12px;font-size:14px}
 .ba-btns{display:flex;gap:8px;flex-wrap:wrap}
 .ba-msg:empty{display:none}
 .ba-err{color:#A3261C;font-size:14px}
-.ba-ok{color:#08807C;font-size:14px}
-.ba-empty{color:#4A5B68;text-align:center;padding:30px 10px}
-.ba-more-sensors{color:#4A5B68;font-size:13px;padding:6px 4px}`;
+.ba-ok{color:#13294B;font-size:14px}
+.ba-empty{color:#5A6472;text-align:center;padding:30px 10px}
+.ba-more-sensors{color:#5A6472;font-size:13px;padding:6px 4px}`;
 
 let sheet = null, tab = "alert", query = "", openId = null, unsub = null;
 const cfgCache = {};
@@ -367,7 +491,7 @@ function card(t) {
   const status = !ins.length ? "Off" : t.multi ? `${ins.filter((id) => hass().states[id].state === "on").length} of ${ins.length} on` : on ? "On" : "Off";
   const sw = t.multi ? "" : `<button class="ba-sw" type="button" role="switch" aria-checked="${on}" aria-label="${esc(t.title)}"></button>`;
   const isOpen = openId === t.key || (openId || "").startsWith("new:" + t.key) || ins.some((id) => openId === cfgId(id));
-  const subs = t.multi ? `<div class="ba-subs">${ins.map((id) => `<div class="ba-sub" data-sub="${esc(cfgId(id))}"><button class="ba-name" type="button" data-edit="${esc(cfgId(id))}"><b>${esc(nameOf(id).replace(t.title + ": ", ""))}</b><small>${esc(ago(hass().states[id].attributes.last_triggered))} · tap to change</small></button><button class="ba-sw" type="button" role="switch" aria-checked="${hass().states[id].state === "on"}" aria-label="${esc(nameOf(id))}" data-ent="${esc(id)}"></button></div>`).join("")}<button class="ba-btn add" type="button" data-new>+ ${ins.length ? "Add another" : "Set one up"}</button></div>` : "";
+  const subs = t.multi ? `<div class="ba-subs">${ins.map((id) => `<div class="ba-sub" data-sub="${esc(cfgId(id))}"><button class="ba-name" type="button" data-edit="${esc(cfgId(id))}"><b>${esc(nameOf(id).replace(t.title + ": ", ""))}</b><small>${esc(ago(hass().states[id].attributes.last_triggered))} · tap to change</small></button><button class="ba-sw" type="button" role="switch" aria-checked="${hass().states[id].state === "on"}" aria-label="${esc(nameOf(id))}" data-ent="${esc(id)}"></button></div>`).join("")}<button class="ba-btn add" type="button" data-new>+ ${t.addLabel || (ins.length ? "Add another" : "Set one up")}</button></div>` : "";
   return `<div class="ba-item${on ? " on" : ""}" data-k="${t.key}">
     <div class="ba-row"><span class="ba-ico">${icon(t.icon)}</span><button class="ba-name" type="button" data-toggle aria-expanded="${isOpen && !t.multi}"><b>${esc(t.title)}</b><small>${status}${t.multi ? "" : " · settings"}</small></button>${sw}</div>
     ${subs}<div class="ba-slot"></div></div>`;
@@ -440,10 +564,20 @@ async function current(cid) {
 async function save(t, cid, vals) {
   const built = t.build(vals);
   const alias = t.title + (t.title2 ? ": " + t.title2(vals) : "");
-  const cfg = { id: cid, alias, description: "Bushby standard " + (t.kind === "alert" ? "alert" : "automation") + ". " + t.desc + " Change it on the Alerts & automations page in the Bushby app.",
+  const cfg = { id: cid, alias, description: "Bushby standard " + (t.kind === "alert" ? "alert" : "automation") + ". " + t.desc + " Change it on the Alerts & automations page in the Huso app.",
     ...built, variables: Object.assign({}, built.variables || {}, { bushby: { key: t.key, v: 1, vals } }) };
   await hass().callApi("POST", "config/automation/config/" + cid, cfg);
   cfgCache[cid] = vals;
+}
+
+// A level that's already been passed won't be crossed again, so look at it once straight after saving.
+async function runSaved(cid) {
+  if (B.demo) return;
+  for (let i = 0; i < 10; i++) {
+    const id = autos().find((x) => cfgId(x) === cid);
+    if (id) { try { await hass().callService("automation", "trigger", { entity_id: id }); } catch (e) { /* saved either way; it runs at the next change */ } return; }
+    await new Promise((r) => setTimeout(r, 300));
+  }
 }
 
 async function form(t, el, cid) {
@@ -455,18 +589,19 @@ async function form(t, el, cid) {
   const also = others(t);
   const field = (f) => {
     if (f.needs && !f.needs()) return "";
-    if (f.type === "number") return `<label>${esc(f.label)}<span class="ba-row"><input type="number" name="${f.id}" value="${esc(val(f))}" min="${f.min}" max="${f.max}" step="1" style="flex:1"><span class="ba-note">${esc(f.unit || "")}</span></span></label>`;
+    if (f.type === "number") return `<label>${esc(f.label)}<span class="ba-row"><input type="number" name="${f.id}" value="${esc(val(f))}" min="${f.min}" max="${f.max}" step="1" inputmode="decimal" style="flex:1;min-width:0"><span class="ba-note">${esc(f.unit || "")}</span></span></label>`;
     if (f.type === "time") return `<label>${esc(f.label)}<input type="time" name="${f.id}" value="${esc(val(f) || "")}"></label>`;
-    if (f.type === "text") return `<label>${esc(f.label)}<input type="text" name="${f.id}" value="${esc(val(f) || "")}" maxlength="40"></label>`;
+    if (f.type === "text") return `<label>${esc(f.label)}<input type="text" name="${f.id}" value="${esc(val(f) || "")}" maxlength="40"${f.hint ? ` placeholder="${esc(f.hint)}"` : ""}></label>`;
     if (f.type === "check") return `<label class="ba-check"><input type="checkbox" name="${f.id}" ${val(f) ? "checked" : ""}> ${esc(f.label)}</label>`;
     if (f.type === "select") return `<label>${esc(f.label)}<select name="${f.id}">${f.options.map((o) => `<option ${o === val(f) ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></label>`;
     if (f.type === "phones") {
-      if (!list.length) return `<div class="ba-err">No phone is set up for alerts yet. Sign in to the Bushby app on a phone, then try again.</div>`;
+      if (!list.length) return `<div class="ba-err">No phone is set up for alerts yet. Sign in to the Huso app on a phone, then try again.</div>`;
       const pick = cur.phones || defaultPhones(list);
       return `<div><div class="ba-flabel">${esc(f.label)}</div><div class="ba-picks" data-f="phones">${list.map((p) => `<label><input type="checkbox" value="${esc(p.id)}" ${pick.includes(p.id) ? "checked" : ""}> ${esc(p.label)}</label>`).join("")}</div></div>`;
     }
     const opts = ents(f.filter);
     if (!opts.length) return f.optional ? "" : `<div class="ba-err">${esc(f.label)}: none found in this home.</div>`;
+    if (f.type === "entity" && f.group) return `<label>${esc(f.label)}<select name="${f.id}">${cur[f.id] && !opts.includes(cur[f.id]) ? `<option value="" selected>Pick a sensor (the old one is gone)</option>` : ""}${f.groups.map((g) => [g, opts.filter((id) => f.group(id) === g)]).filter(([, l]) => l.length).map(([g, l]) => `<optgroup label="${esc(g)}">${l.map((id) => `<option value="${esc(id)}" ${id === val(f) ? "selected" : ""}>${esc(nameOf(id))}</option>`).join("")}</optgroup>`).join("")}</select></label>`;
     if (f.type === "entity") return `<label>${esc(f.label)}<select name="${f.id}">${f.optional ? `<option value="">None</option>` : ""}${opts.map((id) => `<option value="${esc(id)}" ${id === val(f) ? "selected" : ""}>${esc(nameOf(id))}</option>`).join("")}</select></label>`;
     const chosen = cur[f.id] || opts.filter(f.pre || (() => true));
     return `<div><div class="ba-flabel">${esc(f.label)}</div><div class="ba-picks" data-f="${f.id}">${opts.map((id) => `<label><input type="checkbox" value="${esc(id)}" ${chosen.includes(id) ? "checked" : ""}> ${esc(nameOf(id))}</label>`).join("")}</div></div>`;
@@ -479,6 +614,14 @@ async function form(t, el, cid) {
     <div class="ba-btns"><button class="ba-btn go" type="button" data-save>${exists ? "Save changes" : "Switch it on"}</button>${exists ? `<button class="ba-btn" type="button" data-run>${t.kind === "alert" ? "Send a test" : "Run now"}</button><button class="ba-btn del" type="button" data-del>${t.multi ? "Delete" : "Remove"}</button>` : ""}<button class="ba-btn" type="button" data-cancel>Close</button></div></div>`;
   const msg = slot.querySelector(".ba-msg");
   const bad = (m) => { msg.className = "ba-msg ba-err"; msg.textContent = m; };
+  if (t.wire) t.wire(slot, () => {
+    const v = {};
+    for (const f of t.fields) {
+      const e = slot.querySelector(`[name="${f.id}"]`);
+      v[f.id] = f.type === "entities" ? [...slot.querySelectorAll(`.ba-picks[data-f="${f.id}"] input:checked`)].map((x) => x.value) : f.type === "check" ? !!(e && e.checked) : e ? e.value.trim() : "";
+    }
+    return v;
+  }, !exists);
   slot.querySelector("[data-cancel]").onclick = () => { openId = null; render(); };
   slot.querySelector("[data-save]").onclick = async () => {
     const v = {};
@@ -491,15 +634,19 @@ async function form(t, el, cid) {
       else {
         const e = slot.querySelector(`[name="${f.id}"]`);
         v[f.id] = e ? e.value.trim() : "";
+        if (f.skip && f.skip(v)) { delete v[f.id]; continue; }
         if (v[f.id] === "" && !f.optional) return bad(`Fill in: ${f.label}.`);
         if (f.type === "number" && (+v[f.id] < f.min || +v[f.id] > f.max)) return bad(`${f.label}: choose between ${f.min} and ${f.max}.`);
       }
     }
     if ((t.key === "timer" || t.key === "heat_schedule") && v.on === v.off) return bad("On and off times can't be the same.");
+    const wrong = t.check && t.check(v); if (wrong) return bad(wrong);
     const btn = slot.querySelector("[data-save]"); btn.disabled = true; btn.textContent = "Saving…";
     const id = cid || (t.multi ? "bushby_std_" + t.key + "__" + Date.now().toString(36) : "bushby_std_" + t.key);
     try {
+      const wasOff = exists && (hass().states[ent()] || {}).state === "off";
       await save(t, id, v);
+      if (t.runAfterSave && !wasOff) await runSaved(id);
       msg.className = "ba-msg ba-ok"; msg.textContent = exists ? "Saved." : "Done. It's switched on.";
       setTimeout(() => { openId = null; render(); }, 1100);
     } catch (err) { btn.disabled = false; btn.textContent = exists ? "Save changes" : "Switch it on"; bad(adminMsg(err, exists ? "change" : "add")); }
@@ -597,6 +744,7 @@ export function install() {
   if (B.demo) return; // customer preview page: no other modules beside it
   import(new URL("./bushby-quick.js?t=" + Date.now(), import.meta.url).href).then((m) => m.install()).catch(() => {})
     .then(() => import(new URL("./bushby-hottub.js?t=" + Date.now(), import.meta.url).href)).then((m) => m.install()).catch(() => {}) // only shows if the home has a hot tub gateway
+    .then(() => import(new URL("./bushby-alexa.js?t=" + Date.now(), import.meta.url).href)).then((m) => m.install()).catch(() => {}) // Alexa tile, only on homes set up for it
     .then(() => import(new URL("./bushby-menu.js?t=" + Date.now(), import.meta.url).href)).then((m) => m.install()).catch(() => {});
 }
 export { STD, STD as TEMPLATES };

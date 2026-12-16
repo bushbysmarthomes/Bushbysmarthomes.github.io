@@ -156,7 +156,8 @@
     " 'running': is_state('script.bushby_install_updates', 'on'), 'progress': states('input_text.bushby_update_progress')," +
     " 'guests': is_state('input_boolean.guests_staying', 'on'), 'waiting': ns.l," +
     " 'engine': states.script.bushby_update_engine is defined, 'engine_running': is_state('script.bushby_update_engine', 'on')," +
-    " 'files': states.script.bushby_update_files is defined, 'files_running': is_state('script.bushby_update_files', 'on')} | to_json }}";
+    " 'files': states.script.bushby_update_files is defined, 'files_running': is_state('script.bushby_update_files', 'on')," +
+    " 'pages': states.script.bushby_update_pages is defined, 'pages_running': is_state('script.bushby_update_pages', 'on'), 'pages_version': states('input_text.bushby_pages_version')} | to_json }}";
   // Tell the hub Bushby Status is signed in to it (13 Dec 2026): Studio's step 7 reads input_text.bushby_board_seen.
   // At most every 6 hours per hub; a hub on older Bushby files just ignores it.
   function markSeen(home) {
@@ -194,6 +195,12 @@
       ? { step: "update", status_version: hf.status, status_md5: hf.status_md5, updates_version: hf.updates, updates_md5: hf.updates_md5 }
       : { step: "back" };
     return rest(home, "POST", "/api/services/script/turn_on", { entity_id: "script.bushby_update_files", variables: v });
+  }
+
+  // App pages (16 Dec 2026): only after the press-and-hold confirm. No restart.
+  function pages(home, step, hf) {
+    var v = step === "update" ? { step: "update", version: hf.pages, md5: hf.pages_md5 } : { step: "back" };
+    return rest(home, "POST", "/api/services/script/turn_on", { entity_id: "script.bushby_update_pages", variables: v });
   }
 
   // History (13 Dec 2026): read-only. A template call for the list of things to chart, the recorder's hourly or
@@ -249,6 +256,6 @@
     repairs: repairs, ignoreRepair: ignoreRepair, fixRepair: fixRepair, fixStep: fixStep, fixCancel: fixCancel,
     template: template, statistics: statistics, historyOf: historyOf,
     normalise: normalise, address: address, setAddress: setAddress, signedIn: signedIn, forget: forget, adoptVault: adoptVault, seen: markSeen,
-    signIn: signIn, finishSignIn: finishSignIn, read: read, install: install, engine: engine, files: files
+    signIn: signIn, finishSignIn: finishSignIn, read: read, install: install, engine: engine, files: files, pages: pages
   };
 })();

@@ -10,7 +10,7 @@
   var DEMO = /[?&]demo\b/.test(location.search);
   // Version shown on screen (13 Dec 2026, Matt: "start adding a version number"). Raise it with every change
   // that goes live; the rules and the list are in app/status/VERSIONS.md.
-  var APP_VERSION = "2.13";
+  var APP_VERSION = "2.14";
   if (/[?&]fresh=\d+/.test(location.search)) history.replaceState(null, "", location.pathname + location.search.replace(/[?&]fresh=\d+/, "").replace(/^&/, "?") + location.hash);
   var PAGE_LOADED = Date.now();
 
@@ -582,7 +582,9 @@
     if (have && hf.engine && hf.engine_md5 && vcmp(have, hf.engine) < 0 && !engineJustDone(h, hf.engine)) list.push("3D model engine " + have + " → " + hf.engine);
     var behind = filesBehind(p);
     if (behind && behind.length) list.push("Bushby files" + (p.files && p.files.status && hf.status ? " " + p.files.status + " → " + [hf.status, hf.updates].sort().pop() : ": newer version ready"));
-    return { list: list, p: p, behind: behind };
+    var pg = pagesState(h);
+    if (pg && pg.behind) list.push("App pages" + (pg.have ? " " + pg.have : "") + " → " + hf.pages);
+    return { list: list, p: p, behind: behind, pages: !!(pg && pg.behind) };
   }
   function renderUpdates() {
     var homes = state.homes.filter(function (h) {
@@ -676,7 +678,7 @@
         bzBox = el("div", { class: "cat cat-bushby" }, [
           el("p", { class: "cat-head", text: "Bushby (" + bz.list.length + ")" }),
           el("ul", { class: "upd" }, bz.list.map(function (t) { return el("li", null, [el("span", { class: "upd-name", text: t })]); })),
-          ea, fa
+          ea, fa, bz.pages ? pagesAction(x.h) : null
         ].filter(Boolean));
       }
       var det = el("details", { class: "updhome" }, [
@@ -735,7 +737,7 @@
   function actId(h) { return "act-" + homeId(h); }
   function demoHub(name) {
     if (!DEMO || name !== "Copenhagen") return null;
-    return demoHub.info || (demoHub.info = { ready: true, running: false, guests: false, engine: true, engine_running: false, files: true, files_running: false, progress: "Finished 2 Dec 18:40: 3 of 3 installed",
+    return demoHub.info || (demoHub.info = { ready: true, running: false, guests: false, engine: true, engine_running: false, files: true, files_running: false, pages: true, pages_running: false, pages_version: "", progress: "Finished 2 Dec 18:40: 3 of 3 installed",
       waiting: (parseBody(DEMO_BODIES.Copenhagen).updates.list).map(function (t, i) { return { id: "update.demo_" + i, label: t }; }) });
   }
   function hubAction(h, eligible) {
@@ -800,7 +802,7 @@
           hubInfo[name] = { at: Date.now(), info: Object.assign({}, prev, { progress: "Home Assistant is restarting to finish the update. This takes a few minutes…" }) };
         } else hubInfo[name] = { at: Date.now(), error: e && e.message === "signed out" ? "signed out" : "unreachable", detail: e && e.message };
       })
-      .then(function () { pollHub.busy[name] = false; followJob(h); redrawAct(h); redrawEngine(h); redrawFiles(h); });
+      .then(function () { pollHub.busy[name] = false; followJob(h); redrawAct(h); redrawEngine(h); redrawFiles(h); redrawPages(h); });
   }
   function watchHub(h) {
     var name = h.check.name;
@@ -1057,6 +1059,89 @@
     ];
     openHoldSheet(up ? "Update " + name + "'s Bushby files?" : "Go back to " + name + "'s previous Bushby files?", facts,
       up ? "Press and hold to update" : "Press and hold to go back", function () { startFiles(h, step, hf); });
+  }
+  /* ---------- App pages (16 Dec 2026) ----------
+     Alerts & automations, Menu, Quick access and Alexa, updated from here instead of through the hub's drive. Same guard as
+     the files above; the hub keeps the pages before, and nothing restarts. Copenhagen first, others after SOAK_DAYS. */
+  var pagePolls = {}, pagesSeen = {};
+  function pagesId(h) { return "pages-" + homeId(h); }
+  function pagesHub(h) {
+    var name = h.check.name, H = window.BushbyHubs, d = demoHub(name);
+    if (d) return { at: Date.now(), info: d };
+    if (!H || !H.address(name) || !H.signedIn(name)) return null;
+    return hubInfo[name] || { at: 0 };
+  }
+  // null: can't tell (not signed in, or a hub whose files are too old for this); else { have, behind }
+  function pagesState(h) {
+    var hf = state.hubFiles || {}, i = pagesHub(h);
+    if (!hf.pages || !hf.pages_md5 || !i) return null;
+    if (!i.info) { if (!i.error) pollHub(h); return null; }
+    if (!i.info.pages) return null;
+    var v = i.info.pages_version, have = /^\d{4}-/.test(v || "") ? v : "";
+    return { have: have, behind: have < hf.pages };
+  }
+  function pagesGate(h, want) {
+    if (isCanary(h)) return { ok: true };
+    var c = canaryHome(), cname = c ? c.check.name : "the test home", log = canaryLog().filter(function (e) { return /^App pages\b/.test(e.t); });
+    var hit = log.filter(function (e) { return e.t === "App pages " + want; })[0];
+    if (!hit) return { ok: false, why: "Update " + cname + " to these app pages first." };
+    if (/went back/.test(log[0].t)) return { ok: false, why: "On hold: " + cname + " went back to its earlier app pages." };
+    if (c.kind === "offline" || c.kind === "late") return { ok: false, why: cname + " isn't reporting right now, so this waits." };
+    if (dayDiff(hit.date) < SOAK_DAYS) return { ok: false, why: cname + " has run them since " + fmtDay(hit.date) + ". Ready here on " + fmtDay(addDays(hit.date, SOAK_DAYS)) + "." };
+    return { ok: true };
+  }
+  function pagesAction(h) {
+    var st = pagesState(h), i = pagesHub(h), hf = state.hubFiles || {};
+    if (!st) return null;
+    if (!DEMO && Date.now() - i.at > 20000) pollHub(h);
+    var hub = i.info, box = el("div", { class: "eng-act", id: pagesId(h) });
+    var line = function (text, cls) { box.appendChild(el("p", { class: "act-line" + (cls ? " " + cls : ""), text: text })); };
+    var link = function (text, fn) { box.appendChild(el("button", { class: "btn quiet eng-link", type: "button", text: text, onclick: fn })); };
+    if (hub.pages_running) { box.appendChild(workBar(hub.progress || "Updating the app pages…")); watchPages(h); return box; }
+    if (hub.guests) { if (st.behind) line("Guests are staying, so the app pages can't be changed until they leave.", "warn"); return box; }
+    if (st.behind) {
+      var g = pagesGate(h, hf.pages);
+      if (g.ok) link("Update the app pages…", function () { openPagesSheet(h, "update", st, hf); });
+      else line(g.why, "muted");
+    }
+    var b = cachedBody(h), log = b ? (parseBody(b).installed || []).filter(function (e) { return /^App pages\b/.test(e.t); }) : [];
+    if (!st.behind && log.length && dayDiff(log[0].date) <= 14 && !/went back/.test(log[0].t)) link("Go back to the previous app pages…", function () { openPagesSheet(h, "back", st, hf); });
+    if (hub.progress && /app pages/i.test(hub.progress)) line("Last: " + hub.progress, "muted");
+    return box;
+  }
+  function redrawPages(h) {
+    var i = pagesHub(h), k = i && i.info ? [i.info.pages, i.info.pages_version].join("|") : "", name = h.check.name;
+    if (pagesSeen[name] !== k) { pagesSeen[name] = k; renderHome(h); renderUpdates(); return; } // the light and the list change too
+    [].slice.call(document.querySelectorAll('[id="' + pagesId(h) + '"]')).forEach(function (o) { var n = pagesAction(h); if (n) o.replaceWith(n); else o.remove(); });
+  }
+  function watchPages(h) {
+    var name = h.check.name;
+    if (pagePolls[name]) return;
+    pagePolls[name] = setInterval(function () {
+      if (document.visibilityState !== "visible") return;
+      if (DEMO) { var d = demoHub(name); if (d.pages_running && Date.now() > d.pagesDone) { d.pages_running = false; d.pages_version = d.pagesNext; d.progress = "Finished " + clock(Date.now()) + ": " + d.pagesSaid + " Close and reopen the app to see them."; } redrawPages(h); }
+      else pollHub(h);
+      var i = pagesHub(h);
+      if (!i || (i.info && !i.info.pages_running)) { clearInterval(pagePolls[name]); delete pagePolls[name]; if (!DEMO) setTimeout(refresh, 20000); }
+    }, 3000);
+  }
+  function startPages(h, step, hf) {
+    var name = h.check.name, up = step === "update", said = up ? "Updating the app pages to " + hf.pages : "Going back to the previous app pages";
+    if (DEMO) { var d = demoHub(name); d.pages_running = true; d.progress = said; d.pagesDone = Date.now() + 5000; d.pagesNext = up ? hf.pages : ""; d.pagesSaid = up ? "Installed app pages " + hf.pages + " (1 page changed)." : "Back on app pages (earlier) (1 page changed)."; redrawPages(h); watchPages(h); return; }
+    hubInfo[name] = { at: Date.now(), info: Object.assign({}, (hubInfo[name] || {}).info, { pages_running: true, progress: said }) };
+    redrawPages(h);
+    window.BushbyHubs.pages(name, step, hf).then(function () { setTimeout(function () { pollHub(h); watchPages(h); }, 1500); },
+      function (e) { hubInfo[name] = { at: Date.now(), error: e && e.message === "signed out" ? "signed out" : "unreachable" }; redrawPages(h); });
+  }
+  function openPagesSheet(h, step, st, hf) {
+    var name = h.check.name, up = step === "update", w = whatsNew(hf.pages_log, st.have, hf.pages, strcmp, 6);
+    openHoldSheet(up ? "Update " + name + "'s app pages?" : "Go back to " + name + "'s previous app pages?", up ? [
+      "App pages " + (st.have ? st.have + " → " : "") + hf.pages + ": Alerts & automations, Menu, Quick access and Alexa.",
+      w.length ? "What changes: " + w.join(" ") : null,
+      "The hub checks the download before using it and keeps the old pages, so you can go back.",
+      "Nothing restarts. Close and reopen the app to see the new pages."
+    ] : ["Puts back the app pages the hub had before.", "Nothing restarts. Automations already set up keep running."],
+      up ? "Press and hold to update" : "Press and hold to go back", function () { startPages(h, step, hf); });
   }
   // The same guarded sheet as the 3D model engine: Cancel has the focus, the action needs a 2-second press and hold.
   function openHoldSheet(title, facts, label, go) {
@@ -1457,6 +1542,12 @@
       add(behind.length ? "warn" : "ok", "Bushby files", behind.length ? "Out of date" : "Up to date (" + pf.status + ")", behind.length ? behind.concat(fn.length ? ["What the update changes:"].concat(fn) : []) : null, fa);
     }
     else if (!p.files) add("off", "Bushby files", "Not reported");
+    // 10a. app pages (16 Dec 2026): read from the hub itself, so only once this device is signed in to it
+    var pg = h.check && !h.readOnly ? pagesState(h) : null;
+    if (pg) {
+      var pn = pg.behind ? whatsNew(state.hubFiles.pages_log, pg.have, state.hubFiles.pages, strcmp) : [];
+      add(pg.behind ? "warn" : "ok", "App pages", pg.behind ? "Newer version ready" : "Up to date (" + pg.have + ")", pn.length ? ["What the update changes:"].concat(pn) : null, pagesAction(h));
+    }
     // 10b. 3D model engine (10 Dec 2026): which engine the home's 3D model runs, against the newest in hub-files.json.
     // Updating it is a guarded action under this light (engineAction): never one tap.
     if (p.model) {
@@ -1531,6 +1622,7 @@
   function noteFor(item) {
     var hf = state.hubFiles || {}, m;
     if ((m = /^3D model engine (\d+\.\d+\.\d+)$/.exec(item)) && hf.engine_log && hf.engine_log[m[1]]) return hf.engine_log[m[1]];
+    if ((m = /^App pages (\S+)$/.exec(item)) && hf.pages_log) return hf.pages_log[m[1]] || null;
     if ((m = /^Bushby files (\S+?)(?:\/(\S+))?$/.exec(item)) && hf.files_log) {
       return [m[1], m[2]].filter(function (v, i, a) { return v && a.indexOf(v) === i && hf.files_log[v]; }).map(function (v) { return hf.files_log[v]; }).join(" ") || null;
     }
