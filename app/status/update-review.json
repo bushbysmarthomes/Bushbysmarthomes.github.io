@@ -15,6 +15,17 @@
       "note": "Not urgent: goes in the January update round (bench hub first). Worthing is on 0.30.7, so this is several versions at once (0.31 renamed one option). Tailscale is Worthing's remote access: do it when someone is on site, in case it doesn't come back."
     },
     {
+      "match": "ESPHome Device Builder 2026.12.0",
+      "home": "Worthing",
+      "category": "wait",
+      "note": "Released 16 Dec, no security fix listed: January round. Big compiler change (ESP-IDF 6). Updating the app doesn't reflash the hot tub gateway; don't rebuild its firmware until tested."
+    },
+    {
+      "match": "ESPHome Device Builder 2026.12.0",
+      "category": "wait",
+      "note": "Released 16 Dec, no security fix listed: goes in the January update round (bench hub first), on a later fix release if there is one."
+    },
+    {
       "match": "Alexa Media Player v5.25.0",
       "category": "wait",
       "note": "Not urgent: goes in the January update round (bench hub first). Fixes for Do Not Disturb, alarms and last-called, and Alexa lists become optional. No breaking changes listed. Needs a Home Assistant restart; then check an Echo still plays and speaks."
