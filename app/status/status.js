@@ -10,7 +10,7 @@
   var DEMO = /[?&]demo\b/.test(location.search);
   // Version shown on screen (13 Dec 2026, Matt: "start adding a version number"). Raise it with every change
   // that goes live; the rules and the list are in app/status/VERSIONS.md.
-  var APP_VERSION = "2.14";
+  var APP_VERSION = "2.15";
   if (/[?&]fresh=\d+/.test(location.search)) history.replaceState(null, "", location.pathname + location.search.replace(/[?&]fresh=\d+/, "").replace(/^&/, "?") + location.hash);
   var PAGE_LOADED = Date.now();
 
@@ -1372,6 +1372,7 @@
     var p = parseBody(body);
     if (!p.known) { panel.appendChild(el("p", { class: "muted-note", text: String(body).trim() ? "This hub sends an older report: " + String(body).trim().slice(0, 200) : "That check-in had no report attached." })); return; }
     panel.appendChild(buildLeds(h, p));
+    if (window.HQSignalMap) panel.appendChild(window.HQSignalMap.fold(h));
     var foot = metaBits(h, true).filter(function (n) { return n.tagName === "A"; });
     if (foot.length) panel.appendChild(el("div", { class: "home-foot" }, foot));
   }
@@ -1426,6 +1427,7 @@
     if (window.HQAsk) kids.push(el("button", { class: "btn ask-home", type: "button", text: "Ask about this home", onclick: function () { window.HQAsk.open(c.name); } }));
     var rep = buildReport(h, p, body);
     if (rep) kids.push(rep);
+    if (window.HQSignalMap) kids.push(window.HQSignalMap.fold(h));
     var tog = setupToggle(h); if (tog) kids.push(tog);
     var foot = metaBits(h, true);
     if (foot.length) kids.push(el("div", { class: "home-foot" }, foot));
@@ -2003,6 +2005,8 @@
     };
     if (window.BushbyDash) window.BushbyDash.attach(dashHooks);
     if (window.BushbyHistory) window.BushbyHistory.attach(dashHooks);
+    if (window.HQSignalMap) window.HQSignalMap.attach({ el: el, clock: clock, demo: function () { return DEMO; }, openSettings: openSettings,
+      chev: function () { var s = icon("m6 9 6 6 6-6"); s.setAttribute("class", "chev"); return s; } });
     if (window.HQAsk) window.HQAsk.attach({ el: el, allHomes: function () { return state.homes; }, cachedBody: cachedBody, parseBody: parseBody,
       explain: explain, ago: ago, label: function (k) { return STATE_LABEL[k]; }, isCanary: isCanary, reviewOf: reviewOf, rollout: rollout, updatesOf: updatesOf, openSettings: openSettings, redraw: function () { renderUpdates(); } });
     if (DEMO) jobs = {}; else drawAfter();

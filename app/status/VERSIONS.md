@@ -32,3 +32,4 @@ Rules (13 Dec 2026, Matt: "start adding a version number"):
 | 2.12 | 15 Dec 2026 | Homes being set up: mark a home (Setup tag in Healthchecks.io) and it moves to its own group, with its own map dot, and is never counted as offline or needing attention |
 | 2.13 | 15 Dec 2026 | The top stays pinned while you scroll: name bar, status, Updates waiting, Ask HQ and the Homes / Dashboard / Updates tabs (on a phone held sideways, just the tabs). Changing tab starts at the top of that tab |
 | 2.14 | 16 Dec 2026 | App pages (Alerts & automations, Menu, Quick access, Alexa) have their own light and press-and-hold update, with Go back; no laptop or hub drive needed |
+| 2.15 | 16 Dec 2026 | Signal map: a fold on each home showing which plug every Zigbee device connects through and how good each link is, read live from that home's hub while it is open |

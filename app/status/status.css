@@ -725,3 +725,32 @@ html { scroll-padding-top: var(--pin-h, 60px); }
   .pin .views { flex: none; }
   .pin .views button { padding: 6px 18px; }
 }
+
+/* Signal map (v2.15): who connects through whom, in a fold on each home. Lines use the board's red, amber and green */
+.smap { margin-top: 14px; border-top: 1px solid var(--line); min-width: 0; }
+.smap > summary { padding: 0; font-weight: 400; cursor: pointer; list-style: none; min-height: 48px; display: flex; align-items: center; gap: 10px; }
+.smap > summary::-webkit-details-marker { display: none; }
+.smap-t { font-weight: 800; color: var(--brand-ink); }
+.smap-note { flex: 1; min-width: 0; font-size: var(--t-s); color: var(--muted); text-align: right; }
+.smap .chev { color: var(--muted); margin-left: auto; transition: transform .2s cubic-bezier(.2, .8, .2, 1); }
+.smap[open] .chev { transform: rotate(180deg); }
+.smap:not([open]) > summary .chev { transform: none; }
+.smap-body { display: grid; gap: 10px; justify-items: start; padding-bottom: 8px; }
+.smap-pic { position: relative; width: 100%; min-width: 0; }
+.smap-lines { position: absolute; left: 0; top: 0; width: auto; height: auto; }
+.smap-l { fill: none; stroke-width: 2; stroke: var(--dot-idle); }
+.smap-l.weak { stroke: var(--dot-down); stroke-width: 2.5; } .smap-l.fair { stroke: var(--dot-warn); } .smap-l.strong { stroke: var(--dot-ok); }
+.smap-l.gone, .smap-l.none { stroke-dasharray: 3 5; }
+.smap-d { fill: var(--text); stroke: none; } .smap-d.gone { fill: var(--surface); stroke: var(--dot-idle); stroke-width: 2; }
+.smap-hub { position: absolute; left: 0; font-size: var(--t-xs); font-weight: 800; line-height: 1.3; }
+.smap .smap-rows, .rows .smap .smap-rows { list-style: none; margin: 0; padding: 0; display: block; }
+.smap .smap-rows > li, .rows .smap .smap-rows > li { height: 34px; display: flex; align-items: center; gap: 8px; padding-top: 0; padding-bottom: 0; padding-right: 0; border: 0; font-size: var(--t-s); line-height: 1.15; }
+.smap-v { flex: none; min-width: 27px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.smap-v.weak { color: var(--bad); font-weight: 800; } .smap-v.gone, .smap-v.none { color: var(--muted); }
+.smap-n { min-width: 0; max-height: 2.35em; overflow: hidden; overflow-wrap: anywhere; }
+.smap-rows .plug .smap-n { font-weight: 800; }
+.smap .smap-key, .rows .smap .smap-key { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--t-xs); color: var(--muted); }
+.smap .smap-key li, .rows .smap .smap-key li { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; }
+.smap-sw { width: 16px; height: 3px; border-radius: 2px; } .smap-sw.weak { background: var(--dot-down); } .smap-sw.fair { background: var(--dot-warn); } .smap-sw.strong { background: var(--dot-ok); }
+.smap-btn { color: var(--brand-ink); text-decoration: underline; text-underline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .smap .chev { transition: none; } }

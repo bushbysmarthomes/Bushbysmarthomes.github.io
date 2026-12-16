@@ -223,6 +223,22 @@
     return rest(home, "GET", "/api/history/period/" + encodeURIComponent(startISO) + "?filter_entity_id=" + encodeURIComponent(ids.join(",")) + "&end_time=" + encodeURIComponent(new Date().toISOString()) + "&minimal_response&no_attributes");  // without end_time the hub returns only one day
   }
 
+  // Signal map (16 Dec 2026): read-only. Every Zigbee device with its neighbour table, from Home Assistant's ZHA.
+  function zigbee(home) {
+    return auth(home).then(function (a) {
+      return window.HAWS.createConnection({ auth: a, setupRetry: 0 }).then(function (conn) {
+        var close = function () { try { conn.close(); } catch (e) { /* ignore */ } }, timer;
+        return Promise.race([conn.sendMessagePromise({ type: "zha/devices" }),
+          new Promise(function (ok, no) { timer = setTimeout(function () { no(new Error("no answer in 25 s")); }, 25000); })
+        ]).then(function (r) { clearTimeout(timer); close(); return r; }, function (e) {
+          clearTimeout(timer); close();
+          var c = e && e.code;
+          throw new Error(c === "unknown_command" ? "no zha" : c === "unauthorized" ? "not allowed" : (e && e.message) || "no answer");
+        });
+      }, function () { throw new Error("no connection"); });
+    });
+  }
+
   // Repairs (15 Dec 2026, Matt: "So fix it"): Home Assistant's own Repairs list with its full wording, and its own fix
   // steps. Reading changes nothing; fixing and ignoring only happen from a button Matt presses in Ask HQ.
   function repairs(home) {
@@ -254,7 +270,7 @@
 
   window.BushbyHubs = {
     repairs: repairs, ignoreRepair: ignoreRepair, fixRepair: fixRepair, fixStep: fixStep, fixCancel: fixCancel,
-    template: template, statistics: statistics, historyOf: historyOf,
+    template: template, statistics: statistics, historyOf: historyOf, zigbee: zigbee,
     normalise: normalise, address: address, setAddress: setAddress, signedIn: signedIn, forget: forget, adoptVault: adoptVault, seen: markSeen,
     signIn: signIn, finishSignIn: finishSignIn, read: read, install: install, engine: engine, files: files, pages: pages
   };
