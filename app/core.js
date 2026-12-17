@@ -141,13 +141,16 @@
   // ---------- several homes (shared app only) ----------
   const LIGHT = `
   .bhx{position:fixed;inset:0;z-index:60;background:rgba(11,31,51,.45);display:flex;align-items:flex-end;justify-content:center}
-  .bhx-card{width:100%;max-width:520px;background:#F8F5EF;color:#0F1B2D;border-radius:18px 18px 0 0;padding:16px 16px calc(env(safe-area-inset-bottom,0px) + 16px);box-sizing:border-box;font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .bhx-card{width:100%;max-width:520px;max-height:100%;overflow-y:auto;background:#F8F5EF;color:#0F1B2D;border-radius:18px 18px 0 0;padding:16px 16px calc(env(safe-area-inset-bottom,0px) + 16px);box-sizing:border-box;font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
   @media (min-width:700px){.bhx{align-items:center}.bhx-card{border-radius:18px}}
   .bhx-card h2{margin:0 0 10px;font-size:20px}
   .bhx-b{display:flex;align-items:center;gap:12px;width:100%;min-height:50px;padding:0 12px;margin:0 0 6px;border:1px solid #E6DCCB;border-radius:12px;background:#fff;color:#0F1B2D;font:600 15px system-ui,sans-serif;text-align:left;cursor:pointer;box-sizing:border-box}
   .bhx-b small{margin-left:auto;color:#5A6472;font-weight:500}
   .bhx-b.go{background:#13294B;border-color:#13294B;color:#fff}
   .bhx-b.out{color:#A3261C}
+  .bhx-b:disabled{opacity:.6}
+  .bhx-b small.bad{color:#A3261C;font-weight:700}
+  .bhx-note{margin:-1px 4px 10px;color:#5A6472;font-size:14px}
   .bhx-b:focus-visible{outline:3px solid #13294B;outline-offset:2px}
   .bho{min-height:100%;background:#F8F5EF;color:#0F1B2D;font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:calc(env(safe-area-inset-top,0px) + 22px) 20px calc(env(safe-area-inset-bottom,0px) + 28px);box-sizing:border-box}
   .bho-in{max-width:680px;margin:0 auto}
@@ -172,6 +175,60 @@
   .bho-foot{color:#8A99A6;font-size:13px;text-align:center;margin:6px 0 0}`;
   if (GEN) { const s2 = document.createElement("style"); s2.textContent = LIGHT; document.head.appendChild(s2); }
   const go = (q) => location.replace(location.pathname + q);
+  // Android app 0.11 (17 Dec 2026): the phone's fingerprint, face or PIN before Huso opens, and not on a WiFi the person
+  // calls home (Matt, 17 Dec). The app does the locking itself and asks before it gets any weaker; the page only shows the switches.
+  const appLock = () => { const C = window.Capacitor; return !HOME.wall && C && C.isPluginAvailable && C.isPluginAvailable("HusoLock") ? C.Plugins.HusoLock : null; };
+  function lockSwitch(wrap) {
+    const L = appLock(); if (!L) return;
+    const box = document.createElement("div"), PIN = "Your phone's PIN works too.";
+    const list = (a) => a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1];
+    const act = async (b, f) => {
+      const all = box.querySelectorAll("button"); all.forEach((x) => { x.disabled = true; });
+      let n; try { n = await f(); } catch (x) { n = { ...await L.status(), problem: "That didn't work. Close Huso, open it and try again." }; }
+      show(n); const again = box.querySelector(`[data-a="${b}"]`) || box.querySelector("button"); if (again) again.focus();
+    };
+    const show = (st) => {
+      const at = st.homes || [];
+      box.innerHTML = `<button class="bhx-b" type="button" data-a="lock" role="switch" aria-checked="${!!st.on}">Unlock with fingerprint or face<small>${st.on ? "On" : "Off"}</small></button>
+        ${st.on && st.homes ? `<button class="bhx-b" type="button" data-a="wifi">Don't ask on this WiFi</button>` : ""}
+        ${st.on && at.length ? `<button class="bhx-b" type="button" data-a="every">Ask on every WiFi</button>` : ""}
+        <p class="bhx-note" role="status"></p>`;
+      const p = box.querySelector("p"); p.textContent = st.problem || (!st.on ? "" : at.length ? `Huso doesn't ask on ${list(at)}. Anywhere else it asks after 5 minutes away, and whenever it's been closed. ${PIN}` : `Huso asks after 5 minutes away, and whenever it's been closed. ${PIN}`); p.hidden = !p.textContent;
+      box.querySelector("[data-a=lock]").onclick = (e) => { e.stopPropagation(); act("lock", () => L.set({ on: !st.on })); };
+      const w = box.querySelector("[data-a=wifi]"), v = box.querySelector("[data-a=every]");
+      if (w) w.onclick = (e) => { e.stopPropagation(); act("wifi", async () => { const n = await L.wifi({ here: true }); return n.name && at.includes(n.name) ? { ...n, problem: `${n.name} is already on the list. Huso doesn't ask there.` } : n; }); };
+      if (v) v.onclick = (e) => { e.stopPropagation(); act("wifi", () => L.wifi({ here: false })); };
+    };
+    L.status().then((s) => { show(s); wrap.querySelector("[data-a=out]").before(box); }).catch(() => {});
+  }
+  // Android app 0.12 (17 Dec 2026): do alerts get through on this phone? Looks at the phone's own settings, and says when one last showed.
+  function alertsCheck(wrap) {
+    const C = window.Capacitor, P = !HOME.wall && C && C.isPluginAvailable && C.isPluginAvailable("HusoPhone") ? C.Plugins.HusoPhone : null; if (!P) return;
+    const WHY = {
+      off: "Notifications are switched off for Huso on this phone, so alerts don't show. Not even for a leak.",
+      channel: "Home alerts are switched off for Huso in this phone's settings, so they don't show. Not even for a leak.",
+      battery: "This phone's battery settings stop Huso in the background, so alerts may not show until you open it. Open Battery there and pick Optimised or Unrestricted.",
+      quiet: "Alerts show on this phone without a sound, so you could miss one.",
+      join: "This phone hasn't joined this home's alerts yet. Open your home, wait a few seconds, then look here again.",
+    };
+    const when = (t) => { const d = new Date(t), n = new Date(), h = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }); return (d.toDateString() === n.toDateString() ? "today" : d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })) + " at " + h; };
+    const box = document.createElement("div"); let open = false;
+    const joined = () => nsKeys(ROOT + "h:" + rget("active") + ":push:").some((k) => { try { return !!JSON.parse(localStorage.getItem(k)).webhook_id; } catch (e) { return false; } });
+    const look = async () => {
+      let s; try { s = await P.alerts(); } catch (e) { return; }
+      const bad = s.problem || (joined() ? "" : "join"), had = document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.a : "";
+      box.innerHTML = `<button class="bhx-b" type="button" data-a="reach" aria-expanded="${open || !!bad}">Alerts on this phone<small${bad ? ` class="bad"` : ""}>${bad === "quiet" ? "Silent" : bad === "battery" ? "May be late" : bad ? "Not working" : "On"}</small></button>
+        ${bad ? `<p class="bhx-note">${WHY[bad] || WHY.off}</p>` : open ? `<p class="bhx-note">Nothing on this phone is blocking them. ${s.last ? `The last one showed ${when(s.last)}.` : "None has shown here yet."} To try one, open Alerts &amp; automations and press Send a test.</p>` : ""}
+        ${s.problem ? `<button class="bhx-b go" type="button" data-a="fix">Open phone settings</button>` : ""}`;
+      const b = box.querySelector("[data-a=reach]"), f = box.querySelector("[data-a=fix]");
+      b.onclick = (e) => { e.stopPropagation(); open = !open; look(); };
+      if (f) f.onclick = (e) => { e.stopPropagation(); P.settings().catch(() => {}); };
+      const again = had && box.querySelector(`[data-a="${had}"]`); if (again) again.focus();
+    };
+    const back = () => { if (!wrap.isConnected) return document.removeEventListener("visibilitychange", back); if (document.visibilityState === "visible") look(); };
+    document.addEventListener("visibilitychange", back); // back from the phone's settings: look again
+    const first = wrap.querySelector("[data-a=out]"); first.before(box); look();
+  }
   let webAlerts = null; // set when this iPhone can have alerts but hasn't got them yet
   function homeSheet() {
     const list = homes(), act = rget("active");
@@ -184,7 +241,7 @@
       ${webAlerts ? `<button class="bhx-b" type="button" data-a="alerts">Allow alerts on this iPhone</button>` : ""}
       <button class="bhx-b out" type="button" data-a="out">Sign out of this home</button>
       <button class="bhx-b" type="button" data-a="close">Close</button></div>`;
-    document.body.appendChild(wrap);
+    document.body.appendChild(wrap); alertsCheck(wrap); lockSwitch(wrap);
     const close = () => wrap.remove();
     wrap.addEventListener("click", (e) => {
       if (e.target === wrap) return close();
