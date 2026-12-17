@@ -113,7 +113,7 @@
   function showProblem(title, body, extra, autoRetry) {
     const el = screen(`<p><b>${esc(title)}</b></p><p>${body}</p>${extra || ""}
       <button id="bh-retry" type="button">Try again</button>
-      <button id="bh-out" class="ghost" type="button">${GEN ? "Your homes / sign out" : "Change home / sign out"}</button>`);
+      <button id="bh-out" class="ghost" type="button">${GEN ? "Settings" : "Change home / sign out"}</button>`);
     el.querySelector("#bh-retry").onclick = () => location.reload();
     el.querySelector("#bh-out").onclick = GEN ? homeSheet : signOut;
     if (autoRetry) {
@@ -232,8 +232,8 @@
   let webAlerts = null; // set when this iPhone can have alerts but hasn't got them yet
   function homeSheet() {
     const list = homes(), act = rget("active");
-    const wrap = document.createElement("div"); wrap.className = "bhx"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-label", "Your homes");
-    wrap.innerHTML = `<div class="bhx-card"><h2>Your homes</h2>
+    const wrap = document.createElement("div"); wrap.className = "bhx"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-label", "Settings");
+    wrap.innerHTML = `<div class="bhx-card"><h2>Settings</h2>
       ${list.length > 1 ? `<button class="bhx-b go" type="button" data-a="all">All homes overview</button>` : ""}
       ${list.filter((h) => h.id !== act).map((h) => `<button class="bhx-b" type="button" data-open="${esc(h.id)}">Switch to ${esc(h.name || codeOf(h.url))}</button>`).join("")}
       <button class="bhx-b" type="button" data-a="add">+ Add a home</button>
@@ -801,7 +801,7 @@
       const bar = document.querySelector("header.bar");
       if (bar) {
         const b = document.createElement("button");
-        b.type = "button"; b.className = "btn bh-gear"; b.textContent = "⚙"; b.title = GEN ? "Your homes" : "Sign out or change home"; b.setAttribute("aria-label", GEN ? "Your homes" : "Sign out or change home");
+        b.type = "button"; b.className = "btn bh-gear"; b.textContent = "⚙"; b.title = GEN ? "Settings" : "Sign out or change home"; b.setAttribute("aria-label", GEN ? "Settings" : "Sign out or change home");
         b.onclick = GEN ? homeSheet : signOut; bar.insertBefore(b, bar.firstChild);
       }
     }, { once: true });
