@@ -811,7 +811,7 @@
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkConn(); });
     setInterval(() => { if (document.visibilityState === "visible") checkConn(); }, 30000);
     HAWS.subscribeEntities(conn, (ents) => {
-      hass.states = ents;
+      hass.states = ents; isLet = "input_boolean.guests_staying" in ents;
       if (!started) { started = true; document.body.appendChild(el); setTimeout(() => { setupPush(hass, base, conn); setupWebPush(hass, base, conn); setupPeople(hass, base, conn); }, 4000); }
       el.hass = { ...hass };
     });
@@ -968,6 +968,31 @@
       };
     }
   }
+
+  // ---------- a new version without closing the app (Matt, 16-17 Dec 2026) ----------
+  // This page is read once, when the app starts. When somebody comes back to the app it asks Huso which version is the newest,
+  // and loads itself again if there is a newer one. Never while something is being filled in: then it waits for the next time.
+  // Once per version, so it can't go round in circles. Huso Home only: a holiday let's tablet and wall screens are left alone.
+  let isLet = false;
+  const MINE = (/core\.js\?v=([0-9a-z]+)/.exec((document.currentScript && document.currentScript.src) || "") || [])[1];
+  function keepFresh() {
+    if (!GEN || HOME.wall || !MINE) return;
+    const filling = () => !!document.querySelector(".bhp,.ba-sheet,.bq-sheet,.bx-sheet,#bh-shell input[type=password]") ||
+      [...document.querySelectorAll("input,textarea")].some((e) => !/^(checkbox|radio|button|range|hidden)$/.test(e.type) && (e === document.activeElement || e.value !== e.defaultValue));
+    const ok = () => document.visibilityState === "visible" && !isLet && !/[?&](code|auth_callback)=/.test(location.search) && !filling();
+    let asking = false;
+    document.addEventListener("visibilitychange", async () => {
+      if (asking || !ok()) return;
+      asking = true;
+      try {
+        const r = await fetch(location.pathname, { cache: "no-store" });
+        const v = r.ok && (/core\.js\?v=([0-9a-z]+)/.exec(await r.text()) || [])[1];
+        if (v && v !== MINE && ok() && sessionStorage.getItem("huso:loaded-for") !== v) { sessionStorage.setItem("huso:loaded-for", v); location.reload(); }
+      } catch (e) { /* offline, or no storage: next time */ }
+      asking = false;
+    });
+  }
+  keepFresh();
 
   // Wall screens: hide the phone/tablet bars and keep the screen on
   if (HOME.wall) {
