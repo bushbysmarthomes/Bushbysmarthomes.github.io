@@ -31,9 +31,11 @@
   const loadTokens = async () => { try { return JSON.parse(store.get("tokens") || "null"); } catch (e) { return null; } };
 
   // ---------- shell screens (sign-in, loading, problems) ----------
+  const FONT = new URL("fonts/nunito-sans-latin-wght.woff2", document.currentScript ? document.currentScript.src : location.href).href;
   const css = `
+  @font-face{font-family:"Nunito Sans";src:url("${FONT}") format("woff2");font-weight:200 1000;font-display:swap}
   :root{--bg:#0F1B2D;--card:#16263D;--fg:#F4EFE6;--muted:#B4BCC8;--teal:#F2B33D;--line:rgba(244,239,230,.12)}
-  html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:16px/1.45 "Nunito Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
   .bh-shell{min-height:100%;display:grid;place-items:center;padding:24px 16px;box-sizing:border-box}
   .bh-card{width:100%;max-width:420px;display:grid;gap:16px;text-align:center}
   .bh-card img{width:96px;height:96px;margin:0 auto;border-radius:22px}
@@ -141,10 +143,10 @@
   // ---------- several homes (shared app only) ----------
   const LIGHT = `
   .bhx{position:fixed;inset:0;z-index:60;background:rgba(11,31,51,.45);display:flex;align-items:flex-end;justify-content:center}
-  .bhx-card{width:100%;max-width:520px;max-height:100%;overflow-y:auto;background:#F8F5EF;color:#0F1B2D;border-radius:18px 18px 0 0;padding:16px 16px calc(env(safe-area-inset-bottom,0px) + 16px);box-sizing:border-box;font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .bhx-card{width:100%;max-width:520px;max-height:100%;overflow-y:auto;background:#F8F5EF;color:#0F1B2D;border-radius:18px 18px 0 0;padding:16px 16px calc(env(safe-area-inset-bottom,0px) + 16px);box-sizing:border-box;font:15px/1.4 "Nunito Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
   @media (min-width:700px){.bhx{align-items:center}.bhx-card{border-radius:18px}}
   .bhx-card h2{margin:0 0 10px;font-size:20px}
-  .bhx-b{display:flex;align-items:center;gap:12px;width:100%;min-height:50px;padding:0 12px;margin:0 0 6px;border:1px solid #E6DCCB;border-radius:12px;background:#fff;color:#0F1B2D;font:600 15px system-ui,sans-serif;text-align:left;cursor:pointer;box-sizing:border-box}
+  .bhx-b{display:flex;align-items:center;gap:12px;width:100%;min-height:50px;padding:0 12px;margin:0 0 6px;border:1px solid #E6DCCB;border-radius:12px;background:#fff;color:#0F1B2D;font:600 15px "Nunito Sans",system-ui,sans-serif;text-align:left;cursor:pointer;box-sizing:border-box}
   .bhx-b small{margin-left:auto;color:#5A6472;font-weight:500}
   .bhx-b.go{background:#13294B;border-color:#13294B;color:#fff}
   .bhx-b.out{color:#A3261C}
@@ -152,7 +154,7 @@
   .bhx-b small.bad{color:#A3261C;font-weight:700}
   .bhx-note{margin:-1px 4px 10px;color:#5A6472;font-size:14px}
   .bhx-b:focus-visible{outline:3px solid #13294B;outline-offset:2px}
-  .bho{min-height:100%;background:#F8F5EF;color:#0F1B2D;font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:calc(env(safe-area-inset-top,0px) + 22px) 20px calc(env(safe-area-inset-bottom,0px) + 28px);box-sizing:border-box}
+  .bho{min-height:100%;background:#F8F5EF;color:#0F1B2D;font:16px/1.45 "Nunito Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:calc(env(safe-area-inset-top,0px) + 22px) 20px calc(env(safe-area-inset-bottom,0px) + 28px);box-sizing:border-box}
   .bho-in{max-width:680px;margin:0 auto}
   .bho-head{display:flex;align-items:center;gap:12px}
   .bho-head img{width:36px;height:36px;border-radius:9px}
@@ -171,35 +173,66 @@
   .bho-line.warn::before{background:#D9A21B}.bho-line.bad::before{background:#C0392B}.bho-line.off::before{background:#A9B5BE}
   .bho-line.bad{color:#A3261C}.bho-line.warn{color:#7A5200}.bho-line.off{color:#5A6472;font-weight:500}
   .bho-chips{grid-column:1;color:#5A6472;font-size:14.5px}
-  .bho-add{display:block;margin:18px auto 0;background:none;border:0;color:#13294B;font:600 15px system-ui,sans-serif;padding:10px;cursor:pointer}
+  .bho-add{display:block;margin:18px auto 0;background:none;border:0;color:#13294B;font:600 15px "Nunito Sans",system-ui,sans-serif;padding:10px;cursor:pointer}
   .bho-foot{color:#8A99A6;font-size:13px;text-align:center;margin:6px 0 0}`;
-  if (GEN) { const s2 = document.createElement("style"); s2.textContent = LIGHT; document.head.appendChild(s2); }
+  const PAGE = `
+  .bhs{display:block;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;background:#F8F5EF;color:#0F1B2D;font:16px/1.4 "Nunito Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .bhs-in{max-width:560px;margin:0 auto;padding:0 16px calc(env(safe-area-inset-bottom,0px) + 28px)}
+  .bhs-h{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:12px;background:#F8F5EF;padding:calc(env(safe-area-inset-top,0px) + 14px) 0 12px;border-bottom:1px solid #E6DCCB}
+  .bhs-h h2{flex:1;min-width:0;margin:0;font-size:24px;font-weight:800;line-height:1.2;letter-spacing:-.01em}
+  .bhs-x{font:inherit;flex:none;width:44px;height:44px;display:grid;place-items:center;padding:0;border:1.5px solid #E6DCCB;border-radius:12px;background:#fff;color:#0F1B2D;cursor:pointer}
+  .bhs-g h3{margin:18px 2px 8px;font-size:17px;font-weight:800;line-height:1.3}
+  .bhs-l{background:#fff;border:1px solid #E6DCCB;border-radius:14px;overflow:hidden}
+  .bhs-i{border-top:1px solid #EFE8DB;margin-top:-1px}
+  .bhs-box{display:contents}
+  .bhs-r{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:8px 14px;border:0;background:none;color:inherit;font:inherit;text-align:left;box-sizing:border-box}
+  button.bhs-r{cursor:pointer}
+  button.bhs-r:active{background:#F4EFE6}
+  .bhs-r b{flex:0 1 auto;min-width:0;font-weight:700;overflow-wrap:anywhere}
+  .bhs-r small{margin-left:auto;flex:0 1 auto;max-width:55%;text-align:right;font-size:14.5px;color:#5A6472;overflow-wrap:anywhere}
+  .bhs-r small.bad{color:#A3261C;font-weight:700}
+  .bhs-r svg{flex:none;color:#6B7684}
+  .bhs-r[aria-expanded=true] svg{transform:rotate(90deg)}
+  .bhs-p{padding:0 14px 12px}
+  .bhs-p p{margin:0 0 10px;color:#5A6472;font-size:14.5px}
+  .bhs-p .bhx-b:last-child{margin-bottom:0}
+  .bhs-out{width:100%;min-height:52px;margin:22px 0 0;border:1.5px solid #E3C4BD;border-radius:14px;background:#fff;color:#A3261C;font:800 16px "Nunito Sans",system-ui,sans-serif;cursor:pointer}
+  .bhs :is(.bhs-x,.bhs-out):focus-visible{outline:3px solid #13294B;outline-offset:2px}
+  .bhs-r:focus-visible{outline:3px solid #13294B;outline-offset:-3px;border-radius:13px}`;
+  if (GEN) { const s2 = document.createElement("style"); s2.textContent = LIGHT + PAGE; document.head.appendChild(s2); }
   const go = (q) => location.replace(location.pathname + q);
   // Android app 0.11 (17 Dec 2026): the phone's fingerprint, face or PIN before Huso opens, and not on a WiFi the person
   // calls home (Matt, 17 Dec). The app does the locking itself and asks before it gets any weaker; the page only shows the switches.
   const appLock = () => { const C = window.Capacitor; return !HOME.wall && C && C.isPluginAvailable && C.isPluginAvailable("HusoLock") ? C.Plugins.HusoLock : null; };
+  const CHEV = `<svg width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 1l6 6-6 6"/></svg>`;
+  // One line of the Settings page: what it is, what it's set to now, and a tap opens it (Matt's one-line rule).
+  const setRow = (a, name, say, more = "") => `<button class="bhs-r" type="button" data-a="${a}"${more}><b>${name}</b><small>${say}</small>${CHEV}</button>`;
+  const inGroup = (wrap, id, box, first) => { const g = wrap.querySelector(`[data-g=${id}]`), l = g.querySelector(".bhs-l"); box.className = "bhs-box"; if (!box.isConnected) first ? l.prepend(box) : l.append(box); g.hidden = false; };
   function lockSwitch(wrap) {
     const L = appLock(); if (!L) return;
-    const box = document.createElement("div"), PIN = "Your phone's PIN works too.";
+    const box = document.createElement("div"), PIN = "Your phone's PIN works too."; let open = "";
     const list = (a) => a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1];
     const act = async (b, f) => {
       const all = box.querySelectorAll("button"); all.forEach((x) => { x.disabled = true; });
       let n; try { n = await f(); } catch (x) { n = { ...await L.status(), problem: "That didn't work. Close Huso, open it and try again." }; }
-      show(n); const again = box.querySelector(`[data-a="${b}"]`) || box.querySelector("button"); if (again) again.focus();
+      show(n, b);
     };
-    const show = (st) => {
-      const at = st.homes || [];
-      box.innerHTML = `<button class="bhx-b" type="button" data-a="lock" role="switch" aria-checked="${!!st.on}">Unlock with fingerprint or face<small>${st.on ? "On" : "Off"}</small></button>
-        ${st.on && st.homes ? `<button class="bhx-b" type="button" data-a="wifi">Don't ask on this WiFi</button>` : ""}
-        ${st.on && at.length ? `<button class="bhx-b" type="button" data-a="every">Ask on every WiFi</button>` : ""}
-        <p class="bhx-note" role="status"></p>`;
-      const p = box.querySelector("p"); p.textContent = st.problem || (!st.on ? "" : at.length ? `Huso doesn't ask on ${list(at)}. Anywhere else it asks after 5 minutes away, and whenever it's been closed. ${PIN}` : `Huso asks after 5 minutes away, and whenever it's been closed. ${PIN}`); p.hidden = !p.textContent;
-      box.querySelector("[data-a=lock]").onclick = (e) => { e.stopPropagation(); act("lock", () => L.set({ on: !st.on })); };
-      const w = box.querySelector("[data-a=wifi]"), v = box.querySelector("[data-a=every]");
-      if (w) w.onclick = (e) => { e.stopPropagation(); act("wifi", async () => { const n = await L.wifi({ here: true }); return n.name && at.includes(n.name) ? { ...n, problem: `${n.name} is already on the list. Huso doesn't ask there.` } : n; }); };
-      if (v) v.onclick = (e) => { e.stopPropagation(); act("wifi", () => L.wifi({ here: false })); };
+    const show = (st, focus) => {
+      const at = st.homes || [], wifi = st.on && st.homes; if (open === "wifi" && !wifi) open = "lock";
+      const tell = (own) => (st.problem ? `<p role="status">${esc(st.problem)}</p>` : `<p>${own}</p>`);
+      box.innerHTML = `<div class="bhs-i">${setRow("lock", "Fingerprint or face", st.on ? "On" : "Off", ` aria-expanded="${open === "lock"}"`)}${open === "lock" ? `<div class="bhs-p">${tell(`${st.on ? "Huso asks after 5 minutes away, and whenever it's been closed." : "Huso can ask for your fingerprint or face before it opens on this phone."} ${PIN}`)}
+          <button class="bhx-b${st.on ? "" : " go"}" type="button" data-a="lockset">${st.on ? "Switch off" : "Switch on"}</button></div>` : ""}</div>
+        ${wifi ? `<div class="bhs-i">${setRow("wifi", "On home WiFi", at.length ? "Doesn't ask" : "Asks", ` aria-expanded="${open === "wifi"}"`)}${open === "wifi" ? `<div class="bhs-p">${tell(at.length ? `Huso doesn't ask on ${esc(list(at))}. Anywhere else it asks after 5 minutes away, and whenever it's been closed.` : "Huso can open without asking while this phone is on your home WiFi.")}
+          <button class="bhx-b" type="button" data-a="wifiadd">Don't ask on this WiFi</button>${at.length ? `<button class="bhx-b" type="button" data-a="every">Ask on every WiFi</button>` : ""}</div>` : ""}</div>` : ""}`;
+      const on = (a, f) => { const b = box.querySelector(`[data-a=${a}]`); if (b) b.onclick = (e) => { e.stopPropagation(); f(); }; };
+      const turn = (a) => on(a, () => { open = open === a ? "" : a; show({ ...st, problem: "" }, a); });
+      turn("lock"); turn("wifi");
+      on("lockset", () => act("lockset", () => L.set({ on: !st.on })));
+      on("wifiadd", () => act("wifiadd", async () => { const n = await L.wifi({ here: true }); return n.name && at.includes(n.name) ? { ...n, problem: `${n.name} is already on the list. Huso doesn't ask there.` } : n; }));
+      on("every", () => act("wifiadd", () => L.wifi({ here: false })));
+      if (focus) (box.querySelector(`[data-a=${focus}]`) || box.querySelector("button")).focus();
     };
-    L.status().then((s) => { show(s); wrap.querySelector("[data-a=out]").before(box); }).catch(() => {});
+    L.status().then((s) => { show(s); inGroup(wrap, "you", box); }).catch(() => {});
   }
   // Android app 0.12 (17 Dec 2026): do alerts get through on this phone? Looks at the phone's own settings, and says when one last showed.
   function alertsCheck(wrap) {
@@ -217,9 +250,10 @@
     const look = async () => {
       let s; try { s = await P.alerts(); } catch (e) { return; }
       const bad = s.problem || (joined() ? "" : "join"), had = document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.a : "";
-      box.innerHTML = `<button class="bhx-b" type="button" data-a="reach" aria-expanded="${open || !!bad}">Alerts on this phone<small${bad ? ` class="bad"` : ""}>${bad === "quiet" ? "Silent" : bad === "battery" ? "May be late" : bad ? "Not working" : "On"}</small></button>
-        ${bad ? `<p class="bhx-note">${WHY[bad] || WHY.off}</p>` : open ? `<p class="bhx-note">Nothing on this phone is blocking them. ${s.last ? `The last one showed ${when(s.last)}.` : "None has shown here yet."} To try one, open Alerts &amp; automations and press Send a test.</p>` : ""}
-        ${s.problem ? `<button class="bhx-b go" type="button" data-a="fix">Open phone settings</button>` : ""}`;
+      const word = bad === "quiet" ? "Silent" : bad === "battery" ? "May be late" : bad ? "Not working" : "On";
+      box.innerHTML = `<div class="bhs-i">${setRow("reach", "Alerts on this phone", word, ` aria-expanded="${open || !!bad}"`).replace("<small>", bad ? `<small class="bad">` : "<small>")}<div class="bhs-p"${bad || open ? "" : " hidden"}>
+        ${bad ? `<p>${WHY[bad] || WHY.off}</p>` : open ? `<p>Nothing on this phone is blocking them. ${s.last ? `The last one showed ${when(s.last)}.` : "None has shown here yet."} To try one, open Alerts &amp; automations and press Send a test.</p>` : ""}
+        ${s.problem ? `<button class="bhx-b go" type="button" data-a="fix">Open phone settings</button>` : ""}</div></div>`; inGroup(wrap, "phone", box);
       const b = box.querySelector("[data-a=reach]"), f = box.querySelector("[data-a=fix]");
       b.onclick = (e) => { e.stopPropagation(); open = !open; look(); };
       if (f) f.onclick = (e) => { e.stopPropagation(); P.settings().catch(() => {}); };
@@ -227,31 +261,55 @@
     };
     const back = () => { if (!wrap.isConnected) return document.removeEventListener("visibilitychange", back); if (document.visibilityState === "visible") look(); };
     document.addEventListener("visibilitychange", back); // back from the phone's settings: look again
-    const first = wrap.querySelector("[data-a=out]"); first.before(box); look();
+    look();
   }
   let webAlerts = null; // set when this iPhone can have alerts but hasn't got them yet
+  // The Settings page (Matt's five groups, agreed 16 and 17 Dec 2026). A group with nothing in it isn't shown. Signing out is alone
+  // at the end, never beside the way out of the page. It also opens from the "Can't reach your home" screen: then only what works there shows.
+  const alertsPage = () => { const A = window.__bushbyAutomations, b = document.querySelector(".ba-open"); return A && A.open && b && !b.classList.contains("ba-barred") ? A : null; };
+  function alertsOn(A) {
+    try {
+      const S = window.__bushby.hass().states, kind = (k) => (A.STD.find((t) => t.key === k) || {}).kind;
+      const n = Object.keys(S).filter((i) => i.startsWith("automation.") && S[i].state === "on" && /^bushby_std_/.test(S[i].attributes.id || "") && kind(S[i].attributes.id.slice(11).split("__")[0]) === "alert").length;
+      return n ? `${n} ${n === 1 ? "alert" : "alerts"} on` : "No alerts on";
+    } catch (e) { return ""; }
+  }
+  async function appVersion() {
+    const C = window.Capacitor, d = /v=(\d{4})(\d\d)(\d\d)/.exec(MYTAG) || [], day = d[1] ? new Date(+d[1], d[2] - 1, +d[3]).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
+    let v = ""; try { if (C && C.isNativePlatform && C.isNativePlatform()) v = (await C.Plugins.App.getInfo()).version || ""; } catch (e) {}
+    return [v, day].filter(Boolean).join(", ");
+  }
+  const MYTAG = (document.currentScript && document.currentScript.src) || "";
   function homeSheet() {
-    const list = homes(), act = rget("active");
-    const wrap = document.createElement("div"); wrap.className = "bhx"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-label", "Settings");
-    wrap.innerHTML = `<div class="bhx-card"><h2>Settings</h2>
-      ${list.length > 1 ? `<button class="bhx-b go" type="button" data-a="all">All homes overview</button>` : ""}
-      ${list.filter((h) => h.id !== act).map((h) => `<button class="bhx-b" type="button" data-open="${esc(h.id)}">Switch to ${esc(h.name || codeOf(h.url))}</button>`).join("")}
-      <button class="bhx-b" type="button" data-a="add">+ Add a home</button>
-      ${peopleHome ? `<button class="bhx-b" type="button" data-a="people">People in this home</button>` : ""}
-      ${webAlerts ? `<button class="bhx-b" type="button" data-a="alerts">Allow alerts on this iPhone</button>` : ""}
-      <button class="bhx-b out" type="button" data-a="out">Sign out of this home</button>
-      <button class="bhx-b" type="button" data-a="close">Close</button></div>`;
+    if (document.querySelector(".bhs")) return;
+    const list = homes(), act = rget("active"), A = alertsPage(), from = document.activeElement;
+    const item = (html) => `<div class="bhs-i">${html}</div>`, nm = (h) => esc(h.name || codeOf(h.url));
+    const group = (id, title, rows) => `<section class="bhs-g" data-g="${id}"${rows.length ? "" : " hidden"}><h3>${title}</h3><div class="bhs-l">${rows.map(item).join("")}</div></section>`;
+    const wrap = document.createElement("div"); wrap.className = "bhx bhs"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true"); wrap.setAttribute("aria-label", "Settings");
+    wrap.innerHTML = `<div class="bhs-in"><div class="bhs-h"><h2>Settings</h2><button class="bhs-x" type="button" data-a="close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l12 12M14 2L2 14"/></svg></button></div>
+      ${group("you", "You", peopleHome ? [setRow("pw", "Password", "Change")] : [])}
+      ${group("phone", "This phone", webAlerts ? [setRow("alerts", "Alerts on this iPhone", "Off")] : [])}
+      ${group("home", "This home", [peopleHome && setRow("people", "People", ""), A && setRow("auto", "Alerts &amp; automations", alertsOn(A))].filter(Boolean))}
+      ${group("homes", "Your homes", [...list.map((h) => h.id === act ? `<div class="bhs-r"><b>${nm(h)}</b><small>This home</small></div>` : setRow("open", nm(h), "Switch", ` data-open="${esc(h.id)}"`)), list.length > 1 && setRow("all", "All homes", ""), setRow("add", "Add a home", "")].filter(Boolean))}
+      ${group("about", "About", [`<div class="bhs-r"><b>App version</b><small data-ver></small></div>`])}
+      <button class="bhs-out" type="button" data-a="out">Sign out of this home</button></div>`;
     document.body.appendChild(wrap); alertsCheck(wrap); lockSwitch(wrap);
-    const close = () => wrap.remove();
+    const count = () => { const b = wrap.querySelector("[data-a=people] small"); if (b) peopleCount().then((n) => { b.textContent = n || ""; }).catch(() => {}); };
+    count(); appVersion().then((v) => { wrap.querySelector("[data-ver]").textContent = v; });
+    const close = () => { wrap.remove(); document.removeEventListener("keydown", esck); if (from && from.isConnected) from.focus(); };
+    const esck = (e) => { if (!wrap.isConnected) return document.removeEventListener("keydown", esck); if (e.key === "Escape" && ![...document.querySelectorAll(".bhx")].some((x) => x !== wrap)) close(); };
+    document.addEventListener("keydown", esck);
+    const back = (a) => () => { if (!wrap.isConnected) return; count(); const b = wrap.querySelector(`[data-a=${a}]`); if (b) b.focus(); };
     wrap.addEventListener("click", (e) => {
-      if (e.target === wrap) return close();
       const b = e.target.closest("button"); if (!b) return;
       if (b.dataset.open) { rset("active", b.dataset.open); return go("?home=" + encodeURIComponent(b.dataset.open)); }
       const a = b.dataset.a;
-      if (a === "all") go("?view=homes"); else if (a === "add") go("?view=add"); else if (a === "out") { close(); signOut(); }
-      else if (a === "people") { close(); peopleSheet(); }
-      else if (a === "alerts") { close(); webAlerts(); } else close();
+      if (a === "all") go("?view=homes"); else if (a === "add") go("?view=add"); else if (a === "out") signOut();
+      else if (a === "people") peopleSheet("", back("people")); else if (a === "pw") peopleSheet("own", back("pw"));
+      else if (a === "auto") { close(); A.open("alert"); }
+      else if (a === "alerts") { close(); webAlerts(); } else if (a === "close") close();
     });
+    wrap.querySelector(".bhs-x").focus({ preventScroll: true });
   }
 
   // The overview: one card per home with what needs attention. Each home is read once (states only) and then
@@ -522,10 +580,10 @@
   .bhp p{margin:0 0 12px}.bhp .sub{color:#5A6472;font-size:14px}
   .bhp-row{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 12px;margin:0 0 6px;border:1px solid #E6DCCB;border-radius:12px;background:#fff;box-sizing:border-box}
   .bhp-row div{flex:1;min-width:0;overflow-wrap:anywhere}.bhp-row b{display:block;font-weight:650}.bhp-row small{color:#5A6472;font-size:13.5px}
-  .bhp-row button{flex:none;min-height:44px;padding:0 12px;border:1px solid #E6DCCB;border-radius:10px;background:#fff;color:#A3261C;font:600 14px system-ui,sans-serif;cursor:pointer}
+  .bhp-row button{flex:none;min-height:44px;padding:0 12px;border:1px solid #E6DCCB;border-radius:10px;background:#fff;color:#A3261C;font:600 14px "Nunito Sans",system-ui,sans-serif;cursor:pointer}
   .bhp-row button.ok{color:#13294B}
   .bhp label{display:block;margin:0 0 12px;font-weight:600}
-  .bhp input{display:block;width:100%;min-height:48px;margin-top:5px;padding:0 12px;border:1px solid #CFC4B0;border-radius:10px;background:#fff;color:#0F1B2D;font:16px system-ui,sans-serif;box-sizing:border-box}
+  .bhp input{display:block;width:100%;min-height:48px;margin-top:5px;padding:0 12px;border:1px solid #CFC4B0;border-radius:10px;background:#fff;color:#0F1B2D;font:16px "Nunito Sans",system-ui,sans-serif;box-sizing:border-box}
   .bhp .bh-pw{display:block;position:relative}.bhp .bh-pw input{padding-right:52px}
   .bhp .bh-eye{position:absolute;right:2px;bottom:2px;width:44px;height:44px;margin:0;padding:0;border:0;background:none;color:#13294B;display:grid;place-items:center;cursor:pointer}
   .bhp :is(button,input):focus-visible{outline:3px solid #13294B;outline-offset:2px}
@@ -533,19 +591,22 @@
   .bhp ol{margin:0 0 14px;padding-left:22px}.bhp li{margin:0 0 8px;overflow-wrap:anywhere}`;
   const signInName = (n) => String(n || "").trim().split(/\s+/)[0].toLowerCase().replace(/æ/g, "ae").replace(/ø/g, "o").replace(/å/g, "a").replace(/ß/g, "ss").normalize("NFD").replace(/[^a-z0-9]/g, "") || "person";
   const isSupport = (u) => /support/i.test(u.name + " " + u.username) && /huso|bushby/i.test(u.name + " " + u.username);
-  function peopleSheet() {
+  const signIns = (l) => l.filter((u) => !u.system_generated && u.username);
+  const peopleCount = async () => (peopleHome ? signIns(await peopleHome.conn.sendMessagePromise({ type: "config/auth/list" })).filter((u) => !isSupport(u)).length : 0);
+  function peopleSheet(at, after) {
     const { conn, base, me } = peopleHome;
     if (!document.getElementById("bhp-css")) { const s = document.createElement("style"); s.id = "bhp-css"; s.textContent = PPL_CSS; document.head.appendChild(s); }
     const wrap = document.createElement("div"); wrap.className = "bhx"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-label", "People in this home");
     wrap.innerHTML = `<div class="bhx-card bhp"></div>`; document.body.appendChild(wrap);
     const card = wrap.firstChild, q = (s) => card.querySelector(s); let busy = false, users = [], persons = [];
-    const close = () => { if (!busy) wrap.remove(); };
+    const close = () => { if (!busy) { wrap.remove(); if (after) after(); } };
     wrap.addEventListener("click", (e) => { if (e.target === wrap && !q("input")) close(); });
-    wrap.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+    wrap.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } });
     const ws = (m) => Promise.race([conn.sendMessagePromise(m), new Promise((_, r) => setTimeout(() => r({ code: "timeout" }), 15000))]);
-    const show = (html) => { card.innerHTML = html; card.scrollTop = 0; };
+    card.tabIndex = -1; card.style.outline = "none";
+    const show = (html) => { card.innerHTML = html; card.scrollTop = 0; if (!card.contains(document.activeElement)) card.focus({ preventScroll: true }); };
     const read = async () => {
-      users = (await ws({ type: "config/auth/list" })).filter((u) => !u.system_generated && u.username);
+      users = signIns(await ws({ type: "config/auth/list" }));
       persons = (await ws({ type: "person/list" })).storage || [];
     };
     const nameOf = (u) => ((persons.find((p) => p.user_id === u.id) || {}).name) || u.name || u.username;
@@ -554,11 +615,12 @@
     const maySet = (u) => !!me.is_owner && u.id !== me.id && !isSupport(u); // the hub lets only the home's owner set someone else's password
 
     async function list(note) {
-      show(`<h2>People in this home</h2><p class="sub">One moment…</p>`);
+      show(`<h2>${at === "own" ? "Change your password" : "People in this home"}</h2><p class="sub">One moment…</p>`);
       try { await read(); } catch (e) {
-        show(`<h2>People in this home</h2><p>Couldn't reach your home just now.</p><button class="bhx-b go" type="button" data-a="again">Try again</button><button class="bhx-b" type="button" data-a="close">Close</button>`);
+        show(`<h2>${at === "own" ? "Change your password" : "People in this home"}</h2><p>Couldn't reach your home just now.</p><button class="bhx-b go" type="button" data-a="again">Try again</button><button class="bhx-b" type="button" data-a="close">Close</button>`);
         q("[data-a=again]").onclick = () => list(); q("[data-a=close]").onclick = close; return;
       }
+      const mine = at === "own" && users.find((u) => u.id === me.id); if (mine) return newPassword(mine);
       const order = (u) => (u.id === me.id ? 0 : isSupport(u) ? 2 : 1);
       const rows = [...users].sort((a, b) => order(a) - order(b) || nameOf(a).localeCompare(nameOf(b)));
       show(`<h2>People in this home</h2>${note ? `<p role="status">${esc(note)}</p>` : `<p class="sub">Everyone here has their own sign-in for Huso.</p>`}
@@ -660,7 +722,7 @@
         <div class="err" role="alert"></div>
         <button class="bhx-b go" type="button" data-a="save">Save</button><button class="bhx-b" type="button" data-a="back">Cancel</button>`);
       eyes();
-      q("[data-a=back]").onclick = () => { if (!busy) (own ? list() : person(u)); };
+      q("[data-a=back]").onclick = () => { if (!busy) (own ? (at === "own" ? close() : list()) : person(u)); };
       const save = async () => {
         if (busy) return;
         const p0 = own ? q("#bhp-p0").value : "", p1 = q("#bhp-p1").value, p2 = q("#bhp-p2").value, er = (m, f) => { q(".err").textContent = m; if (f) q(f).focus(); };
@@ -678,6 +740,7 @@
           return c === "invalid_current_password" ? er("That isn't the password you use now.", "#bhp-p0") : er(c === "timeout" || !c ? "Lost touch with your home. Try signing in with the new password before trying again." : "Couldn't change it just now. Nothing was changed. Please try again.");
         }
         busy = false; card.querySelectorAll("input").forEach((i) => (i.value = ""));
+        if (own && at === "own") { show(`<h2>Your password is changed</h2><p>Use the new one the next time Huso asks you to sign in.</p><button class="bhx-b go" type="button" data-a="done">Done</button>`); const d = q("[data-a=done]"); d.onclick = close; return d.focus(); }
         list(own ? "Your password is changed." : `${name} has a new password. They sign in as ${u.username}.`);
       };
       q("[data-a=save]").onclick = save; q("#bhp-p2").onkeydown = (e) => { if (e.key === "Enter") save(); };
