@@ -201,9 +201,47 @@
   .bhs-r:focus-visible{outline:3px solid #13294B;outline-offset:-3px;border-radius:13px}`;
   if (GEN) { const s2 = document.createElement("style"); s2.textContent = LIGHT + PAGE; document.head.appendChild(s2); }
   const go = (q) => location.replace(location.pathname + q);
+  const appLock = () => { const C = window.Capacitor; return !HOME.wall && C && C.isPluginAvailable && C.isPluginAvailable("HusoLock") ? C.Plugins.HusoLock : null; };
+  // The phone draws its clock and icons over our page, but picks their colour from its own dark mode, so they could be white on cream.
+  // Look at what is really behind them (top and bottom of the screen) and tell the phone. Only where our page runs under them.
+  (() => {
+    const C = window.Capacitor, P = !HOME.wall && C && C.isPluginAvailable && C.isPluginAvailable("SystemBars") ? C.Plugins.SystemBars : null; if (!P) return;
+    const probe = document.createElement("div"); probe.style.cssText = "position:fixed;visibility:hidden;pointer-events:none;top:0;left:0;width:0;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)";
+    const was = {}; let locks = false, seen = true;
+    // how light the screen is at a height, 0 to 1, through anything see-through
+    const light = (y) => {
+      let left = 1, sum = 0;
+      for (const e of document.elementsFromPoint(innerWidth / 2, y)) {
+        if (e.tagName === "CANVAS") return sum + left * (document.body.classList.contains("bzdark") ? 0.1 : 0.8); // the 3D sky
+        const m = /rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)/.exec(getComputedStyle(e).backgroundColor); if (!m) continue;
+        const a = (m[4] === undefined ? 1 : +m[4]) * +getComputedStyle(e).opacity; if (!a) continue;
+        sum += left * a * (0.299 * m[1] + 0.587 * m[2] + 0.114 * m[3]) / 255; left *= 1 - a; if (left < 0.02) return sum;
+      }
+      return sum + left;
+    };
+    const look = () => {
+      if (!document.body || document.visibilityState !== "visible") return;
+      if (!probe.isConnected) document.body.appendChild(probe);
+      const c = getComputedStyle(probe), over = { StatusBar: parseFloat(c.paddingTop), NavigationBar: parseFloat(c.paddingBottom) };
+      const covered = locks && !seen && !document.hasFocus(); // the app's own lock screen is in front, and it's dark
+      for (const bar in over) {
+        if (!(over[bar] > 0)) continue;
+        const style = covered || light(bar === "StatusBar" ? over[bar] / 2 : innerHeight - over[bar] / 2) < 0.5 ? "DARK" : "LIGHT"; // DARK means a dark page: white icons
+        if (was[bar] !== style) { was[bar] = style; P.setStyle({ style, bar }).catch(() => {}); }
+      }
+    };
+    const soon = () => { [60, 350, 900].forEach((t) => setTimeout(look, t)); };
+    const L = appLock(); if (L) L.status().then((st) => { locks = !!st.on; }).catch(() => {});
+    ["pointerdown", "focus"].forEach((e) => addEventListener(e, () => { seen = true; }, true));
+    ["pointerup", "keyup", "focus", "resize", "popstate"].forEach((e) => addEventListener(e, soon, true));
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") return soon();
+      seen = false; if (L) L.status().then((st) => { locks = !!st.on; }).catch(() => {});
+    });
+    setInterval(look, 2000); soon();
+  })();
   // Android app 0.11 (17 Dec 2026): the phone's fingerprint, face or PIN before Huso opens, and not on a WiFi the person
   // calls home (Matt, 17 Dec). The app does the locking itself and asks before it gets any weaker; the page only shows the switches.
-  const appLock = () => { const C = window.Capacitor; return !HOME.wall && C && C.isPluginAvailable && C.isPluginAvailable("HusoLock") ? C.Plugins.HusoLock : null; };
   const CHEV = `<svg width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 1l6 6-6 6"/></svg>`;
   // One line of the Settings page: what it is, what it's set to now, and a tap opens it (Matt's one-line rule).
   const setRow = (a, name, say, more = "") => `<button class="bhs-r" type="button" data-a="${a}"${more}><b>${name}</b><small>${say}</small>${CHEV}</button>`;
