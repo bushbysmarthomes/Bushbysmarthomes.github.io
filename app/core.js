@@ -176,7 +176,7 @@
   .bho-add{display:block;margin:18px auto 0;background:none;border:0;color:#13294B;font:600 15px "Nunito Sans",system-ui,sans-serif;padding:10px;cursor:pointer}
   .bho-foot{color:#8A99A6;font-size:13px;text-align:center;margin:6px 0 0}`;
   const PAGE = `
-  .bhs{display:block;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;background:#F8F5EF;color:#0F1B2D;font:16px/1.4 "Nunito Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .bhs,.bhpw{display:block;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;background:#F8F5EF;color:#0F1B2D;font:16px/1.4 "Nunito Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
   .bhs-in{max-width:560px;margin:0 auto;padding:0 16px calc(env(safe-area-inset-bottom,0px) + 28px)}
   .bhs-h{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:12px;background:#F8F5EF;padding:calc(env(safe-area-inset-top,0px) + 14px) 0 12px;border-bottom:1px solid #E6DCCB}
   .bhs-h h2{flex:1;min-width:0;margin:0;font-size:24px;font-weight:800;line-height:1.2;letter-spacing:-.01em}
@@ -197,7 +197,7 @@
   .bhs-p p{margin:0 0 10px;color:#5A6472;font-size:14.5px}
   .bhs-p .bhx-b:last-child{margin-bottom:0}
   .bhs-out{width:100%;min-height:52px;margin:22px 0 0;border:1.5px solid #E3C4BD;border-radius:14px;background:#fff;color:#A3261C;font:800 16px "Nunito Sans",system-ui,sans-serif;cursor:pointer}
-  .bhs :is(.bhs-x,.bhs-out):focus-visible{outline:3px solid #13294B;outline-offset:2px}
+  :is(.bhs,.bhpw) :is(.bhs-x,.bhs-out):focus-visible{outline:3px solid #13294B;outline-offset:2px}
   .bhs-r:focus-visible{outline:3px solid #13294B;outline-offset:-3px;border-radius:13px}`;
   if (GEN) { const s2 = document.createElement("style"); s2.textContent = LIGHT + PAGE; document.head.appendChild(s2); }
   const go = (q) => location.replace(location.pathname + q);
@@ -312,6 +312,9 @@
       return n ? `${n} ${n === 1 ? "alert" : "alerts"} on` : "No alerts on";
     } catch (e) { return ""; }
   }
+  // What this page is really showing now; "Not known" until the 3D home has loaded, never an old number.
+  const peopleOrHome = () => !!rget("active");
+  const homeVersion = () => { const m = window.__bzModel; return window.__bzEngine ? esc("V" + window.__bzEngine + (m && m.v ? " · " + m.v : "")) : "Not known"; };
   async function appVersion() {
     const C = window.Capacitor, d = /v=(\d{4})(\d\d)(\d\d)/.exec(MYTAG) || [], day = d[1] ? new Date(+d[1], d[2] - 1, +d[3]).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
     let v = ""; try { if (C && C.isNativePlatform && C.isNativePlatform()) v = (await C.Plugins.App.getInfo()).version || ""; } catch (e) {}
@@ -329,7 +332,7 @@
       ${group("phone", "This phone", webAlerts ? [setRow("alerts", "Alerts on this iPhone", "Off")] : [])}
       ${group("home", "This home", [peopleHome && setRow("people", "People", ""), A && setRow("auto", "Alerts &amp; automations", alertsOn(A))].filter(Boolean))}
       ${group("homes", "Your homes", [...list.map((h) => h.id === act ? `<div class="bhs-r"><b>${nm(h)}</b><small>This home</small></div>` : setRow("open", nm(h), "Switch", ` data-open="${esc(h.id)}"`)), list.length > 1 && setRow("all", "All homes", ""), setRow("add", "Add a home", "")].filter(Boolean))}
-      ${group("about", "About", [`<div class="bhs-r"><b>App version</b><small data-ver></small></div>`])}
+      ${group("about", "About", [`<div class="bhs-r"><b>App version</b><small data-ver></small></div>`, peopleOrHome() && `<div class="bhs-r"><b>3D home version</b><small>${homeVersion()}</small></div>`].filter(Boolean))}
       <button class="bhs-out" type="button" data-a="out">Sign out of this home</button></div>`;
     document.body.appendChild(wrap); alertsCheck(wrap); lockSwitch(wrap);
     const count = () => { const b = wrap.querySelector("[data-a=people] small"); if (b) peopleCount().then((n) => { b.textContent = n || ""; }).catch(() => {}); };
@@ -614,7 +617,7 @@
     if (!GEN || HOME.wall || hass.states["input_boolean.guests_staying"]) return;
     try { const me = await HAWS.getUser(conn); if (me && me.is_admin) peopleHome = { hass, base, conn, me }; } catch (e) {}
   }
-  const PPL_CSS = `.bhp{max-height:92vh;max-height:92dvh;overflow:auto;-webkit-overflow-scrolling:touch}
+  const PPL_CSS = `.bhp{padding-top:14px;font-size:15px}.bhp .bhx-b{justify-content:center;font-weight:700;margin-top:10px}.bhp .bhx-b+.bhx-b{margin-top:0}
   .bhp p{margin:0 0 12px}.bhp .sub{color:#5A6472;font-size:14px}
   .bhp-row{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 12px;margin:0 0 6px;border:1px solid #E6DCCB;border-radius:12px;background:#fff;box-sizing:border-box}
   .bhp-row div{flex:1;min-width:0;overflow-wrap:anywhere}.bhp-row b{display:block;font-weight:650}.bhp-row small{color:#5A6472;font-size:13.5px}
@@ -634,15 +637,19 @@
   function peopleSheet(at, after) {
     const { conn, base, me } = peopleHome;
     if (!document.getElementById("bhp-css")) { const s = document.createElement("style"); s.id = "bhp-css"; s.textContent = PPL_CSS; document.head.appendChild(s); }
-    const wrap = document.createElement("div"); wrap.className = "bhx"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-label", "People in this home");
-    wrap.innerHTML = `<div class="bhx-card bhp"></div>`; document.body.appendChild(wrap);
-    const card = wrap.firstChild, q = (s) => card.querySelector(s); let busy = false, users = [], persons = [];
+    const wrap = document.createElement("div"); wrap.className = "bhx bhpw"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true"); wrap.setAttribute("aria-labelledby", "bhp-t");
+    wrap.innerHTML = `<div class="bhs-in"><div class="bhs-h"><h2 id="bhp-t" tabindex="-1" style="outline:none"></h2><button class="bhs-x" type="button" data-a="close" aria-label="Back to Settings"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l12 12M14 2L2 14"/></svg></button></div><div class="bhp"></div></div>`; document.body.appendChild(wrap);
+    const card = wrap.querySelector(".bhp"), title = wrap.querySelector("h2"), X = wrap.querySelector(".bhs-x"), q = (s) => card.querySelector(s); let busy = false, users = [], persons = [];
     const close = () => { if (!busy) { wrap.remove(); if (after) after(); } };
-    wrap.addEventListener("click", (e) => { if (e.target === wrap && !q("input")) close(); });
-    wrap.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } });
+    // The cross does what the step's own Cancel, Back or Done does; on the list it goes back to Settings.
+    const up = () => { if (busy) return; const b = q("[data-a=back],[data-a=list],[data-a=done],[data-a=keep]"); if (b) b.click(); else close(); };
+    X.onclick = up;
+    wrap.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); up(); } });
     const ws = (m) => Promise.race([conn.sendMessagePromise(m), new Promise((_, r) => setTimeout(() => r({ code: "timeout" }), 15000))]);
-    card.tabIndex = -1; card.style.outline = "none";
-    const show = (html) => { card.innerHTML = html; card.scrollTop = 0; if (!card.contains(document.activeElement)) card.focus({ preventScroll: true }); };
+    const show = (html) => {
+      const m = /^<h2>([^]*?)<\/h2>/.exec(html); title.innerHTML = m ? m[1] : ""; card.innerHTML = m ? html.slice(m[0].length) : html; wrap.scrollTop = 0;
+      X.setAttribute("aria-label", q("[data-a=back],[data-a=list],[data-a=done],[data-a=keep]") ? "Go back" : "Back to Settings"); title.focus({ preventScroll: true });
+    };
     const read = async () => {
       users = signIns(await ws({ type: "config/auth/list" }));
       persons = (await ws({ type: "person/list" })).storage || [];
@@ -655,16 +662,16 @@
     async function list(note) {
       show(`<h2>${at === "own" ? "Change your password" : "People in this home"}</h2><p class="sub">One moment…</p>`);
       try { await read(); } catch (e) {
-        show(`<h2>${at === "own" ? "Change your password" : "People in this home"}</h2><p>Couldn't reach your home just now.</p><button class="bhx-b go" type="button" data-a="again">Try again</button><button class="bhx-b" type="button" data-a="close">Close</button>`);
-        q("[data-a=again]").onclick = () => list(); q("[data-a=close]").onclick = close; return;
+        show(`<h2>${at === "own" ? "Change your password" : "People in this home"}</h2><p>Couldn't reach your home just now.</p><button class="bhx-b go" type="button" data-a="again">Try again</button>`);
+        q("[data-a=again]").onclick = () => list(); return;
       }
       const mine = at === "own" && users.find((u) => u.id === me.id); if (mine) return newPassword(mine);
       const order = (u) => (u.id === me.id ? 0 : isSupport(u) ? 2 : 1);
       const rows = [...users].sort((a, b) => order(a) - order(b) || nameOf(a).localeCompare(nameOf(b)));
       show(`<h2>People in this home</h2>${note ? `<p role="status">${esc(note)}</p>` : `<p class="sub">Everyone here has their own sign-in for Huso.</p>`}
         ${rows.map((u) => `<div class="bhp-row"><div><b>${esc(isSupport(u) ? "Huso support" : nameOf(u))}${u.id === me.id ? " (you)" : ""}</b><small>${isSupport(u) ? "For help when you ask for it" : `Signs in as ${esc(u.username)}${isAdmin(u) ? ". Can change everything" : ""}`}${u.is_active === false ? ". Switched off" : ""}</small></div>${u.id === me.id ? `<button type="button" class="ok" data-own="1" aria-label="Change your password">Password</button>` : mayGo(u) || maySet(u) ? `<button type="button" class="ok" data-ch="${esc(u.id)}" aria-label="Change ${esc(nameOf(u))}">Change</button>` : ""}</div>`).join("")}
-        <button class="bhx-b go" type="button" data-a="add">+ Add a person</button><button class="bhx-b" type="button" data-a="close">Close</button>`);
-      q("[data-a=add]").onclick = () => form(); q("[data-a=close]").onclick = close;
+        <button class="bhx-b go" type="button" data-a="add">+ Add a person</button>`);
+      q("[data-a=add]").onclick = () => form();
       card.querySelectorAll("[data-ch]").forEach((b) => (b.onclick = () => person(users.find((u) => u.id === b.dataset.ch))));
       const own = q("[data-own]"); if (own) own.onclick = () => newPassword(users.find((u) => u.id === me.id));
     }
