@@ -66,7 +66,14 @@
   .bh-pw input{width:100%;box-sizing:border-box;padding-right:52px}
   .bh-card button.bh-eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:44px;height:44px;padding:0;display:grid;place-items:center;background:transparent;color:var(--muted);border-radius:10px}
   .bh-card button.bh-eye[aria-pressed="true"]{color:var(--teal)}
-  .bh-card button:disabled{opacity:.6;cursor:default}`;
+  .bh-card button:disabled{opacity:.6;cursor:default}
+  #bh-form,#bh-in-a,#bh-in-b{display:grid;gap:16px}
+  .bh-card [hidden]{display:none!important}
+  #bh-in-t{outline:none;font-size:18px}#bh-in-t b{color:var(--fg)}
+  .bh-card .err:empty{display:none}
+  .bh-card button.bh-link{background:none;color:var(--fg);font-weight:600;min-height:44px;padding:0;text-decoration:underline;text-underline-offset:3px}
+  .bh-card a{color:var(--teal)}
+  .bh-card :is(button,a):focus-visible{outline:3px solid var(--teal);outline-offset:3px}`;
   const st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
   const ICON = new URL("icons/huso-dark-icon-192.png", document.currentScript ? document.currentScript.src : location.href).href;
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -115,9 +122,9 @@
         <input id="bh-url" type="url" inputmode="url" autocomplete="url" placeholder="https://xxxx.ui.nabu.casa" value="${esc(store.get("url") || "")}">
       </label>`}
       ${problem ? `<div class="err">${esc(problem)}</div>` : ""}
-      <button id="bh-go" type="button">Sign in</button>
+      <button id="bh-go" type="button">Next</button>
       ${GEN && homes().length ? `<button id="bh-cancel" class="ghost" type="button">Back to your homes</button>` : ""}
-      <small>Next, type your own sign-in name and password. Your sign-in stays on this device.</small>`);
+      <small>Next, your own sign-in name and password. Your sign-in stays on this device.</small>`);
     const cancel = el.querySelector("#bh-cancel"); if (cancel) cancel.onclick = () => location.replace(location.pathname + "?view=homes");
     const go = async () => {
       const typed = el.querySelector("#bh-url").value.trim(); let url = normalise(typed);
@@ -131,12 +138,118 @@
         return showSetup("Use the secure address that starts with https:// (your Nabu Casa link).", adding);
       if (GEN) { const id = hidOf(url); useHome(id); rset("pending", id); }
       store.set("url", url);
-      loading("Opening your home's sign-in page…");
-      try { await HAWS.getAuth({ hassUrl: url, saveTokens, loadTokens: async () => null }); }
-      catch (e) { showSetup("Couldn't reach that address. Check it and try again."); }
+      signIn(url, "", adding);
     };
     el.querySelector("#bh-go").onclick = go;
     el.querySelector("#bh-url").onkeydown = (e) => { if (e.key === "Enter") go(); };
+  }
+
+  // ---------- Huso's own sign-in (Matt, 18 Dec 2026: "Does it have to go to home assistant log in ? It takes away my branding") ----------
+  // The name and password go straight to the home's own hub, with the same requests as the hub's own page. They are never kept, never
+  // put in a web address, and go nowhere else. The hub answers with a one-time code, and from there it's the same as before.
+  // A hub that doesn't take sign-ins from this address still gets its own page, so nobody is shut out.
+  const hubPage = async (url, adding) => {
+    loading("Opening your home's sign-in page…");
+    try { await HAWS.getAuth({ hassUrl: url, saveTokens, loadTokens: async () => null }); }
+    catch (e) { showSetup("Couldn't reach that address. Check it and try again.", adding); }
+  };
+  const signInAgain = (msg) => { const u = store.get("url"); return u && !(u.startsWith("http://") && location.protocol === "https:") ? signIn(u, msg) : showSetup(msg); };
+  function signIn(url, problem, adding) {
+    const cid = location.protocol + "//" + location.host + "/", back = location.origin + location.pathname + "?auth_callback=1";
+    const h = homes().find((x) => x.url === url), name = (h && h.name) || (GEN ? codeOf(url) : "");
+    let flow = null, step = "init", opened = false, busy = false;
+    // Sent as plain text, as the hub's own page does: the browser then doesn't ask first, so each try counts once.
+    const ask = async (path, body) => {
+      const stop = new AbortController(), t = setTimeout(() => stop.abort(), 15000);
+      try {
+        const r = await fetch(url + "/auth/login_flow" + path, { method: "POST", credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer", signal: stop.signal, body: JSON.stringify({ client_id: cid, ...body }) });
+        let d = {}; try { d = await r.json(); } catch (e) {}
+        return { status: r.status, ...d };
+      } finally { clearTimeout(t); }
+    };
+    const open = async () => { const d = await ask("", { handler: ["homeassistant", null], redirect_uri: back }); if (d.status === 200 && d.flow_id && d.step_id === "init") { flow = d.flow_id; step = "init"; opened = true; } return d; };
+    const reach = async () => { const stop = new AbortController(), t = setTimeout(() => stop.abort(), 8000); try { await fetch(url + "/manifest.json", { mode: "no-cors", cache: "no-store", credentials: "omit", signal: stop.signal }); return true; } catch (e) { return false; } finally { clearTimeout(t); } };
+    const AWAY_MSG = "Can't reach your home. Check this device is online, and that the Huso Hub is switched on.";
+    const LOCKED = "Your home isn't taking sign-ins from this connection just now. That can happen after too many wrong passwords. Wait a while or use a different connection, then try again. Still stuck? Email support@husohome.co.uk.";
+
+    const el = screen(`
+      <form id="bh-form" novalidate>
+        <p id="bh-in-t" tabindex="-1">${name ? `Sign in to <b>${esc(name)}</b>` : "Sign in to your home"}</p>
+        <div id="bh-in-a">
+          <label>Sign-in name
+            <input id="bh-user" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
+          </label>
+          ${pwBox("bh-pass", "Password", "current-password")}
+        </div>
+        <div id="bh-in-b" hidden>
+          <label>Code from your authenticator app
+            <input id="bh-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="12">
+          </label>
+        </div>
+        <div class="err" id="bh-in-err" role="alert">${esc(problem || "")}</div>
+        <button id="bh-in-go" type="submit">Sign in</button>
+        <button id="bh-alt" class="ghost" type="button" hidden>Try another way</button>
+        <button id="bh-forgot" class="bh-link" type="button" aria-expanded="false">Forgot your password?</button>
+        <p id="bh-help" hidden>Ask whoever looks after Huso in your home. They can set you a new password in Settings. If that's you, email <a href="mailto:support@husohome.co.uk">support@husohome.co.uk</a>.</p>
+        <button id="bh-other" class="ghost" type="button">${GEN ? "Use a different home code" : "Change the address"}</button>
+        <small>Your password goes straight to your own Huso Hub. It isn't kept in this app.</small>
+      </form>`);
+    const $ = (id) => el.querySelector("#" + id), err = (m) => { $("bh-in-err").textContent = m; };
+    const form = $("bh-form"), go = $("bh-in-go");
+    el.querySelectorAll(".bh-eye").forEach((b) => {
+      b.onclick = () => {
+        const i = $(b.dataset.for), show = i.type === "password"; i.type = show ? "text" : "password"; b.innerHTML = show ? EYE_OFF : EYE;
+        b.setAttribute("aria-pressed", String(show)); b.setAttribute("aria-label", show ? "Hide password" : "Show password"); i.focus();
+      };
+    });
+    $("bh-forgot").onclick = () => { const p = $("bh-help"); p.hidden = !p.hidden; $("bh-forgot").setAttribute("aria-expanded", String(!p.hidden)); };
+    $("bh-alt").onclick = () => hubPage(url, adding);
+    $("bh-other").onclick = () => showSetup("", adding);
+    const wait = (on) => { busy = on; go.disabled = on; go.textContent = on ? "Signing in…" : "Sign in"; };
+    const show = (code) => { $("bh-in-a").hidden = code; $("bh-in-b").hidden = !code; $("bh-forgot").hidden = code; if (code) { $("bh-help").hidden = true; $("bh-code").value = ""; $("bh-code").focus(); } };
+    const trouble = async () => { // no answer we may read: offline, a hub that only takes its own page, or one that has locked this connection out
+      if (!(await reach())) return err(AWAY_MSG);
+      if (!opened && !h) return hubPage(url, adding);
+      err(LOCKED); $("bh-alt").hidden = false;
+    };
+    const answer = async (d) => {
+      if (d.status === 200 && d.type === "create_entry" && d.result) {
+        if ($("bh-pass")) $("bh-pass").value = "";
+        loading("Signing you in…");
+        return go2("?auth_callback=1&code=" + encodeURIComponent(d.result) + "&state=" + encodeURIComponent(btoa(JSON.stringify({ hassUrl: url, clientId: cid }))));
+      }
+      if (d.status === 200 && d.type === "form") {
+        const bad = d.errors && d.errors.base;
+        if (d.step_id === "init") { step = "init"; show(false); err(bad === "invalid_auth" ? "That sign-in name or password isn't right. Check both and try again." : bad ? "That didn't work. Please try again." : ""); $("bh-pass").focus(); $("bh-pass").select(); return; }
+        if (d.step_id === "mfa") { step = "mfa"; show(true); err(bad ? "That code isn't right. Type the newest one." : ""); return; }
+        return hubPage(url, adding); // a kind of second step we don't draw: the hub's own page knows it
+      }
+      if (d.status === 200 && d.type === "abort") { flow = null; step = "init"; show(false); return err(d.reason === "too_many_retry" ? "Too many wrong codes. Please sign in again." : "That took too long. Please sign in again."); }
+      if (d.status === 403) { flow = null; return err(/local/i.test(d.message || "") ? "This sign-in only works on the home's own WiFi." : /block|active/i.test(d.message || "") ? "This sign-in has been switched off. Ask whoever looks after Huso in your home." : LOCKED); }
+      if (d.status === 429) return err(LOCKED);
+      err(d.status >= 500 ? AWAY_MSG : "That didn't work. Please try again.");
+    };
+    const go2 = (q) => { leaving = true; location.replace(location.pathname + q); };
+    form.onsubmit = async (e) => {
+      e.preventDefault(); if (busy) return;
+      const u = $("bh-user").value.trim(), p = $("bh-pass").value, c = $("bh-code").value.replace(/\s/g, "");
+      if (step === "mfa" ? !c : !u || !p) { err(step === "mfa" ? "Type the code." : !u ? "Type your sign-in name." : "Type your password."); $(step === "mfa" ? "bh-code" : !u ? "bh-user" : "bh-pass").focus(); return; }
+      wait(true); err("");
+      try {
+        if (!flow) { const d = await open(); if (!flow) { await (d.status >= 500 ? answer(d) : d.status === 403 || d.status === 429 ? answer(d) : hubPage(url, adding)); return; } }
+        const send = () => ask("/" + encodeURIComponent(flow), step === "mfa" ? { code: c } : { username: u, password: p });
+        let d = await send();
+        if (d.status === 404 || d.status === 400) { // the hub had forgotten this sign-in (page left open a long time, or the phone changed network): start it again
+          const was = step; flow = null; await open(); if (was === "mfa") { show(false); return err("That took too long. Please sign in again."); }
+          if (flow) d = await send();
+        }
+        await answer(d);
+      } catch (x) { await trouble(); }
+      finally { if (go.isConnected) wait(false); }
+    };
+    open().then((d) => { if (!flow && form.isConnected && !busy && d.status !== 403 && d.status !== 429 && d.status < 500) hubPage(url, adding); }) // an unusual hub
+      .catch(async () => { if (!form.isConnected || busy) return; if (form.isConnected && !busy) trouble(); });
+    $(problem ? "bh-in-t" : "bh-user").focus();
   }
 
   function showProblem(title, body, extra, autoRetry) {
@@ -1127,12 +1240,12 @@
         const act = rget("active"), others = homes().filter((h) => h.id !== act && localStorage.getItem(ROOT + "h:" + h.id + ":tokens"));
         if (others.length && !new URLSearchParams(location.search).has("home")) { rset("active", others[0].id); return showOverview(); }
       }
-      return showSetup();
+      return signInAgain("");
     }
     loading(fromSignIn ? "Signing you in…" : "Connecting to your home…");
     let auth;
     try { auth = await HAWS.getAuth({ hassUrl: url || undefined, saveTokens, loadTokens }); }
-    catch (e) { saveTokens(null); return showSetup("Sign-in didn't finish. Please try again."); }
+    catch (e) { saveTokens(null); return signInAgain("Sign-in didn't finish. Please try again."); }
     if (fromSignIn) {
       store.set("url", auth.data.hassUrl); history.replaceState(null, "", location.pathname);
       if (GEN) {
@@ -1146,7 +1259,7 @@
     const known = [auth.data.hassUrl, store.get("url")];
     try { ({ conn, auth } = await connectAny(auth)); }
     catch (e) {
-      if (e === HAWS.ERR_INVALID_AUTH) { saveTokens(null); return showSetup("You've been signed out. Please sign in again."); }
+      if (e === HAWS.ERR_INVALID_AUTH) { saveTokens(null); return signInAgain("You've been signed out. Please sign in again."); }
       return showProblem("Can't reach your home", "Your home didn't answer. Check this phone is online, and that the Huso Hub at home is switched on. The app will keep trying.", "", true);
     }
     try { sessionStorage.removeItem(K + "retries"); } catch (e) {}
