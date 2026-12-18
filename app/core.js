@@ -52,10 +52,7 @@
   .bh-spin{width:34px;height:34px;border:3px solid var(--line);border-top-color:var(--teal);border-radius:50%;margin:0 auto;animation:bhs 1s linear infinite}
   @keyframes bhs{to{transform:rotate(360deg)}}
   .bh-gear{margin-right:6px}
-  .bh-back{position:fixed;z-index:9;top:calc(env(safe-area-inset-top,0px) + 12px);right:calc(env(safe-area-inset-right,0px) + 64px);min-height:44px;padding:0 14px;border:0;border-radius:12px;background:#13294B;color:#fff;font:750 15px "Nunito Sans",system-ui,sans-serif;cursor:pointer}
-  .bh-asg{position:fixed;z-index:9;top:calc(env(safe-area-inset-top,0px) + 64px);left:calc(max(12px,env(safe-area-inset-left,0px)) + 124px);min-height:44px;padding:0 14px;border:1px solid #E6DCCB;border-radius:12px;background:#fff;color:#0F1B2D;font:750 15px "Nunito Sans",system-ui,sans-serif;box-shadow:0 4px 14px rgba(15,27,45,.14);cursor:pointer}
-  /* wider screens: their own row under the page's own buttons, so they cover none of them */
-  @media (min-width:761px){.bh-back{top:calc(env(safe-area-inset-top,0px) + 76px);right:calc(env(safe-area-inset-right,0px) + 18px)}.bh-asg{top:calc(env(safe-area-inset-top,0px) + 76px);left:auto;right:calc(env(safe-area-inset-right,0px) + 131px)}}
+  .bh-asg{display:none!important} /* opened from the 3D home's Menu: What guests see */
   :is(.bh-back,.bh-asg):focus-visible{outline:3px solid #F2B33D;outline-offset:2px}
   /* Guest view: the page sits in a box above our bar, so nothing guests see is covered or moved */
   .bh-gv body{transform:translateZ(0);height:calc(100dvh - 56px - env(safe-area-inset-bottom,0px))!important;overflow:hidden}
@@ -63,6 +60,7 @@
   .bh-gvb p{margin:0;flex:1}.bh-gvb b{display:block;font-size:15px;font-weight:800}
   .bh-gvb button{min-height:40px;padding:0 18px;border:0;border-radius:10px;background:#fff;color:#13294B;font:800 15px "Nunito Sans",system-ui,sans-serif;cursor:pointer}
   .bh-gvb button:focus-visible{outline:3px solid #F2B33D;outline-offset:2px}
+  .bhs-out:disabled{opacity:.45;cursor:default}
   .bh-pw{position:relative;display:block}
   .bh-pw input{width:100%;box-sizing:border-box;padding-right:52px}
   .bh-card button.bh-eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:44px;height:44px;padding:0;display:grid;place-items:center;background:transparent;color:var(--muted);border-radius:10px}
@@ -357,8 +355,26 @@
     return [v, day].filter(Boolean).join(", ");
   }
   const MYTAG = (document.currentScript && document.currentScript.src) || "";
+  // A guest's Settings (18 Dec 2026, Matt: "guests can see this!!!"): the app version and Sign out, and their other homes if they have any.
+  // Never the host's People, phone alerts or Alerts & automations. A host in Guest view sees the same page, without being signed out by it.
+  let guestLogin = false;
+  function guestSheet() {
+    const look = hostPage === "guest", list = look ? [] : homes(), act = rget("active"), from = document.activeElement;
+    const group = (title, rows) => rows.length ? `<section class="bhs-g"><h3>${title}</h3><div class="bhs-l">${rows.map((h) => `<div class="bhs-i">${h}</div>`).join("")}</div></section>` : "";
+    const nm = (h) => esc(h.name || codeOf(h.url)), wrap = document.createElement("div"); wrap.className = "bhx bhs"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true"); wrap.setAttribute("aria-label", "Settings");
+    wrap.innerHTML = `<div class="bhs-in"><div class="bhs-h"><h2>Settings</h2><button class="bhs-x" type="button" data-a="close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l12 12M14 2L2 14"/></svg></button></div>
+      ${group("Your homes", list.length > 1 ? list.map((h) => h.id === act ? `<div class="bhs-r"><b>${nm(h)}</b><small>This home</small></div>` : setRow("open", nm(h), "Switch", ` data-open="${esc(h.id)}"`)) : [])}
+      ${group("About", [`<div class="bhs-r"><b>App version</b><small data-ver></small></div>`])}
+      <button class="bhs-out" type="button" data-a="out"${look ? " disabled" : ""}>Sign out of this home</button></div>`;
+    document.body.appendChild(wrap); appVersion().then((v) => { wrap.querySelector("[data-ver]").textContent = v; });
+    const close = () => { wrap.remove(); document.removeEventListener("keydown", k); if (from && from.isConnected) from.focus(); }, k = (e) => { if (e.key === "Escape") close(); };
+    document.addEventListener("keydown", k);
+    wrap.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b || b.disabled) return; if (b.dataset.open) { rset("active", b.dataset.open); return go("?home=" + encodeURIComponent(b.dataset.open)); } if (b.dataset.a === "out") signOut(); else if (b.dataset.a === "close") close(); });
+    wrap.querySelector(".bhs-x").focus({ preventScroll: true });
+  }
   function homeSheet() {
     if (document.querySelector(".bhs")) return;
+    if (hostPage === "guest" || guestLogin) return guestSheet();
     const list = homes(), act = rget("active"), A = alertsPage(), from = document.activeElement;
     const item = (html) => `<div class="bhs-i">${html}</div>`, nm = (h) => esc(h.name || codeOf(h.url));
     const group = (id, title, rows) => `<section class="bhs-g" data-g="${id}"${rows.length ? "" : " hidden"}><h3>${title}</h3><div class="bhs-l">${rows.map(item).join("")}</div></section>`;
@@ -945,7 +961,7 @@
   // ---------- what guests see (18 Dec 2026, Matt: "we need to show what guest log in shows as well when hosts checks") ----------
   // A host opens the 3D home exactly as the guest login gets it. Nothing on the hub changes: the page is only told "this is a guest, and
   // guests are staying". What a guest login may not ask the hub, it may not ask here either. Buttons work for real, as they do for guests.
-  const NOT_GUEST = /^(homeassistant\/expose_entity|huso_host\/(?!guest)|config\/(auth|automation|script)|hassio|supervisor)/;
+  const NOT_GUEST = /^(homeassistant\/expose_entity|huso_host\/(?!(guest|report|cleaned)$)|config\/(auth|automation|script)|hassio|supervisor)/;
   function asGuest(h) {
     const no = () => Promise.reject(Object.assign(new Error("Guests can't do that"), { code: "unauthorized" }));
     const on = h.states["input_boolean.guests_staying"];
@@ -1050,6 +1066,7 @@
 
     const hass = await makeHass(conn, auth, base);
     await nameHome(conn);
+    let admin = true; try { admin = !!(await HAWS.getUser(conn)).is_admin; } catch (e) {}
     ownCopies(base);
     try { const u = new URL(moduleUrl); u.searchParams.set("t", Date.now()); await import(u.href); }
     catch (e) { return showProblem("Couldn't load your 3D home", "Something went wrong loading the model. Try again in a minute."); }
@@ -1063,10 +1080,10 @@
         b.type = "button"; b.className = "btn bh-gear"; b.textContent = "⚙"; b.title = GEN ? "Settings" : "Sign out or change home"; b.setAttribute("aria-label", GEN ? "Settings" : "Sign out or change home");
         b.onclick = GEN ? homeSheet : signOut; bar.insertBefore(b, bar.firstChild);
         if (hostPage === "3d") {
-          const h = document.createElement("button"); h.type = "button"; h.className = "bh-back"; h.textContent = "Dashboard"; h.setAttribute("aria-label", "Back to the host dashboard");
-          h.onclick = flip; document.body.appendChild(h);
+          const h = document.createElement("button"); h.type = "button"; h.className = "btn bh-back"; h.textContent = "Dashboard"; h.setAttribute("aria-label", "Back to the host dashboard");
+          h.onclick = flip; bar.appendChild(h); // one of the page's own buttons, so it lines up with them on every screen
           const g = document.createElement("button"); g.type = "button"; g.className = "bh-asg"; g.textContent = "Guest view"; g.setAttribute("aria-label", "See what your guests see");
-          g.onclick = seeAsGuest; document.body.appendChild(g);
+          g.onclick = seeAsGuest; bar.appendChild(g);
         }
         if (hostPage === "guest") guestBar();
       }
@@ -1074,7 +1091,7 @@
     let started = false;
     keepHonest();
     HAWS.subscribeEntities(conn, (ents) => {
-      hass.states = ents; isLet = "input_boolean.guests_staying" in ents;
+      hass.states = ents; isLet = "input_boolean.guests_staying" in ents; guestLogin = isLet && !admin;
       if (!started) { started = true; document.body.appendChild(el); setTimeout(() => { setupPush(hass, base, conn); setupWebPush(hass, base, conn); if (hostPage !== "guest") setupPeople(hass, base, conn); }, 4000); }
       el.hass = hostPage === "guest" ? asGuest(hass) : { ...hass };
     });
