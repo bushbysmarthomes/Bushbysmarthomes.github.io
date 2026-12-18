@@ -52,6 +52,7 @@
   .bh-spin{width:34px;height:34px;border:3px solid var(--line);border-top-color:var(--teal);border-radius:50%;margin:0 auto;animation:bhs 1s linear infinite}
   @keyframes bhs{to{transform:rotate(360deg)}}
   .bh-gear{margin-right:6px}
+  .bh-host .mi[data-for="vAlerts"]{display:none!important}
   .bh-asg{display:none!important} /* opened from the 3D home's Menu: What guests see */
   :is(.bh-back,.bh-asg):focus-visible{outline:3px solid #F2B33D;outline-offset:2px}
   /* Guest view: the page sits in a box above our bar, so nothing guests see is covered or moved */
@@ -158,6 +159,7 @@
       const id = rget("active"), h = homes().find((x) => x.id === id);
       if (!confirm("Sign out of " + ((h && h.name) || window.__bushbyTitle || "this home") + " on this device? Your other homes stay signed in.")) return;
       nsKeys(ROOT + "h:" + id + ":").forEach((k) => { try { localStorage.removeItem(k); } catch (e) {} });
+      try { const at = h && new URL(h.url).origin; if (at && window.caches) caches.open("huso-3d").then(async (c) => { for (const r of await c.keys()) if (r.url.startsWith(at + "/")) await c.delete(r); }).catch(() => {}); } catch (e) {}
       const rest = homes().filter((x) => x.id !== id); saveHomes(rest); rset("active", rest.length ? rest[0].id : null);
       return location.replace(location.pathname + (rest.length > 1 ? "?view=homes" : ""));
     }
@@ -382,7 +384,7 @@
     wrap.innerHTML = `<div class="bhs-in"><div class="bhs-h"><h2>Settings</h2><button class="bhs-x" type="button" data-a="close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l12 12M14 2L2 14"/></svg></button></div>
       ${group("you", "You", peopleHome ? [setRow("pw", "Password", "Change")] : [])}
       ${group("phone", "This phone", webAlerts ? [setRow("alerts", "Alerts on this iPhone", "Off")] : [])}
-      ${group("home", "This home", [hostPage && hostPage !== "guest" && setRow("flip", hostPage === "host" ? "3D home" : "Host dashboard", "Open"), hostPage && hostPage !== "guest" && has3dHome && setRow("guest", "What guests see", "Open"), peopleHome && setRow("people", "People", ""), A && setRow("auto", "Alerts &amp; automations", alertsOn(A))].filter(Boolean))}
+      ${group("home", "This home", [hostPage && hostPage !== "guest" && setRow("flip", hostPage === "host" ? "3D home" : "Host dashboard", "Open"), hostPage && hostPage !== "guest" && has3dHome && setRow("guest", "What guests see", "Open"), peopleHome && setRow("people", "People", ""), A && !hostPage && setRow("auto", "Alerts &amp; automations", alertsOn(A))].filter(Boolean))}
       ${group("homes", "Your homes", [...list.map((h) => h.id === act ? `<div class="bhs-r"><b>${nm(h)}</b><small>This home</small></div>` : setRow("open", nm(h), "Switch", ` data-open="${esc(h.id)}"`)), list.length > 1 && setRow("all", "All homes", ""), setRow("add", "Add a home", "")].filter(Boolean))}
       ${group("about", "About", [`<div class="bhs-r"><b>App version</b><small data-ver></small></div>`, peopleOrHome() && hostPage !== "host" && `<div class="bhs-r"><b>3D home version</b><small>${homeVersion()}</small></div>`].filter(Boolean))}
       <button class="bhs-out" type="button" data-a="out">Sign out of this home</button></div>`;
