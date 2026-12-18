@@ -70,18 +70,30 @@
   }
   const loading = (msg) => screen(`<div class="bh-spin"></div><p>${esc(msg)}</p>`);
 
+  const CODE = /^bsh-[a-z0-9]{4,}$/i, CODE_AT = ["husohost.co.uk", "husohome.co.uk", "bushbysmarthomes.co.uk"];
+  // Homes set up from 18 Dec 2026 are on a Huso address, older ones on the Bushby one. Ask each for the code; an address
+  // that doesn't exist fails at once. The answer can't be read from here (no-cors), only that something answered.
+  async function codeHome(code) {
+    const at = CODE_AT.map((d) => "https://" + code.toLowerCase() + "." + d);
+    const there = await Promise.all(at.map(async (b) => {
+      const stop = new AbortController(), t = setTimeout(() => stop.abort(), 8000);
+      try { await fetch(b + "/manifest.json", { mode: "no-cors", cache: "no-store", signal: stop.signal }); return true; } catch (e) { return false; } finally { clearTimeout(t); }
+    }));
+    return at[there.indexOf(true)] || "";
+  }
+
   function normalise(u) {
     u = String(u || "").trim();
     if (!u) return "";
-    // A Bushby home code (e.g. bsh-k7q2) is the home's own address on the Bushby domain
-    if (/^bsh-[a-z0-9]{4,}$/i.test(u)) return "https://" + u.toLowerCase() + ".bushbysmarthomes.co.uk";
+    // A home code (e.g. bsh-k7q2) is the home's own address: codeHome() finds which of our domains it's on
+    if (CODE.test(u)) return "https://" + u.toLowerCase() + "." + CODE_AT[CODE_AT.length - 1];
     if (!/^https?:\/\//i.test(u)) u = "https://" + u;
     try { const x = new URL(u); return x.protocol + "//" + x.host; } catch (e) { return ""; }
   }
 
   // Show a saved Bushby address back as its home code
   function codeOf(u) {
-    const m = /^https:\/\/(bsh-[a-z0-9]+)\.bushbysmarthomes\.co\.uk$/.exec(String(u || ""));
+    const m = /^https:\/\/(bsh-[a-z0-9]+)\.(?:bushbysmarthomes|husohost|husohome)\.co\.uk$/.exec(String(u || ""));
     return m ? m[1] : (u || "");
   }
 
@@ -100,7 +112,12 @@
       <small>Next, type your own sign-in name and password. Your sign-in stays on this device.</small>`);
     const cancel = el.querySelector("#bh-cancel"); if (cancel) cancel.onclick = () => location.replace(location.pathname + "?view=homes");
     const go = async () => {
-      const url = normalise(el.querySelector("#bh-url").value);
+      const typed = el.querySelector("#bh-url").value.trim(); let url = normalise(typed);
+      if (CODE.test(typed)) {
+        const b = el.querySelector("#bh-go"); b.disabled = true; b.textContent = "Finding your home…";
+        url = await codeHome(typed);
+        if (!url) return showSetup("Couldn't find that home. Check the code, and that your phone is online.", adding);
+      }
       if (!url) return showSetup(HOME.generic ? "Check your home code. It looks like bsh-xxxx." : "That doesn't look like a web address.", adding);
       if (url.startsWith("http://") && location.protocol === "https:")
         return showSetup("Use the secure address that starts with https:// (your Nabu Casa link).", adding);
