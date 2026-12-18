@@ -915,6 +915,7 @@
   // ---------- the host dashboard (Huso Host), for host logins of a holiday let ----------
   const HOST_CSS = `
   .top{padding-top:calc(env(safe-area-inset-top,0px) + 12px)!important}
+  body::before{content:"";position:fixed;z-index:40;top:0;left:0;right:0;height:env(safe-area-inset-top,0px);background:#FBF9F4} /* the page never slides under the phone's clock (Matt, 18 Dec 2026) */
   .top .bh-hb{display:flex;gap:8px;margin-left:auto;flex:none}
   .top .bh-hb button{font:750 15px "Nunito Sans",system-ui,sans-serif;min-height:44px;min-width:44px;padding:0 14px;display:grid;place-items:center;border:1.5px solid #E6DCCB;border-radius:12px;background:#fff;color:#13294B;cursor:pointer}
   .top .bh-hb .set{padding:0;color:#0F1B2D}
@@ -993,13 +994,20 @@
     const C = window.Capacitor, HH = C && C.isPluginAvailable && C.isPluginAvailable("HusoHome") ? C.Plugins.HusoHome : null;
     if (!HH || window.__husoBanner) return;
     window.__husoBanner = true; // the 3D home then leaves taps to us
-    HH.addListener("alertOpened", (o) => {
+    let ear = null, last = 0;
+    const opened = (o) => {
+      if (Date.now() - last < 1500) return; last = Date.now(); // two ears can be up for a moment
       const from = o && o.home, has = (h) => nsKeys(ROOT + "h:" + h.id + ":push:").some((k) => { try { return JSON.parse(localStorage.getItem(k)).webhook_id === from; } catch (e) { return false; } });
       const h = (from && homes().find(has)) || homes().find((x) => x.id === rget("active")); if (!h) return;
       if (showRecent && h.id === rget("active")) return showRecent();
       try { sessionStorage.setItem(ROOT + "tap", h.id); } catch (e) {}
       go("?home=" + encodeURIComponent(h.id));
-    });
+    };
+    // Android's side forgets every listener when a page starts (Capacitor's Bridge.reset), which can happen after this runs. A tap
+    // nobody heard is kept there until someone listens, so listen once that's over, and again whenever the app comes forward.
+    const hear = () => { const old = ear; try { ear = HH.addListener("alertOpened", opened); } catch (e) { return; } Promise.resolve(old).then((h) => h && h.remove && h.remove()).catch(() => {}); };
+    [1200, 3000, 7000].forEach((ms) => setTimeout(hear, ms));
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { hear(); setTimeout(hear, 800); } });
   }
   function recentIs(fn) {
     showRecent = fn;
