@@ -952,6 +952,7 @@
       if (tab) {
         const shell = document.getElementById("bh-shell"); if (shell) shell.remove();
         if (empty) { tab.click(); const f = document.getElementById("calf"); if (f) f.scrollIntoView({ block: "center" }); }
+        recentIs(hostRecent);
         return;
       }
       await new Promise((ok) => setTimeout(ok, 100));
@@ -984,8 +985,42 @@
     top.appendChild(d);
   }
 
+  // ---------- a tapped alert opens that home's recent alerts (Matt, 18 Dec 2026: "it did not take me to anything, only the dashboard") ----------
+  // The Android app says which home the alert came from (its sign-up at that hub). One listener for every page, because the app
+  // hands each tap over once only: to "Your homes", the host dashboard or a 3D home, whichever happens to be open.
+  let showRecent = null; // set by the page that's open, once it can show the list
+  function watchTaps() {
+    const C = window.Capacitor, HH = C && C.isPluginAvailable && C.isPluginAvailable("HusoHome") ? C.Plugins.HusoHome : null;
+    if (!HH || window.__husoBanner) return;
+    window.__husoBanner = true; // the 3D home then leaves taps to us
+    HH.addListener("alertOpened", (o) => {
+      const from = o && o.home, has = (h) => nsKeys(ROOT + "h:" + h.id + ":push:").some((k) => { try { return JSON.parse(localStorage.getItem(k)).webhook_id === from; } catch (e) { return false; } });
+      const h = (from && homes().find(has)) || homes().find((x) => x.id === rget("active")); if (!h) return;
+      if (showRecent && h.id === rget("active")) return showRecent();
+      try { sessionStorage.setItem(ROOT + "tap", h.id); } catch (e) {}
+      go("?home=" + encodeURIComponent(h.id));
+    });
+  }
+  function recentIs(fn) {
+    showRecent = fn;
+    try { if (sessionStorage.getItem(ROOT + "tap") !== rget("active")) return; sessionStorage.removeItem(ROOT + "tap"); } catch (e) { return; }
+    fn();
+  }
+  const hostRecent = () => {
+    const bar = document.querySelector(".bhs-x"); if (bar) bar.click(); // Settings may be open on top
+    if (document.dispatchEvent(new CustomEvent("huso-open", { detail: "past", cancelable: true }))) { const t = document.querySelector("nav [data-tab=alerts]"); if (t) t.click(); } // older dashboards: the Alerts tab, where the list starts
+  };
+  const homeRecent = async () => {
+    for (let i = 0; i < 240; i++) { // the model can take a while on a slow phone
+      const A = window.__bushbyAutomations;
+      if (A && !document.getElementById("bh-shell")) { try { A.close(); } catch (e) {} return A.open("recent"); }
+      await new Promise((ok) => setTimeout(ok, 250));
+    }
+  };
+
   // ---------- start ----------
   async function start() {
+    if (GEN && !HOME.wall) watchTaps();
     const query = new URLSearchParams(location.search);
     const fromSignIn = query.has("auth_callback");
     if (GEN) {
@@ -1071,6 +1106,7 @@
     try { const u = new URL(moduleUrl); u.searchParams.set("t", Date.now()); await import(u.href); }
     catch (e) { return showProblem("Couldn't load your 3D home", "Something went wrong loading the model. Try again in a minute."); }
 
+    if (GEN && !HOME.wall && !guestLogin) recentIs(hostPage ? () => { try { sessionStorage.setItem(ROOT + "tap", rget("active")); } catch (e) {} go("?home=" + encodeURIComponent(rget("active"))); } : homeRecent);
     const el = document.createElement("bushby-home");
     window.addEventListener("bushby-ready", () => {
       const shell = document.getElementById("bh-shell"); if (shell) shell.remove();
