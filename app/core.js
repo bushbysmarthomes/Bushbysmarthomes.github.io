@@ -234,7 +234,7 @@
   // Loading the page again (a newer version, or a lost connection) comes back to the home that was open. With two homes a plain reload
   // landed on "Your homes" and forgot the alert that had just been tapped (Matt, 18 Dec 2026).
   let atHome = null;
-  const again = () => GEN && atHome && homes().some((h) => h.id === atHome) ? go("?home=" + encodeURIComponent(atHome) + (hostPage === "3d" || hostPage === "guest" ? "&view=" + hostPage : "")) : location.reload();
+  const again = () => GEN && atHome && homes().some((h) => h.id === atHome) ? go("?home=" + encodeURIComponent(atHome) + (hostPage === "3d" || hostPage === "guest" ? "&view=" + hostPage : "")) : (leaving = true, location.reload());
   // Holiday lets with Huso Host (18 Dec 2026, Matt: a host must never need Home Assistant). The hub lists the dashboard only for
   // host logins, so the guest login never gets it here. It takes over the whole page, so it and the 3D home each get their own load:
   // the dashboard opens first, and "3d" is remembered until the app is closed or the home is picked again.
@@ -491,6 +491,7 @@
     }
     try {
       if (h.id === rget("active")) notesNow(conn);
+      if (!leaving && await unseen(conn, h.id) && document.getElementById("bh-over") && !leaving) { try { sessionStorage.setItem(ROOT + "tap", h.id); } catch (e) {} go("?home=" + encodeURIComponent(h.id)); }
       const [states, cfg] = await Promise.all([conn.sendMessagePromise({ type: "get_states" }), HAWS.getConfig(conn).catch(() => null)]);
       const extra = { stays: [] };
       const cal = (states || []).find((x) => x.entity_id.startsWith("calendar.") && /airbnb|booking|guest/i.test(x.entity_id + " " + ((x.attributes || {}).friendly_name || "")));
@@ -984,7 +985,7 @@
       if (tab) {
         const shell = document.getElementById("bh-shell"); if (shell) shell.remove();
         if (empty) { tab.click(); const f = document.querySelector("[data-site]") || document.getElementById("calf"); if (f) f.scrollIntoView({ block: "center" }); }
-        recentIs(hostRecent);
+        recentIs(hostRecent); unseen(conn, atHome).then((y) => { if (y && !leaving) hostRecent(); });
         return;
       }
       await new Promise((ok) => setTimeout(ok, 100));
@@ -1029,6 +1030,23 @@
   const note = (w) => { try { const l = JSON.parse(sessionStorage.getItem(ROOT + "notes") || "[]"); l.push(new Date().toTimeString().slice(0, 8) + " " + w); sessionStorage.setItem(ROOT + "notes", JSON.stringify(l.slice(-20))); } catch (e) {} if (note.go) note.go(); };
   const notesNow = (conn) => { const C = window.Capacitor; if (!(C && C.isNativePlatform && C.isNativePlatform())) return; try { const l = JSON.parse(sessionStorage.getItem(ROOT + "notes") || "[]"); if (!l.length) return; sessionStorage.removeItem(ROOT + "notes"); conn.sendMessagePromise({ type: "call_service", domain: "system_log", service: "write", service_data: { logger: "huso.app", level: "warning", message: "Huso app: " + l.join(" | ") } }).catch(() => {}); } catch (e) {} };
   const notesTo = (conn) => { let t; note.go = () => { clearTimeout(t); t = setTimeout(() => notesNow(conn), 2500); }; note.go(); };
+  // An alert that came while Huso wasn't in front is the first thing to show, however the app was opened (Matt, 18 Dec 2026: three taps in
+  // a row ended on "Your homes"). His phone opened Huso without saying an alert was pressed, so this asks the home instead of the phone:
+  // was anything sent since the app was last looked at, in the last quarter of an hour? Each alert does this once.
+  const AWAY = ROOT + "away"; let awayAt = 0; try { awayAt = +localStorage.getItem(AWAY) || 0; } catch (e) {}
+  const gone = () => { awayAt = Date.now(); try { localStorage.setItem(AWAY, awayAt); } catch (e) {} };
+  let front = document.visibilityState === "visible"; // a page that loads itself again also counts as hidden for a moment: that isn't being away
+  document.addEventListener("visibilitychange", () => { const was = front; front = document.visibilityState === "visible"; if (was && !front && !leaving) gone(); });
+  async function unseen(conn, id) {
+    if (!awayAt) return false;
+    try {
+      const r = await conn.sendMessagePromise({ type: "huso_host/get" }), p = (r.past || []).find((x) => (x.who || []).length); if (!p) return false;
+      const at = Date.parse(p.at), off = Date.parse(r.now) - Date.now(), key = ROOT + "h:" + id + ":seen", seen = +localStorage.getItem(key) || 0;
+      if (!(at > seen)) return false;
+      localStorage.setItem(key, at);
+      const yes = at > awayAt + off && Date.parse(r.now) - at < 15 * 6e4; if (yes) note("shows the alert that came while away"); return yes;
+    } catch (e) { return false; } // a guest's login, or a home without the host dashboard
+  }
   let showRecent = null; // set by the page that's open, once it can show the list
   function watchTaps() {
     const C = window.Capacitor, plug = (n) => C && C.isPluginAvailable && C.isPluginAvailable(n) ? C.Plugins[n] : null, HH = plug("HusoHome"), PN = plug("PushNotifications");
@@ -1055,13 +1073,23 @@
       if (!p) return; const old = ears[ev]; try { ears[ev] = p.addListener(ev, f); } catch (e) { return; } Promise.resolve(old).then((h) => h && h.remove && h.remove()).catch(() => {});
     });
     [1200, 3000, 7000].forEach((ms) => setTimeout(hear, ms));
-    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { note("came to the front" + (document.getElementById("bh-over") ? " on Your homes" : "")); hear(); setTimeout(hear, 800); } });
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { try { PN.getDeliveredNotifications().then((d) => { const l = d.notifications || []; note("alerts in the phone's list: " + l.length + ", stacks: " + l.filter((x) => x.groupSummary).length); }, () => {}); } catch (e) {} note("came to the front" + (document.getElementById("bh-over") ? " on Your homes" : "")); hear(); setTimeout(hear, 800); } });
   }
   function recentIs(fn) {
     showRecent = fn;
     try { if (sessionStorage.getItem(ROOT + "tap") !== rget("active")) return; sessionStorage.removeItem(ROOT + "tap"); } catch (e) { return; }
     fn();
   }
+  const back = async () => { // back on a page that's already open: the connection may need a moment to wake up
+    if (document.visibilityState !== "visible" || !showRecent || !atHome || hostPage !== "host") return;
+    const since = awayAt;
+    for (let i = 0; i < 12 && since === awayAt; i++) {
+      const ok = await Promise.race([liveConn ? liveConn.ping().then(() => true, () => false) : false, new Promise((r) => setTimeout(() => r(false), 2500))]);
+      if (ok) { if (await unseen(liveConn, atHome) && !leaving) showRecent(); return; }
+      await new Promise((r) => setTimeout(r, 900));
+    }
+  };
+  document.addEventListener("visibilitychange", () => setTimeout(back, 500));
   const hostRecent = () => {
     const bar = document.querySelector(".bhs:not(.inpage) .bhs-x"); if (bar) bar.click(); // Settings may be open on top
     if (document.dispatchEvent(new CustomEvent("huso-open", { detail: "past", cancelable: true }))) { const t = document.querySelector("nav [data-tab=alerts]"); if (t) t.click(); } // older dashboards: the Alerts tab, where the list starts
