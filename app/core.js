@@ -52,8 +52,17 @@
   .bh-spin{width:34px;height:34px;border:3px solid var(--line);border-top-color:var(--teal);border-radius:50%;margin:0 auto;animation:bhs 1s linear infinite}
   @keyframes bhs{to{transform:rotate(360deg)}}
   .bh-gear{margin-right:6px}
-  .bh-back{position:fixed;z-index:9;top:calc(env(safe-area-inset-top,0px) + 12px);right:calc(env(safe-area-inset-right,0px) + 64px);min-height:44px;padding:0 14px;border:0;border-radius:22px;background:#13294B;color:#fff;font:750 15px "Nunito Sans",system-ui,sans-serif;cursor:pointer}
-  .bh-back:focus-visible{outline:3px solid #F2B33D;outline-offset:2px}
+  .bh-back{position:fixed;z-index:9;top:calc(env(safe-area-inset-top,0px) + 12px);right:calc(env(safe-area-inset-right,0px) + 64px);min-height:44px;padding:0 14px;border:0;border-radius:12px;background:#13294B;color:#fff;font:750 15px "Nunito Sans",system-ui,sans-serif;cursor:pointer}
+  .bh-asg{position:fixed;z-index:9;top:calc(env(safe-area-inset-top,0px) + 64px);left:calc(max(12px,env(safe-area-inset-left,0px)) + 124px);min-height:44px;padding:0 14px;border:1px solid #E6DCCB;border-radius:12px;background:#fff;color:#0F1B2D;font:750 15px "Nunito Sans",system-ui,sans-serif;box-shadow:0 4px 14px rgba(15,27,45,.14);cursor:pointer}
+  /* wider screens: their own row under the page's own buttons, so they cover none of them */
+  @media (min-width:761px){.bh-back{top:calc(env(safe-area-inset-top,0px) + 76px);right:calc(env(safe-area-inset-right,0px) + 18px)}.bh-asg{top:calc(env(safe-area-inset-top,0px) + 76px);left:auto;right:calc(env(safe-area-inset-right,0px) + 131px)}}
+  :is(.bh-back,.bh-asg):focus-visible{outline:3px solid #F2B33D;outline-offset:2px}
+  /* Guest view: the page sits in a box above our bar, so nothing guests see is covered or moved */
+  .bh-gv body{transform:translateZ(0);height:calc(100dvh - 56px - env(safe-area-inset-bottom,0px))!important;overflow:hidden}
+  .bh-gvb{position:fixed;left:0;right:0;bottom:0;z-index:99;height:calc(56px + env(safe-area-inset-bottom,0px));box-sizing:border-box;padding:0 12px env(safe-area-inset-bottom,0px) 16px;display:flex;align-items:center;gap:12px;background:#13294B;color:#fff;font:600 14px/1.25 "Nunito Sans",system-ui,sans-serif}
+  .bh-gvb p{margin:0;flex:1}.bh-gvb b{display:block;font-size:15px;font-weight:800}
+  .bh-gvb button{min-height:40px;padding:0 18px;border:0;border-radius:10px;background:#fff;color:#13294B;font:800 15px "Nunito Sans",system-ui,sans-serif;cursor:pointer}
+  .bh-gvb button:focus-visible{outline:3px solid #F2B33D;outline-offset:2px}
   .bh-pw{position:relative;display:block}
   .bh-pw input{width:100%;box-sizing:border-box;padding-right:52px}
   .bh-card button.bh-eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:44px;height:44px;padding:0;display:grid;place-items:center;background:transparent;color:var(--muted);border-radius:10px}
@@ -223,9 +232,11 @@
   // Holiday lets with Huso Host (18 Dec 2026, Matt: a host must never need Home Assistant). The hub lists the dashboard only for
   // host logins, so the guest login never gets it here. It takes over the whole page, so it and the 3D home each get their own load:
   // the dashboard opens first, and "3d" is remembered until the app is closed or the home is picked again.
-  const view3d = { get on() { try { return sessionStorage.getItem(K + "view") === "3d"; } catch (e) { return false; } }, set on(v) { try { v ? sessionStorage.setItem(K + "view", "3d") : sessionStorage.removeItem(K + "view"); } catch (e) {} } };
-  let hostPage = ""; // "host" while the dashboard is open, "3d" in the 3D home of a home that has one
-  const flip = () => go("?home=" + encodeURIComponent(rget("active")) + (hostPage === "host" ? "&view=3d" : ""));
+  const view3d = { get mode() { try { return sessionStorage.getItem(K + "view") || ""; } catch (e) { return ""; } }, set mode(v) { try { v ? sessionStorage.setItem(K + "view", v) : sessionStorage.removeItem(K + "view"); } catch (e) {} }, get on() { return !!this.mode; } };
+  let has3dHome = false;
+  let hostPage = ""; // "host" while the dashboard is open, "3d" in the 3D home of a home that has one, "guest" while a host looks at what guests see
+  const flip = () => go("?home=" + encodeURIComponent(rget("active")) + (hostPage === "host" || hostPage === "guest" ? "&view=3d" : ""));
+  const seeAsGuest = () => go("?home=" + encodeURIComponent(rget("active")) + "&view=guest");
   const appLock = () => { const C = window.Capacitor; return !HOME.wall && C && C.isPluginAvailable && C.isPluginAvailable("HusoLock") ? C.Plugins.HusoLock : null; };
   // The phone draws its clock and icons over our page, but picks their colour from its own dark mode, so they could be white on cream.
   // Look at what is really behind them (top and bottom of the screen) and tell the phone. Only where our page runs under them.
@@ -355,7 +366,7 @@
     wrap.innerHTML = `<div class="bhs-in"><div class="bhs-h"><h2>Settings</h2><button class="bhs-x" type="button" data-a="close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l12 12M14 2L2 14"/></svg></button></div>
       ${group("you", "You", peopleHome ? [setRow("pw", "Password", "Change")] : [])}
       ${group("phone", "This phone", webAlerts ? [setRow("alerts", "Alerts on this iPhone", "Off")] : [])}
-      ${group("home", "This home", [hostPage && setRow("flip", hostPage === "host" ? "3D home" : "Host dashboard", "Open"), peopleHome && setRow("people", "People", ""), A && setRow("auto", "Alerts &amp; automations", alertsOn(A))].filter(Boolean))}
+      ${group("home", "This home", [hostPage && hostPage !== "guest" && setRow("flip", hostPage === "host" ? "3D home" : "Host dashboard", "Open"), hostPage && hostPage !== "guest" && has3dHome && setRow("guest", "What guests see", "Open"), peopleHome && setRow("people", "People", ""), A && setRow("auto", "Alerts &amp; automations", alertsOn(A))].filter(Boolean))}
       ${group("homes", "Your homes", [...list.map((h) => h.id === act ? `<div class="bhs-r"><b>${nm(h)}</b><small>This home</small></div>` : setRow("open", nm(h), "Switch", ` data-open="${esc(h.id)}"`)), list.length > 1 && setRow("all", "All homes", ""), setRow("add", "Add a home", "")].filter(Boolean))}
       ${group("about", "About", [`<div class="bhs-r"><b>App version</b><small data-ver></small></div>`, peopleOrHome() && hostPage !== "host" && `<div class="bhs-r"><b>3D home version</b><small>${homeVersion()}</small></div>`].filter(Boolean))}
       <button class="bhs-out" type="button" data-a="out">Sign out of this home</button></div>`;
@@ -370,6 +381,7 @@
       if (hostPage === "host") e.stopPropagation(); // the dashboard listens to every button on the page
       const b = e.target.closest("button"); if (!b) return;
       if (b.dataset.a === "flip") return flip();
+      if (b.dataset.a === "guest") return seeAsGuest();
       if (b.dataset.open) { rset("active", b.dataset.open); return go("?home=" + encodeURIComponent(b.dataset.open)); }
       const a = b.dataset.a;
       if (a === "all") go("?view=homes"); else if (a === "add") go("?view=add"); else if (a === "out") signOut();
@@ -930,6 +942,23 @@
     }
     oops();
   }
+  // ---------- what guests see (18 Dec 2026, Matt: "we need to show what guest log in shows as well when hosts checks") ----------
+  // A host opens the 3D home exactly as the guest login gets it. Nothing on the hub changes: the page is only told "this is a guest, and
+  // guests are staying". What a guest login may not ask the hub, it may not ask here either. Buttons work for real, as they do for guests.
+  const NOT_GUEST = /^(homeassistant\/expose_entity|huso_host\/(?!guest)|config\/(auth|automation|script)|hassio|supervisor)/;
+  function asGuest(h) {
+    const no = () => Promise.reject(Object.assign(new Error("Guests can't do that"), { code: "unauthorized" }));
+    const on = h.states["input_boolean.guests_staying"];
+    return { ...h, user: { name: "Guest", is_admin: false, is_owner: false }, states: on ? { ...h.states, "input_boolean.guests_staying": { ...on, state: "on" } } : h.states, callApi: no,
+      callWS: (m) => m && m.type === "auth/current_user" ? Promise.resolve({ id: "", name: "Guest", is_admin: false, is_owner: false }) : m && NOT_GUEST.test(m.type) ? no() : h.callWS(m) };
+  }
+  function guestBar() {
+    document.documentElement.classList.add("bh-gv");
+    const d = document.createElement("div"); d.className = "bh-gvb"; d.setAttribute("role", "region"); d.setAttribute("aria-label", "Guest view");
+    d.innerHTML = `<p><b>Guest view</b>This is what your guests see</p><button type="button">Done</button>`;
+    d.querySelector("button").onclick = flip; document.documentElement.appendChild(d);
+    window.dispatchEvent(new Event("resize"));
+  }
   function dress(has3d) {
     const top = document.querySelector("header.top"); if (!top) return;
     const s = document.createElement("style"); s.textContent = HOST_CSS; document.head.appendChild(s);
@@ -954,7 +983,7 @@
       else if (view === "add") { history.replaceState(null, "", location.pathname); useHome("new"); return showSetup("", true); }
       else if (!homes().length) { useHome("new"); return showSetup(); }
       else if (view === "homes" || (!pick && homes().length > 1)) { if (view) history.replaceState(null, "", location.pathname); return showOverview(); }
-      else { const id = pick && homes().some((h) => h.id === pick) ? pick : (rget("active") || homes()[0].id); useHome(id); rset("active", id); if (pick) { view3d.on = view === "3d"; history.replaceState(null, "", location.pathname); } }
+      else { const id = pick && homes().some((h) => h.id === pick) ? pick : (rget("active") || homes()[0].id); useHome(id); rset("active", id); if (pick) { view3d.mode = view === "3d" || view === "guest" ? view : ""; history.replaceState(null, "", location.pathname); } }
     }
     const url = store.get("url");
     if (!fromSignIn && !store.get("tokens")) {
@@ -1004,7 +1033,10 @@
       moduleUrl = at("bushby-home");
       if (GEN && !HOME.wall) hostUrl = at("huso-host");
     } catch (e) {}
-    if (hostUrl) hostPage = view3d.on && moduleUrl ? "3d" : "host";
+    has3dHome = !!moduleUrl;
+    if (hostUrl) hostPage = view3d.on && moduleUrl ? view3d.mode : "host";
+    if (hostPage === "guest") window.__husoGuestView = true; // the 3D home then hides what guests never see
+    document.documentElement.classList.toggle("bh-host", hostPage === "3d"); // the 3D home makes room for our buttons
     if (hostPage === "host") return openHost(conn, auth, base, hostUrl, panels, !!moduleUrl);
     loading("Loading your 3D home…");
     const notInstalled = () => showProblem("Your 3D home isn't installed yet", "Your home is connected, but its 3D model isn't set up yet. Ask Huso to install it.");
@@ -1030,18 +1062,21 @@
         const b = document.createElement("button");
         b.type = "button"; b.className = "btn bh-gear"; b.textContent = "⚙"; b.title = GEN ? "Settings" : "Sign out or change home"; b.setAttribute("aria-label", GEN ? "Settings" : "Sign out or change home");
         b.onclick = GEN ? homeSheet : signOut; bar.insertBefore(b, bar.firstChild);
-        if (hostPage) {
+        if (hostPage === "3d") {
           const h = document.createElement("button"); h.type = "button"; h.className = "bh-back"; h.textContent = "Dashboard"; h.setAttribute("aria-label", "Back to the host dashboard");
           h.onclick = flip; document.body.appendChild(h);
+          const g = document.createElement("button"); g.type = "button"; g.className = "bh-asg"; g.textContent = "Guest view"; g.setAttribute("aria-label", "See what your guests see");
+          g.onclick = seeAsGuest; document.body.appendChild(g);
         }
+        if (hostPage === "guest") guestBar();
       }
     }, { once: true });
     let started = false;
     keepHonest();
     HAWS.subscribeEntities(conn, (ents) => {
       hass.states = ents; isLet = "input_boolean.guests_staying" in ents;
-      if (!started) { started = true; document.body.appendChild(el); setTimeout(() => { setupPush(hass, base, conn); setupWebPush(hass, base, conn); setupPeople(hass, base, conn); }, 4000); }
-      el.hass = { ...hass };
+      if (!started) { started = true; document.body.appendChild(el); setTimeout(() => { setupPush(hass, base, conn); setupWebPush(hass, base, conn); if (hostPage !== "guest") setupPeople(hass, base, conn); }, 4000); }
+      el.hass = hostPage === "guest" ? asGuest(hass) : { ...hass };
     });
   }
 
