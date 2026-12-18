@@ -143,14 +143,14 @@
     const el = screen(`<p><b>${esc(title)}</b></p><p>${body}</p>${extra || ""}
       <button id="bh-retry" type="button">Try again</button>
       <button id="bh-out" class="ghost" type="button">${GEN ? "Settings" : "Change home / sign out"}</button>`);
-    el.querySelector("#bh-retry").onclick = () => location.reload();
+    el.querySelector("#bh-retry").onclick = again;
     el.querySelector("#bh-out").onclick = GEN ? homeSheet : signOut;
     if (autoRetry) {
       // Try again by itself when the phone comes back online, when the app is reopened, and every 20 s (up to 15 times).
       let n = 0; try { n = +sessionStorage.getItem(K + "retries") || 0; sessionStorage.setItem(K + "retries", n + 1); } catch (e) {}
-      addEventListener("online", () => location.reload(), { once: true });
-      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") location.reload(); });
-      if (n < 15) setTimeout(() => { if (document.visibilityState === "visible") location.reload(); }, 20000);
+      addEventListener("online", again, { once: true });
+      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") again(); });
+      if (n < 15) setTimeout(() => { if (document.visibilityState === "visible") again(); }, 20000);
     }
   }
 
@@ -229,7 +229,12 @@
   :is(.bhs,.bhpw) :is(.bhs-x,.bhs-out):focus-visible{outline:3px solid #13294B;outline-offset:2px}
   .bhs-r:focus-visible{outline:3px solid #13294B;outline-offset:-3px;border-radius:13px}`;
   if (GEN) { const s2 = document.createElement("style"); s2.textContent = LIGHT + PAGE; document.head.appendChild(s2); }
-  const go = (q) => location.replace(location.pathname + q);
+  let leaving = false; // a page that's already on its way somewhere must not be loaded again: that cancels the move
+  const go = (q) => { leaving = true; setTimeout(() => { leaving = false; }, 8000); location.replace(location.pathname + q); };
+  // Loading the page again (a newer version, or a lost connection) comes back to the home that was open. With two homes a plain reload
+  // landed on "Your homes" and forgot the alert that had just been tapped (Matt, 18 Dec 2026).
+  let atHome = null;
+  const again = () => GEN && atHome && homes().some((h) => h.id === atHome) ? go("?home=" + encodeURIComponent(atHome) + (hostPage === "3d" || hostPage === "guest" ? "&view=" + hostPage : "")) : location.reload();
   // Holiday lets with Huso Host (18 Dec 2026, Matt: a host must never need Home Assistant). The hub lists the dashboard only for
   // host logins, so the guest login never gets it here. It takes over the whole page, so it and the 3D home each get their own load:
   // the dashboard opens first, and "3d" is remembered until the app is closed or the home is picked again.
@@ -485,6 +490,7 @@
       return { level: "off", line: "Can't reach this home right now. If it uses Tailscale, switch Tailscale on.", chips: [] };
     }
     try {
+      if (h.id === rget("active")) notesNow(conn);
       const [states, cfg] = await Promise.all([conn.sendMessagePromise({ type: "get_states" }), HAWS.getConfig(conn).catch(() => null)]);
       const extra = { stays: [] };
       const cal = (states || []).find((x) => x.entity_id.startsWith("calendar.") && /airbnb|booking|guest/i.test(x.entity_id + " " + ((x.attributes || {}).friendly_name || "")));
@@ -543,7 +549,7 @@
     const conn = liveConn; if (!conn || checking) return;
     checking = true;
     try { await Promise.race([conn.ping(), new Promise((_, r) => setTimeout(() => r("timeout"), 4000))]); }
-    catch (e) { try { conn.reconnect(true); } catch (x) { location.reload(); } }
+    catch (e) { try { conn.reconnect(true); } catch (x) { again(); } }
     finally { checking = false; }
   }
 
@@ -947,6 +953,7 @@
   @media (max-width:640px){.top .who{display:none}}
   .bhx h2{margin:0 0 10px}.bhs-g h3{margin:18px 2px 8px}`;
   async function openHost(conn, auth, base, url, panels, has3d) {
+    notesTo(conn);
     loading("Loading your dashboard…");
     const broken = () => showProblem("Couldn't load your dashboard", "Something went wrong loading it. Try again in a minute.", has3d ? `<button id="bh-3d" class="ghost" type="button">Open the 3D home instead</button>` : "");
     const oops = () => { broken(); const b = document.getElementById("bh-3d"); if (b) b.onclick = flip; };
@@ -1016,25 +1023,39 @@
   // ---------- a tapped alert opens that home's recent alerts (Matt, 18 Dec 2026: "it did not take me to anything, only the dashboard") ----------
   // The Android app says which home the alert came from (its sign-up at that hub). One listener for every page, because the app
   // hands each tap over once only: to "Your homes", the host dashboard or a 3D home, whichever happens to be open.
+  // A few lines about what the phone told us, written to the home's own log, to find out why a tap on an alert went nowhere on Matt's
+  // phone (18 Dec 2026). Take out again once that's settled.
+  const query0 = /[?&]view=(\w+)/.test(location.search) ? RegExp.$1 : /[?&]home=/.test(location.search) ? "home" : "";
+  const note = (w) => { try { const l = JSON.parse(sessionStorage.getItem(ROOT + "notes") || "[]"); l.push(new Date().toTimeString().slice(0, 8) + " " + w); sessionStorage.setItem(ROOT + "notes", JSON.stringify(l.slice(-20))); } catch (e) {} if (note.go) note.go(); };
+  const notesNow = (conn) => { const C = window.Capacitor; if (!(C && C.isNativePlatform && C.isNativePlatform())) return; try { const l = JSON.parse(sessionStorage.getItem(ROOT + "notes") || "[]"); if (!l.length) return; sessionStorage.removeItem(ROOT + "notes"); conn.sendMessagePromise({ type: "call_service", domain: "system_log", service: "write", service_data: { logger: "huso.app", level: "warning", message: "Huso app: " + l.join(" | ") } }).catch(() => {}); } catch (e) {} };
+  const notesTo = (conn) => { let t; note.go = () => { clearTimeout(t); t = setTimeout(() => notesNow(conn), 2500); }; note.go(); };
   let showRecent = null; // set by the page that's open, once it can show the list
   function watchTaps() {
-    const C = window.Capacitor, HH = C && C.isPluginAvailable && C.isPluginAvailable("HusoHome") ? C.Plugins.HusoHome : null;
-    if (!HH || window.__husoBanner) return;
-    window.__husoBanner = true; // the 3D home then leaves taps to us
-    let ear = null, last = 0;
+    const C = window.Capacitor, plug = (n) => C && C.isPluginAvailable && C.isPluginAvailable(n) ? C.Plugins[n] : null, HH = plug("HusoHome"), PN = plug("PushNotifications");
+    if ((!HH && !PN) || window.__husoBanner) return;
+    if (HH) window.__husoBanner = true; // the 3D home then leaves taps to us
+    let last = 0; const ears = {};
+    note("page opened" + (query0 ? " " + query0 : "") + ", own taps " + (HH ? "yes" : "no") + ", phone's taps " + (PN ? "yes" : "no"));
+    try { plug("App").getInfo().then((i) => note("app " + i.version)).catch(() => {}); } catch (e) {}
     const opened = (o) => {
       if (Date.now() - last < 1500) return; last = Date.now(); // two ears can be up for a moment
       const from = o && o.home, has = (h) => nsKeys(ROOT + "h:" + h.id + ":push:").some((k) => { try { return JSON.parse(localStorage.getItem(k)).webhook_id === from; } catch (e) { return false; } });
-      const h = (from && homes().find(has)) || homes().find((x) => x.id === rget("active")); if (!h) return;
-      if (showRecent && h.id === rget("active")) return showRecent();
-      try { sessionStorage.setItem(ROOT + "tap", h.id); } catch (e) {}
+      const hit = from && homes().find(has), h = hit || homes().find((x) => x.id === rget("active"));
+      note("alert tapped (" + (o && o.by || "own") + "), home " + (hit ? "known" : from ? "not known" : "not given") + (h ? "" : ", nowhere to go")); if (!h) return;
+      const mark = (on) => { try { on ? sessionStorage.setItem(ROOT + "tap", h.id) : sessionStorage.removeItem(ROOT + "tap"); } catch (e) {} };
+      mark(true); // kept for a few seconds, in case the page is about to load itself again
+      if (showRecent && h.id === atHome) { setTimeout(() => mark(false), 6000); return showRecent(); }
       go("?home=" + encodeURIComponent(h.id));
     };
     // Android's side forgets every listener when a page starts (Capacitor's Bridge.reset), which can happen after this runs. A tap
     // nobody heard is kept there until someone listens, so listen once that's over, and again whenever the app comes forward.
-    const hear = () => { const old = ear; try { ear = HH.addListener("alertOpened", opened); } catch (e) { return; } Promise.resolve(old).then((h) => h && h.remove && h.remove()).catch(() => {}); };
+    // Huso shows its own alerts, but the phone shows one itself when it still has Huso down as an old version: then the tap comes
+    // through the push plugin instead. Until 18 Dec 2026 nobody listened there, and such a tap only opened the app.
+    const hear = () => [[HH, "alertOpened", opened], [PN, "pushNotificationActionPerformed", (a) => { const d = (a && a.notification && a.notification.data) || {}; opened({ home: d.huso_home, by: "phone" }); }]].forEach(([p, ev, f]) => {
+      if (!p) return; const old = ears[ev]; try { ears[ev] = p.addListener(ev, f); } catch (e) { return; } Promise.resolve(old).then((h) => h && h.remove && h.remove()).catch(() => {});
+    });
     [1200, 3000, 7000].forEach((ms) => setTimeout(hear, ms));
-    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { hear(); setTimeout(hear, 800); } });
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { note("came to the front" + (document.getElementById("bh-over") ? " on Your homes" : "")); hear(); setTimeout(hear, 800); } });
   }
   function recentIs(fn) {
     showRecent = fn;
@@ -1059,7 +1080,8 @@
     const query = new URLSearchParams(location.search);
     const fromSignIn = query.has("auth_callback");
     if (GEN) {
-      const view = query.get("view"), pick = query.get("home");
+      const view = query.get("view"); let pick = query.get("home");
+      if (!pick && !view && !fromSignIn) try { const t = sessionStorage.getItem(ROOT + "tap"); if (t && homes().some((h) => h.id === t)) pick = t; } catch (e) {} // an alert was tapped, and the page was loaded again before its home could open
       if (fromSignIn) {
         // the slot this sign-in belongs to: the one being added, else the address the sign-in came back from
         let id = rget("pending");
@@ -1069,7 +1091,7 @@
       else if (view === "add") { history.replaceState(null, "", location.pathname); useHome("new"); return showSetup("", true); }
       else if (!homes().length) { useHome("new"); return showSetup(); }
       else if (view === "homes" || (!pick && homes().length > 1)) { if (view) history.replaceState(null, "", location.pathname); return showOverview(); }
-      else { const id = pick && homes().some((h) => h.id === pick) ? pick : (rget("active") || homes()[0].id); useHome(id); rset("active", id); if (pick) { view3d.mode = view === "3d" || view === "guest" ? view : ""; history.replaceState(null, "", location.pathname); } }
+      else { const id = pick && homes().some((h) => h.id === pick) ? pick : (rget("active") || homes()[0].id); useHome(id); rset("active", id); atHome = id; if (pick) { view3d.mode = view === "3d" || view === "guest" ? view : ""; history.replaceState(null, "", location.pathname); } }
     }
     const url = store.get("url");
     if (!fromSignIn && !store.get("tokens")) {
@@ -1088,7 +1110,7 @@
       if (GEN) {
         const id = rget("pending") || hidOf(auth.data.hassUrl); rset("pending", null);
         const l = homes(); if (!l.some((h) => h.id === id)) { l.push({ id, url: auth.data.hassUrl, name: "" }); saveHomes(l); }
-        rset("active", id);
+        rset("active", id); atHome = id;
       }
     }
 
@@ -1345,7 +1367,7 @@
     if (!GEN || HOME.wall || !MINE) return;
     const filling = () => !!document.querySelector(".bhp,.ba-sheet,.bq-sheet,.bx-sheet,#bh-shell input[type=password]") ||
       [...document.querySelectorAll("input,textarea")].some((e) => !/^(checkbox|radio|button|range|hidden)$/.test(e.type) && (e === document.activeElement || e.value !== e.defaultValue));
-    const ok = () => document.visibilityState === "visible" && !isLet && !/[?&](code|auth_callback)=/.test(location.search) && !filling();
+    const ok = () => document.visibilityState === "visible" && !leaving && !isLet && !/[?&](code|auth_callback)=/.test(location.search) && !filling();
     let asking = false;
     document.addEventListener("visibilitychange", async () => {
       if (asking || !ok()) return;
@@ -1353,7 +1375,7 @@
       try {
         const r = await fetch(location.pathname, { cache: "no-store" });
         const v = r.ok && (/core\.js\?v=([0-9a-z]+)/.exec(await r.text()) || [])[1];
-        if (v && v !== MINE && ok() && sessionStorage.getItem("huso:loaded-for") !== v) { sessionStorage.setItem("huso:loaded-for", v); location.reload(); }
+        if (v && v !== MINE && ok() && sessionStorage.getItem("huso:loaded-for") !== v) { sessionStorage.setItem("huso:loaded-for", v); again(); }
       } catch (e) { /* offline, or no storage: next time */ }
       asking = false;
     });
