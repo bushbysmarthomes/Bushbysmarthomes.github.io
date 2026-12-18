@@ -1057,6 +1057,21 @@
       if (/^K$/.test(model)) model = "phone"; // Chrome hides the real model ("Android 10; K")
       const osv = m ? m[1] : "";
       const app_data = { push_token: token, push_url: PUSH_URL };
+      if (!saved && HH) {
+        // The app moved to a new web address (18 Dec 2026): the phone still knows its sign-up at this hub. Keep using it, so
+        // the alerts already set up for this phone carry on and it isn't listed twice.
+        let who = ""; try { const u = await HAWS.getUser(conn); who = (u && u.name ? String(u.name).split(/\s+/)[0] : ""); } catch (e) {}
+        const device_name = ("Bushby " + (who || "phone") + " " + model).replace(/\s+/g, " ").trim().slice(0, 60);
+        let ids = []; try { ids = (await HH.known({ base })).ids || []; } catch (e) {} // app 0.12 and older can't say
+        for (const id of ids) {
+          try {
+            const r = await fetch(base + "/api/webhook/" + id, { method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ type: "update_registration", data: { app_data, app_version: VER, device_name, manufacturer: "Android", model, os_version: osv } }) });
+            const back = r.ok ? await r.json().catch(() => null) : null; // a removed phone answers with an error or nothing
+            if (back && back.device_name) { store.set(key, JSON.stringify({ webhook_id: id, token, device_name: back.device_name, v: VER })); await presence(); return; }
+          } catch (e) {}
+        }
+      }
       if (saved && saved.webhook_id) {
         if (saved.token === token && (saved.v || "0.4") === VER) { await presence(); return; }
         const r = await fetch(base + "/api/webhook/" + saved.webhook_id, { method: "POST", headers: { "Content-Type": "application/json" },
