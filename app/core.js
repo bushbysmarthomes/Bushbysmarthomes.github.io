@@ -205,6 +205,7 @@
   .bho-foot{color:#8A99A6;font-size:13px;text-align:center;margin:6px 0 0}`;
   const PAGE = `
   .bhs,.bhpw{display:block;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;background:#F8F5EF;color:#0F1B2D;font:16px/1.4 "Nunito Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .bhs.inpage{overflow:visible;background:none}.bhs.inpage .bhs-in{max-width:none;padding:0}.bhs.inpage .bhs-h{display:none}.bhs.inpage .bhs-g h3{margin:30px 0 10px;font-size:19px;line-height:1.25}.bhs.inpage .bhs-l{background:#FBFAF5}.bhs.inpage button.bhs-r{font-size:16px}
   .bhs-in{max-width:560px;margin:0 auto;padding:0 16px calc(env(safe-area-inset-bottom,0px) + 28px)}
   .bhs-h{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:12px;background:#F8F5EF;padding:calc(env(safe-area-inset-top,0px) + 14px) 0 12px;border-bottom:1px solid #E6DCCB}
   .bhs-h h2{flex:1;min-width:0;margin:0;font-size:24px;font-weight:800;line-height:1.2;letter-spacing:-.01em}
@@ -374,26 +375,37 @@
     wrap.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b || b.disabled) return; if (b.dataset.open) { rset("active", b.dataset.open); return go("?home=" + encodeURIComponent(b.dataset.open)); } if (b.dataset.a === "out") signOut(); else if (b.dataset.a === "close") close(); });
     wrap.querySelector(".bhs-x").focus({ preventScroll: true });
   }
-  function homeSheet() {
-    if (document.querySelector(".bhs")) return;
+  // Hosts have one Settings page, on the dashboard (Matt, 18 Dec 2026: "this whole settings page actually can come off the 3D model for host
+  // logins and just go straight onto the dashboard"). There, what belongs to the app and this phone is put inside that page: slot.
+  let inPage = null;
+  document.addEventListener("huso-slot", (e) => {
+    if (hostPage !== "host") return;
+    rset("slot:" + rget("active"), "1");
+    if (e.detail.fresh || !inPage) { inPage = null; homeSheet(e.detail.slot); } else e.detail.slot.appendChild(inPage);
+  });
+  document.addEventListener("huso-people", (e) => { if (hostPage !== "host" || !peopleHome) return; e.preventDefault(); peopleSheet(e.detail, (note) => document.dispatchEvent(new CustomEvent("huso-people-done", { detail: note }))); });
+  function homeSheet(slot) {
+    const inside = slot instanceof Element;
+    if (!inside && document.querySelector(".bhs:not(.inpage)")) return;
     if (hostPage === "guest" || guestLogin) return guestSheet();
     const list = homes(), act = rget("active"), A = alertsPage(), from = document.activeElement;
     const item = (html) => `<div class="bhs-i">${html}</div>`, nm = (h) => esc(h.name || codeOf(h.url));
     const group = (id, title, rows) => `<section class="bhs-g" data-g="${id}"${rows.length ? "" : " hidden"}><h3>${title}</h3><div class="bhs-l">${rows.map(item).join("")}</div></section>`;
-    const wrap = document.createElement("div"); wrap.className = "bhx bhs"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true"); wrap.setAttribute("aria-label", "Settings");
-    wrap.innerHTML = `<div class="bhs-in"><div class="bhs-h"><h2>Settings</h2><button class="bhs-x" type="button" data-a="close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l12 12M14 2L2 14"/></svg></button></div>
+    const wrap = document.createElement("div"); wrap.className = inside ? "bhs inpage" : "bhx bhs"; if (!inside) { wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true"); wrap.setAttribute("aria-label", "Settings"); }
+    wrap.innerHTML = `<div class="bhs-in"><div class="bhs-h"${inside ? " hidden" : ""}><h2>Settings</h2><button class="bhs-x" type="button" data-a="close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l12 12M14 2L2 14"/></svg></button></div>
       ${group("you", "You", peopleHome ? [setRow("pw", "Password", "Change")] : [])}
       ${group("phone", "This phone", webAlerts ? [setRow("alerts", "Alerts on this iPhone", "Off")] : [])}
-      ${group("home", "This home", [hostPage && hostPage !== "guest" && setRow("flip", hostPage === "host" ? "3D home" : "Host dashboard", "Open"), hostPage && hostPage !== "guest" && has3dHome && setRow("guest", "What guests see", "Open"), peopleHome && setRow("people", "People", ""), A && !hostPage && setRow("auto", "Alerts &amp; automations", alertsOn(A))].filter(Boolean))}
+      ${group("home", "This home", inside ? [] : [hostPage && hostPage !== "guest" && setRow("flip", hostPage === "host" ? "3D home" : "Host dashboard", "Open"), hostPage && hostPage !== "guest" && has3dHome && setRow("guest", "What guests see", "Open"), peopleHome && setRow("people", "People", ""), A && !hostPage && setRow("auto", "Alerts &amp; automations", alertsOn(A))].filter(Boolean))}
       ${group("homes", "Your homes", [...list.map((h) => h.id === act ? `<div class="bhs-r"><b>${nm(h)}</b><small>This home</small></div>` : setRow("open", nm(h), "Switch", ` data-open="${esc(h.id)}"`)), list.length > 1 && setRow("all", "All homes", ""), setRow("add", "Add a home", "")].filter(Boolean))}
       ${group("about", "About", [`<div class="bhs-r"><b>App version</b><small data-ver></small></div>`, peopleOrHome() && hostPage !== "host" && `<div class="bhs-r"><b>3D home version</b><small>${homeVersion()}</small></div>`].filter(Boolean))}
       <button class="bhs-out" type="button" data-a="out">Sign out of this home</button></div>`;
-    document.body.appendChild(wrap); alertsCheck(wrap); lockSwitch(wrap);
+    if (inside) { inPage = wrap; slot.appendChild(wrap); } else document.body.appendChild(wrap);
+    alertsCheck(wrap); lockSwitch(wrap);
     const count = () => { const b = wrap.querySelector("[data-a=people] small"); if (b) peopleCount().then((n) => { b.textContent = n || ""; }).catch(() => {}); };
     count(); appVersion().then((v) => { wrap.querySelector("[data-ver]").textContent = v; });
-    const close = () => { wrap.remove(); document.removeEventListener("keydown", esck); if (from && from.isConnected) from.focus(); };
+    const close = () => { if (inside) return; wrap.remove(); document.removeEventListener("keydown", esck); if (from && from.isConnected) from.focus(); };
     const esck = (e) => { if (!wrap.isConnected) return document.removeEventListener("keydown", esck); if (e.key === "Escape" && ![...document.querySelectorAll(".bhx")].some((x) => x !== wrap)) close(); };
-    document.addEventListener("keydown", esck);
+    if (!inside) document.addEventListener("keydown", esck);
     const back = (a) => () => { if (!wrap.isConnected) return; count(); const b = wrap.querySelector(`[data-a=${a}]`); if (b) b.focus(); };
     wrap.addEventListener("click", (e) => {
       if (hostPage === "host") e.stopPropagation(); // the dashboard listens to every button on the page
@@ -407,7 +419,7 @@
       else if (a === "auto") { close(); A.open("alert"); }
       else if (a === "alerts") { close(); webAlerts(); } else if (a === "close") close();
     });
-    wrap.querySelector(".bhs-x").focus({ preventScroll: true });
+    if (!inside) wrap.querySelector(".bhs-x").focus({ preventScroll: true });
   }
 
   // The overview: one card per home with what needs attention. Each home is read once (states only) and then
@@ -692,12 +704,13 @@
   const signIns = (l) => l.filter((u) => !u.system_generated && u.username);
   const peopleCount = async () => (peopleHome ? signIns(await peopleHome.conn.sendMessagePromise({ type: "config/auth/list" })).filter((u) => !isSupport(u)).length : 0);
   function peopleSheet(at, after) {
-    const { conn, base, me } = peopleHome;
+    const { conn, base, me, letting } = peopleHome; // a holiday let has hosts, who can change everything, and guest logins, who get the guest pages
     if (!document.getElementById("bhp-css")) { const s = document.createElement("style"); s.id = "bhp-css"; s.textContent = PPL_CSS; document.head.appendChild(s); }
     const wrap = document.createElement("div"); wrap.className = "bhx bhpw"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true"); wrap.setAttribute("aria-labelledby", "bhp-t");
     wrap.innerHTML = `<div class="bhs-in"><div class="bhs-h"><h2 id="bhp-t" tabindex="-1" style="outline:none"></h2><button class="bhs-x" type="button" data-a="close" aria-label="Back to Settings"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l12 12M14 2L2 14"/></svg></button></div><div class="bhp"></div></div>`; document.body.appendChild(wrap);
     const card = wrap.querySelector(".bhp"), title = wrap.querySelector("h2"), X = wrap.querySelector(".bhs-x"), q = (s) => card.querySelector(s); let busy = false, users = [], persons = [];
-    const close = () => { if (!busy) { wrap.remove(); if (after) after(); } };
+    const close = (note) => { if (!busy) { wrap.remove(); if (after) after(typeof note === "string" ? note : ""); } };
+    const listed = (note) => (letting && at !== "own" ? close(note) : list(note)); // a let's list is on the dashboard itself
     // The cross does what the step's own Cancel, Back or Done does; on the list it goes back to Settings.
     const up = () => { if (busy) return; const b = q("[data-a=back],[data-a=list],[data-a=done],[data-a=keep]"); if (b) b.click(); else close(); };
     X.onclick = up;
@@ -713,16 +726,18 @@
     };
     const nameOf = (u) => ((persons.find((p) => p.user_id === u.id) || {}).name) || u.name || u.username;
     const isAdmin = (u) => u.is_owner || (u.group_ids || []).includes("system-admin");
-    const mayGo = (u) => u.id !== me.id && !isAdmin(u) && !isSupport(u); // only somebody without the owner's rights can be removed here
+    const mayGo = (u) => u.id !== me.id && (letting ? !u.is_owner : !isAdmin(u)) && !isSupport(u); // only somebody without the owner's rights can be removed here
     const maySet = (u) => !!me.is_owner && u.id !== me.id && !isSupport(u); // the hub lets only the home's owner set someone else's password
 
     async function list(note) {
-      show(`<h2>${at === "own" ? "Change your password" : "People in this home"}</h2><p class="sub">One moment…</p>`);
+      show(`<h2>${at === "own" ? "Change your password" : letting ? "Logins" : "People in this home"}</h2><p class="sub">One moment…</p>`);
       try { await read(); } catch (e) {
-        show(`<h2>${at === "own" ? "Change your password" : "People in this home"}</h2><p>Couldn't reach your home just now.</p><button class="bhx-b go" type="button" data-a="again">Try again</button>`);
+        show(`<h2>${at === "own" ? "Change your password" : letting ? "Logins" : "People in this home"}</h2><p>Couldn't reach your home just now.</p><button class="bhx-b go" type="button" data-a="again">Try again</button>`);
         q("[data-a=again]").onclick = () => list(); return;
       }
-      const mine = at === "own" && users.find((u) => u.id === me.id); if (mine) return newPassword(mine);
+      const mine = (at === "own" || at.id === me.id) && users.find((u) => u.id === me.id); if (mine) return newPassword(mine);
+      if (at.add) return form(at.add);
+      if (at.id) { const u = users.find((x) => x.id === at.id); return u ? person(u) : close(); }
       const order = (u) => (u.id === me.id ? 0 : isSupport(u) ? 2 : 1);
       const rows = [...users].sort((a, b) => order(a) - order(b) || nameOf(a).localeCompare(nameOf(b)));
       show(`<h2>People in this home</h2>${note ? `<p role="status">${esc(note)}</p>` : `<p class="sub">Everyone here has their own sign-in for Huso.</p>`}
@@ -733,20 +748,22 @@
       const own = q("[data-own]"); if (own) own.onclick = () => newPassword(users.find((u) => u.id === me.id));
     }
 
-    function form() {
-      show(`<h2>Add a person</h2><p>Type their name, then hand them this phone to choose a password only they know.</p>
+    function form(role) {
+      const guest = role === "guest", host = role === "host";
+      show(`<h2>${guest ? "Add a guest login" : host ? "Add a host" : "Add a person"}</h2><p>${guest ? "For the tablet in the house, or a phone you lend to guests. It opens the guest pages only." : host ? "They can do everything you can: bookings, heating, alerts and logins. Type their name, then hand them this phone to choose a password only they know." : "Type their name, then hand them this phone to choose a password only they know."}</p>
         <label>Name<input id="bhp-name" type="text" autocomplete="off" autocapitalize="words" maxlength="40"></label>
         <label>Sign-in name<input id="bhp-user" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="30"></label>
         ${pwBox("bhp-p1", "Password", "new-password")}${pwBox("bhp-p2", "Password again", "new-password")}
-        <p class="sub">At least 10 characters. A few random words together works well. If this phone offers to save it, say no: it's theirs.</p>
+        <p class="sub">At least 10 characters. A few random words together works well. ${guest ? "Don't use your own password." : "If this phone offers to save it, say no: it's theirs."}</p>
         <div class="err" role="alert"></div>
-        <button class="bhx-b go" type="button" data-a="save">Add them</button><button class="bhx-b" type="button" data-a="back">Cancel</button>`);
+        <button class="bhx-b go" type="button" data-a="save">${guest ? "Add login" : "Add them"}</button><button class="bhx-b" type="button" data-a="back">Cancel</button>`);
       const n = q("#bhp-name"), u = q("#bhp-user"); let typed = false;
       const free = (x) => { let y = x, i = 2; while (users.some((z) => z.username.toLowerCase() === y)) y = x + i++; return y; };
       n.oninput = () => { if (!typed) u.value = n.value.trim() ? free(signInName(n.value)) : ""; };
       u.oninput = () => { typed = !!u.value; const c = u.value.toLowerCase().replace(/[^a-z0-9._-]/g, ""); if (c !== u.value) u.value = c; };
       eyes();
-      q("[data-a=back]").onclick = () => { if (!busy) list(); };
+      q("[data-a=back]").onclick = () => { if (!busy) listed(); };
+      if (guest) { n.value = users.some((x) => nameOf(x) === "Guest tablet") ? "" : "Guest tablet"; if (n.value) u.value = free("guest"); typed = !!n.value; }
       const save = async () => {
         if (busy) return;
         const name = n.value.trim().replace(/\s+/g, " "), user = u.value.trim(), p1 = q("#bhp-p1").value, p2 = q("#bhp-p2").value, er = (m, f) => { q(".err").textContent = m; if (f) q(f).focus(); };
@@ -760,30 +777,34 @@
         const b = q("[data-a=save]"); busy = true; b.disabled = true; b.textContent = "Adding…"; er("");
         const before = new Set(users.map((x) => x.id)); let ok = false, why = null;
         try {
-          const made = (await ws({ type: "config/auth/create", name, group_ids: ["system-users"], local_only: false })).user;
+          const made = (await ws({ type: "config/auth/create", name, group_ids: [host ? "system-admin" : "system-users"], local_only: false })).user;
           await ws({ type: "config/auth_provider/homeassistant/create", user_id: made.id, username: user, password: p1 });
-          const spare = persons.find((p) => !p.user_id && p.name.toLowerCase() === name.toLowerCase()); // named here before, without a sign-in
-          await ws(spare ? { type: "person/update", person_id: spare.id, user_id: made.id } : { type: "person/create", name, user_id: made.id, device_trackers: [] });
+          if (!guest) { const spare = persons.find((p) => !p.user_id && p.name.toLowerCase() === name.toLowerCase()); // named here before, without a sign-in
+          await ws(spare ? { type: "person/update", person_id: spare.id, user_id: made.id } : { type: "person/create", name, user_id: made.id, device_trackers: [] }); }
           await read(); const now = users.find((x) => x.id === made.id);
-          ok = !!now && now.username === user && !isAdmin(now);
+          ok = !!now && now.username === user && isAdmin(now) === host;
         } catch (e) { why = e; }
-        if (ok) { busy = false; q("#bhp-p1").value = q("#bhp-p2").value = ""; return done(name, user); }
+        if (ok) { busy = false; q("#bhp-p1").value = q("#bhp-p2").value = ""; return done(name, user, role); }
         // Never leave half a sign-in behind
         let left = false;
         try { for (const x of await ws({ type: "config/auth/list" })) if (!before.has(x.id) && x.name === name && !x.system_generated && !x.is_owner) await ws({ type: "config/auth/delete", user_id: x.id }); } catch (e) { left = true; }
         try { await read(); } catch (e) {}
-        busy = false; b.disabled = false; b.textContent = "Add them";
+        busy = false; b.disabled = false; b.textContent = guest ? "Add login" : "Add them";
         er(left ? "Lost touch with your home part-way. Close this, then look at the list before trying again." : /exist|taken/i.test(JSON.stringify(why || "")) ? "That sign-in name is taken. Try another." : "Couldn't add them just now. Nothing was changed. Please try again.");
       };
       q("[data-a=save]").onclick = save; q("#bhp-p2").onkeydown = (e) => { if (e.key === "Enter") save(); };
-      n.focus();
+      (guest && n.value ? q("#bhp-p1") : n).focus();
     }
 
-    function done(name, user) {
+    function done(name, user, role) {
+      if (role === "guest") {
+        show(`<h2>${esc(name)} is added</h2><p>On the tablet, sign in with:</p><ol><li>Username: <b>${esc(user)}</b></li><li>The password you just chose</li></ol><p class="sub">Choose to stay signed in. The tablet then opens on the guest pages every time.</p><button class="bhx-b go" type="button" data-a="list">Done</button>`);
+        q("[data-a=list]").onclick = () => listed(`${name} added`); return;
+      }
       const first = name.split(" ")[0], app = location.origin + "/app/home/", code = codeOf(base);
       const steps = [`On their own phone, open ${app} in Safari (iPhone) or Chrome (Android).`, "Add it to the Home Screen: Share, then Add to Home Screen on iPhone. The ⋮ menu, then Add to Home screen on Android.", `Open Huso from the Home Screen and type the home code: ${code}`, `Sign in as ${user}, with the password they chose.`, "Say yes to alerts when Huso asks."];
       show(`<h2>${esc(first)} is added</h2><p>Now put Huso on their phone:</p><ol>${steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>
-        <p class="sub">${esc(first)} can see the home, use lights and heating, and get alerts. Changing alerts and automations stays with you.</p>
+        <p class="sub">${role === "host" ? `${esc(first)} gets the whole dashboard, the same as you.` : `${esc(first)} can see the home, use lights and heating, and get alerts. Changing alerts and automations stays with you.`}</p>
         <button class="bhx-b go" type="button" data-a="send">Send these steps</button><button class="bhx-b" type="button" data-a="list">Done</button>`);
       const text = `Huso for ${first}\n` + steps.map((s, i) => `${i + 1}. ${s}`).join("\n");
       q("[data-a=send]").onclick = async (e) => {
@@ -791,7 +812,7 @@
         try { if (navigator.share) await navigator.share({ title: "Huso", text }); else { await navigator.clipboard.writeText(text); b.textContent = "Copied"; } }
         catch (x) { if (!x || x.name !== "AbortError") b.textContent = "Couldn't send. Take a screenshot instead."; }
       };
-      q("[data-a=list]").onclick = () => list();
+      q("[data-a=list]").onclick = () => listed(`${name} added`);
     }
 
     function eyes() {
@@ -809,7 +830,7 @@
         ${mayGo(u) ? `<button class="bhx-b out" type="button" data-a="rm">Remove from this home</button>` : ""}
         <button class="bhx-b" type="button" data-a="back">Back</button>`);
       const a = q("[data-a=pw]"), b = q("[data-a=rm]"); if (a) a.onclick = () => newPassword(u); if (b) b.onclick = () => ask(u);
-      q("[data-a=back]").onclick = () => list();
+      q("[data-a=back]").onclick = () => listed();
     }
 
     // A new password (16 Dec 2026, Matt: "We need to be able to reset their login"). Your own needs the one you have now.
@@ -824,7 +845,7 @@
         <div class="err" role="alert"></div>
         <button class="bhx-b go" type="button" data-a="save">Save</button><button class="bhx-b" type="button" data-a="back">Cancel</button>`);
       eyes();
-      q("[data-a=back]").onclick = () => { if (!busy) (own ? (at === "own" ? close() : list()) : person(u)); };
+      q("[data-a=back]").onclick = () => { if (!busy) (own ? (at === "own" || letting ? close() : list()) : person(u)); };
       const save = async () => {
         if (busy) return;
         const p0 = own ? q("#bhp-p0").value : "", p1 = q("#bhp-p1").value, p2 = q("#bhp-p2").value, er = (m, f) => { q(".err").textContent = m; if (f) q(f).focus(); };
@@ -843,7 +864,7 @@
         }
         busy = false; card.querySelectorAll("input").forEach((i) => (i.value = ""));
         if (own && at === "own") { show(`<h2>Your password is changed</h2><p>Use the new one the next time Huso asks you to sign in.</p><button class="bhx-b go" type="button" data-a="done">Done</button>`); const d = q("[data-a=done]"); d.onclick = close; return d.focus(); }
-        list(own ? "Your password is changed." : `${name} has a new password. They sign in as ${u.username}.`);
+        listed(own ? "Your password is changed." : `${name} has a new password. They sign in as ${u.username}.`);
       };
       q("[data-a=save]").onclick = save; q("#bhp-p2").onkeydown = (e) => { if (e.key === "Enter") save(); };
       card.querySelector("input").focus();
@@ -859,14 +880,14 @@
       show(`<h2>Remove ${esc(name)}?</h2><p>They're signed out of this home straight away, and their phone stops getting its alerts. This can't be undone, but you can add them again.</p>
         ${uses.length ? `<p>These use ${esc(name)} and will need changing: <b>${uses.map(esc).join(", ")}</b></p>` : ""}<div class="err" role="alert"></div>
         <button class="bhx-b" type="button" data-a="keep">Keep ${esc(name)}</button><button class="bhx-b out" type="button" data-a="go">Remove ${esc(name)}</button>`);
-      q("[data-a=keep]").onclick = () => { if (!busy) list(); }; q("[data-a=keep]").focus();
+      q("[data-a=keep]").onclick = () => { if (!busy) listed(); }; q("[data-a=keep]").focus();
       q("[data-a=go]").onclick = async () => {
         if (busy) return; busy = true; q("[data-a=go]").textContent = "Removing…";
         try { await ws({ type: "config/auth/delete", user_id: u.id }); }
         catch (e) { busy = false; q("[data-a=go]").textContent = `Remove ${name}`; q(".err").textContent = "Couldn't remove them just now. Please try again."; return; }
         let note = `${name} is removed.`;
         if (p) try { await ws({ type: "person/delete", person_id: p.id }); } catch (e) { note += " Their name is still in Who's home."; }
-        busy = false; list(note);
+        busy = false; listed(note);
       };
     }
     list();
@@ -932,6 +953,7 @@
     try { const r = await fetch(url, { method: "HEAD", cache: "no-cache" }); if (!r.ok) return oops(); }
     catch (e) { return blocked("dashboard"); }
     const hass = await makeHass(conn, auth, base);
+    try { const me = await HAWS.getUser(conn); if (me && me.is_admin) peopleHome = { hass, base, conn, me, letting: true }; } catch (e) {}
     // the dashboard finds the home's other pages from this list, so give it their full addresses
     hass.panels = Object.fromEntries(Object.entries(panels).map(([k, p]) => {
       const c = p && p.config && p.config._panel_custom; if (!c || !c.module_url) return [k, p];
@@ -954,7 +976,7 @@
       const tab = document.querySelector("nav [data-tab=bookings]");
       if (tab) {
         const shell = document.getElementById("bh-shell"); if (shell) shell.remove();
-        if (empty) { tab.click(); const f = document.getElementById("calf"); if (f) f.scrollIntoView({ block: "center" }); }
+        if (empty) { tab.click(); const f = document.querySelector("[data-site]") || document.getElementById("calf"); if (f) f.scrollIntoView({ block: "center" }); }
         recentIs(hostRecent);
         return;
       }
@@ -965,25 +987,28 @@
   // ---------- what guests see (18 Dec 2026, Matt: "we need to show what guest log in shows as well when hosts checks") ----------
   // A host opens the 3D home exactly as the guest login gets it. Nothing on the hub changes: the page is only told "this is a guest, and
   // guests are staying". What a guest login may not ask the hub, it may not ask here either. Buttons work for real, as they do for guests.
-  const NOT_GUEST = /^(homeassistant\/expose_entity|huso_host\/(?!(guest|report|cleaned)$)|config\/(auth|automation|script)|hassio|supervisor)/;
+  const NOT_GUEST = /^(homeassistant\/expose_entity|huso_host\/(?!(guest|report|cleaned|pages|photo)$)|config\/(auth|automation|script)|hassio|supervisor)/;
   function asGuest(h) {
     const no = () => Promise.reject(Object.assign(new Error("Guests can't do that"), { code: "unauthorized" }));
     const on = h.states["input_boolean.guests_staying"];
     return { ...h, user: { name: "Guest", is_admin: false, is_owner: false }, states: on ? { ...h.states, "input_boolean.guests_staying": { ...on, state: "on" } } : h.states, callApi: no,
       callWS: (m) => m && m.type === "auth/current_user" ? Promise.resolve({ id: "", name: "Guest", is_admin: false, is_owner: false }) : m && NOT_GUEST.test(m.type) ? no() : h.callWS(m) };
   }
+  document.addEventListener("huso-guest", (e) => { if (hostPage !== "host") return; e.preventDefault(); seeAsGuest(); }); // "See it as a guest" on the host's Guest pages
   function guestBar() {
     document.documentElement.classList.add("bh-gv");
     const d = document.createElement("div"); d.className = "bh-gvb"; d.setAttribute("role", "region"); d.setAttribute("aria-label", "Guest view");
-    d.innerHTML = `<p><b>Guest view</b>This is what your guests see</p><button type="button">Done</button>`;
-    d.querySelector("button").onclick = flip; document.documentElement.appendChild(d);
+    let draft = false; try { draft = sessionStorage.getItem("huso-draft") === "1"; } catch (e) {}
+    d.innerHTML = draft ? `<p><b>Guest pages</b>How they'll look once you publish</p><button type="button">Back</button>` : `<p><b>Guest view</b>This is what your guests see</p><button type="button">Done</button>`;
+    d.querySelector("button").onclick = draft ? () => go("?home=" + encodeURIComponent(rget("active"))) : flip; // a draft goes back to where it's being written
+    document.documentElement.appendChild(d);
     window.dispatchEvent(new Event("resize"));
   }
   function dress(has3d) {
     const top = document.querySelector("header.top"); if (!top) return;
     const s = document.createElement("style"); s.textContent = HOST_CSS; document.head.appendChild(s);
     const d = document.createElement("div"); d.className = "bh-hb";
-    d.innerHTML = `${has3d ? `<button type="button" class="to3d">3D home</button>` : ""}<button type="button" class="set" aria-label="Settings" title="Settings"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 7 19.700l-.1.1a2 2 0 1 1-2.800-2.800l.1-.1A1.700 1.700 0 0 0 3 14H3a2 2 0 1 1 0-4h.1A1.700 1.700 0 0 0 4.300 7l-.1-.1a2 2 0 1 1 2.800-2.800l.1.1A1.700 1.700 0 0 0 10 3V3a2 2 0 1 1 4 0v.1a1.700 1.700 0 0 0 2.900 1.200l.1-.1a2 2 0 1 1 2.800 2.800l-.1.1A1.700 1.700 0 0 0 21 10h0a2 2 0 1 1 0 4h-.1a1.700 1.700 0 0 0-1.500 1z"/></svg></button>`;
+    d.innerHTML = `${has3d ? `<button type="button" class="to3d">3D home</button>` : ""}${window.__husoSlot ? "" : `<button type="button" class="set" aria-label="Settings" title="Settings"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 7 19.700l-.1.1a2 2 0 1 1-2.800-2.800l.1-.1A1.700 1.700 0 0 0 3 14H3a2 2 0 1 1 0-4h.1A1.700 1.700 0 0 0 4.300 7l-.1-.1a2 2 0 1 1 2.800-2.800l.1.1A1.700 1.700 0 0 0 10 3V3a2 2 0 1 1 4 0v.1a1.700 1.700 0 0 0 2.900 1.200l.1-.1a2 2 0 1 1 2.800 2.800l-.1.1A1.700 1.700 0 0 0 21 10h0a2 2 0 1 1 0 4h-.1a1.700 1.700 0 0 0-1.500 1z"/></svg></button>`}`; // the cog is only for a dashboard from before 18 Dec, which has no place for these settings
     d.addEventListener("click", (e) => { e.stopPropagation(); const b = e.target.closest("button"); if (b) b.classList.contains("set") ? homeSheet() : flip(); });
     top.appendChild(d);
   }
@@ -1017,7 +1042,7 @@
     fn();
   }
   const hostRecent = () => {
-    const bar = document.querySelector(".bhs-x"); if (bar) bar.click(); // Settings may be open on top
+    const bar = document.querySelector(".bhs:not(.inpage) .bhs-x"); if (bar) bar.click(); // Settings may be open on top
     if (document.dispatchEvent(new CustomEvent("huso-open", { detail: "past", cancelable: true }))) { const t = document.querySelector("nav [data-tab=alerts]"); if (t) t.click(); } // older dashboards: the Alerts tab, where the list starts
   };
   const homeRecent = async () => {
@@ -1124,7 +1149,7 @@
       if (bar) {
         const b = document.createElement("button");
         b.type = "button"; b.className = "btn bh-gear"; b.textContent = "⚙"; b.title = GEN ? "Settings" : "Sign out or change home"; b.setAttribute("aria-label", GEN ? "Settings" : "Sign out or change home");
-        b.onclick = GEN ? homeSheet : signOut; bar.insertBefore(b, bar.firstChild);
+        b.onclick = GEN ? () => homeSheet() : signOut; if (hostPage !== "3d" || !rget("slot:" + rget("active"))) bar.insertBefore(b, bar.firstChild); // a host's Settings are on the dashboard
         if (hostPage === "3d") {
           const h = document.createElement("button"); h.type = "button"; h.className = "btn bh-back"; h.textContent = "Dashboard"; h.setAttribute("aria-label", "Back to the host dashboard");
           h.onclick = flip; bar.appendChild(h); // one of the page's own buttons, so it lines up with them on every screen
