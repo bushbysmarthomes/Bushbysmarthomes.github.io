@@ -11,7 +11,7 @@
   let K = ROOT;
   const rget = (k) => { try { return localStorage.getItem(ROOT + k); } catch (e) { return null; } };
   const rset = (k, v) => { try { v == null ? localStorage.removeItem(ROOT + k) : localStorage.setItem(ROOT + k, v); } catch (e) {} };
-  const hidOf = (url) => { let h = String(url || ""); try { h = new URL(h).host; } catch (e) {} const m = /^(bsh-[a-z0-9]+)\./i.exec(h); return (m ? m[1] : h.replace(/[^a-z0-9]+/gi, "-")).toLowerCase().slice(0, 60); };
+  const hidOf = (url) => { let h = String(url || ""); try { h = new URL(h).host; } catch (e) {} const m = /^(?:huso|bsh)-([a-z0-9]+)\./i.exec(h); return (m ? "bsh-" + m[1] : h.replace(/[^a-z0-9]+/gi, "-")).toLowerCase().slice(0, 60); };
   const homes = () => { try { return JSON.parse(rget("homes") || "[]"); } catch (e) { return []; } };
   const saveHomes = (l) => rset("homes", l.length ? JSON.stringify(l) : null);
   const useHome = (id) => { K = ROOT + "h:" + id + ":"; };
@@ -36,7 +36,8 @@
   @font-face{font-family:"Nunito Sans";src:url("${FONT}") format("woff2");font-weight:200 1000;font-display:swap}
   :root{--bg:#0F1B2D;--card:#16263D;--fg:#F4EFE6;--muted:#B4BCC8;--teal:#F2B33D;--line:rgba(244,239,230,.12)}
   html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:16px/1.45 "Nunito Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-  .bh-shell{min-height:100%;display:grid;place-items:center;padding:24px 16px;box-sizing:border-box}
+  .bh-shell{min-height:100%;display:grid;place-items:center;padding:calc(env(safe-area-inset-top,0px) + 24px) 16px calc(env(safe-area-inset-bottom,0px) + 24px);box-sizing:border-box}
+  @media (max-height:600px){.bh-shell{place-items:start center}.bh-card img{width:56px!important;height:56px!important;border-radius:13px!important}.bh-card h1{display:none}}
   .bh-card{width:100%;max-width:420px;display:grid;gap:16px;text-align:center}
   .bh-card img{width:96px;height:96px;margin:0 auto;border-radius:22px}
   .bh-card h1{margin:0;font-size:26px;letter-spacing:.01em}
@@ -85,11 +86,13 @@
   }
   const loading = (msg) => screen(`<div class="bh-spin"></div><p>${esc(msg)}</p>`);
 
-  const CODE = /^bsh-[a-z0-9]{4,}$/i, CODE_AT = ["husohost.co.uk", "husohome.co.uk", "bushbysmarthomes.co.uk"];
+  // 18 Dec 2026 (Matt: "Lets change over from bsh whilst we are at it"): home codes start with huso-. A home that had a bsh- code keeps
+  // the same last four characters, so either one finds it, and both are the same home to this app (hidOf).
+  const CODE = /^(?:huso|bsh)-[a-z0-9]{4,}$/i, CODE_AT = ["husohost.co.uk", "husohome.co.uk", "bushbysmarthomes.co.uk"];
   // Homes set up from 18 Dec 2026 are on a Huso address, older ones on the Bushby one. Ask each for the code; an address
   // that doesn't exist fails at once. The answer can't be read from here (no-cors), only that something answered.
   async function codeHome(code) {
-    const at = CODE_AT.map((d) => "https://" + code.toLowerCase() + "." + d);
+    const c = code.toLowerCase(), end = c.slice(c.indexOf("-") + 1), at = [c, ...["huso-" + end, "bsh-" + end].filter((x) => x !== c)].flatMap((x) => CODE_AT.map((d) => "https://" + x + "." + d));
     const there = await Promise.all(at.map(async (b) => {
       const stop = new AbortController(), t = setTimeout(() => stop.abort(), 8000);
       try { await fetch(b + "/manifest.json", { mode: "no-cors", cache: "no-store", signal: stop.signal }); return true; } catch (e) { return false; } finally { clearTimeout(t); }
@@ -100,23 +103,23 @@
   function normalise(u) {
     u = String(u || "").trim();
     if (!u) return "";
-    // A home code (e.g. bsh-k7q2) is the home's own address: codeHome() finds which of our domains it's on
+    // A home code (e.g. huso-k7q2) is the home's own address: codeHome() finds which of our domains it's on
     if (CODE.test(u)) return "https://" + u.toLowerCase() + "." + CODE_AT[CODE_AT.length - 1];
     if (!/^https?:\/\//i.test(u)) u = "https://" + u;
     try { const x = new URL(u); return x.protocol + "//" + x.host; } catch (e) { return ""; }
   }
 
-  // Show a saved Bushby address back as its home code
+  // Show a saved address as its home code. Always the huso- one: an older address that still starts with bsh- is found by it too.
   function codeOf(u) {
-    const m = /^https:\/\/(bsh-[a-z0-9]+)\.(?:bushbysmarthomes|husohost|husohome)\.co\.uk$/.exec(String(u || ""));
-    return m ? m[1] : (u || "");
+    const m = /^https:\/\/(?:huso|bsh)-([a-z0-9]+)\.(?:bushbysmarthomes|husohost|husohome)\.co\.uk$/.exec(String(u || ""));
+    return m ? "huso-" + m[1] : (u || "");
   }
 
   function showSetup(problem, adding) {
     const el = screen(`
       <p>Sign in to your home to see it in 3D.</p>
       ${HOME.generic ? `<label>Your home code
-        <input id="bh-url" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="bsh-xxxx" value="${esc(codeOf(adding ? "" : store.get("url")))}">
+        <input id="bh-url" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="huso-xxxx" value="${esc(codeOf(adding ? "" : store.get("url")))}">
       </label>
       <small>It's on the card in your kit, and in your welcome email.</small>` : `<label>Your home's address
         <input id="bh-url" type="url" inputmode="url" autocomplete="url" placeholder="https://xxxx.ui.nabu.casa" value="${esc(store.get("url") || "")}">
@@ -133,7 +136,7 @@
         url = await codeHome(typed);
         if (!url) return showSetup("Couldn't find that home. Check the code, and that your phone is online.", adding);
       }
-      if (!url) return showSetup(HOME.generic ? "Check your home code. It looks like bsh-xxxx." : "That doesn't look like a web address.", adding);
+      if (!url) return showSetup(HOME.generic ? "Check your home code. It looks like huso-xxxx." : "That doesn't look like a web address.", adding);
       if (url.startsWith("http://") && location.protocol === "https:")
         return showSetup("Use the secure address that starts with https:// (your Nabu Casa link).", adding);
       if (GEN) { const id = hidOf(url); useHome(id); rset("pending", id); }
@@ -1336,6 +1339,12 @@
   // Home Assistant app does (mobile_app). Home Assistant then has a notify.mobile_app_bushby_... action for it, and sends
   // each alert to the Bushby push service, which hands it to Firebase for delivery. In a browser this does nothing.
   const PUSH_URL = "https://push.bushbysmarthomes.co.uk/notify";
+  // A home that moved to a new address (huso- in place of bsh-): the phone's sign-up is kept under the old one. Take it along, so its
+  // alerts carry on and the phone isn't listed twice.
+  const bringPhone = (key, base) => {
+    if (store.get(key)) return; const pre = K + "push:", old = nsKeys(pre).filter((k) => hidOf(k.slice(pre.length)) === hidOf(base)); if (!old.length) return;
+    try { store.set(key, localStorage.getItem(old[0])); old.forEach((k) => localStorage.removeItem(k)); } catch (e) {}
+  };
   async function setupPush(hass, base, conn) {
     const C = window.Capacitor;
     const PN = C && C.isNativePlatform && C.isNativePlatform() && C.Plugins && C.Plugins.PushNotifications;
@@ -1346,6 +1355,7 @@
     let VER = "0.4";
     if (HH) { VER = "0.9"; try { VER = (await C.Plugins.App.getInfo()).version || VER; } catch (e) {} }
     const key = "push:" + base;
+    bringPhone(key, base);
     const known = () => { try { return JSON.parse(store.get(key) || "null"); } catch (e) { return null; } };
     const presence = async () => {
       if (!HH) return;
@@ -1426,6 +1436,7 @@
     if (!GEN || HOME.wall || window.Capacitor || navigator.standalone !== true) return;
     if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return;
     const VER = "web-1", key = "push:" + base;
+    bringPhone(key, base);
     const known = () => { try { return JSON.parse(store.get(key) || "null"); } catch (e) { return null; } };
     let user = null; try { user = await HAWS.getUser(conn); } catch (e) { return; }
     // Holiday lets: alerts are for the hosts, so a guest's login is never asked
