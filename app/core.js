@@ -842,6 +842,25 @@
     list();
   }
 
+  // ---------- the app's own copies of the home's files ----------
+  // The hub stamps each file with the app address that asked for it, and a phone keeps files for a month. So after the app
+  // moved to a new address (18 Dec 2026) a phone found copies stamped for the old one, refused them, and drew the house white.
+  // Each app address now asks for its own copy, by adding its name to the file's address. Nothing changes on the hub.
+  function ownCopies(base) {
+    const mark = "app=" + location.hostname.split(".").slice(0, 2).join("-");
+    const own = (v) => {
+      try {
+        const u = new URL(v, location.href);
+        if (u.origin !== base || !u.pathname.startsWith("/local/") || u.search.includes(mark)) return v;
+        return u.href.split("#")[0] + (u.search ? "&" : "?") + mark;
+      } catch (e) { return v; }
+    };
+    const d = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
+    if (d && d.set) Object.defineProperty(HTMLImageElement.prototype, "src", { ...d, set(v) { d.set.call(this, own(v)); } });
+    const f = window.fetch;
+    window.fetch = (r, o) => f.call(window, typeof r === "string" || r instanceof URL ? own(String(r)) : r, o);
+  }
+
   // ---------- parts both pages use ----------
   const blocked = (what) => showProblem("One setting is missing at home",
     `Your Huso Hub needs to allow this app to show your ${what}. Send this to Huso and we'll sort it for you. Allowed app address (CORS) to add:`,
@@ -999,6 +1018,7 @@
 
     const hass = await makeHass(conn, auth, base);
     await nameHome(conn);
+    ownCopies(base);
     try { const u = new URL(moduleUrl); u.searchParams.set("t", Date.now()); await import(u.href); }
     catch (e) { return showProblem("Couldn't load your 3D home", "Something went wrong loading the model. Try again in a minute."); }
 
