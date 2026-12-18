@@ -1,6 +1,6 @@
 {
   "_about": "Bushby update review. The status board matches each waiting update by its exact text (name and version, as the hub reports it) and shows the category and note. 'home' limits an entry to one check name. Categories: safe = safe to install, check = check first (do it when you can watch it, with a backup), wait = don't install yet. Anything not listed shows as 'Not reviewed yet'. Updated by Claude (weekly update check, or on request).",
-  "reviewed": "2026-12-16",
+  "reviewed": "2026-12-18",
   "items": [
     {
       "match": "Tailscale 0.32.1",
@@ -15,20 +15,30 @@
       "note": "Not urgent: goes in the January update round (bench hub first). Worthing is on 0.30.7, so this is several versions at once (0.31 renamed one option). Tailscale is Worthing's remote access: do it when someone is on site, in case it doesn't come back."
     },
     {
-      "match": "ESPHome Device Builder 2026.12.0",
+      "match": "ESPHome Device Builder 2026.12.1",
       "home": "Worthing",
       "category": "wait",
-      "note": "Released 16 Dec, no security fix listed: January round. Big compiler change (ESP-IDF 6). Updating the app doesn't reflash the hot tub gateway; don't rebuild its firmware until tested."
+      "note": "Not urgent: January round, bench hub first. 2026.12.1 tightens device access checks, but only for firmware rebuilt with it. Don't rebuild the hot tub gateway firmware until tested."
     },
     {
-      "match": "ESPHome Device Builder 2026.12.0",
+      "match": "ESPHome Device Builder 2026.12.1",
       "category": "wait",
-      "note": "Released 16 Dec, no security fix listed: goes in the January update round (bench hub first), on a later fix release if there is one."
+      "note": "Not urgent: January round, bench hub first. The critical December fix is already in 2026.11.3, which is installed. 2026.12 brings a big compiler change."
     },
     {
       "match": "Alexa Media Player v5.25.0",
       "category": "wait",
       "note": "Not urgent: goes in the January update round (bench hub first). Fixes for Do Not Disturb, alarms and last-called, and Alexa lists become optional. No breaking changes listed. Needs a Home Assistant restart; then check an Echo still plays and speaks."
+    },
+    {
+      "match": "Cloudflared 7.1.0",
+      "category": "wait",
+      "note": "Released 17 Dec. No security fix or breaking change listed, though Cloudflare's own notes were unavailable. January round; install at home, then test the outside address."
+    },
+    {
+      "match": "Bambu Lab v3.0.1",
+      "category": "wait",
+      "note": "Released 16 Dec, no security fix or breaking change listed: January round, bench hub first. Printer fixes. Needs a restart; then check the printer still reports."
     },
     {
       "match": "HA-MCP — Manage Home Assistant with AI v9.5.0",
