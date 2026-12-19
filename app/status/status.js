@@ -10,7 +10,7 @@
   var DEMO = /[?&]demo\b/.test(location.search);
   // Version shown on screen (13 Dec 2026, Matt: "start adding a version number"). Raise it with every change
   // that goes live; the rules and the list are in app/status/VERSIONS.md.
-  var APP_VERSION = "2.24";
+  var APP_VERSION = "2.25";
   if (/[?&]fresh=\d+/.test(location.search)) history.replaceState(null, "", location.pathname + location.search.replace(/[?&]fresh=\d+/, "").replace(/^&/, "?") + location.hash);
   var PAGE_LOADED = Date.now();
 
@@ -1210,6 +1210,9 @@
     if (!i.info) { if (!i.error) pollHub(h); return null; }
     if (!i.info.pages) return null;
     var v = i.info.pages_version, have = /^\d{4}-/.test(v || "") ? v : "";
+    // 2.25 (19 Dec 2026): no version written down isn't the same as out of date. Findon's pages came with Huso Host, so HQ
+    // called them old and offered a homeowner version over the top. Unknown is shown as unknown, with no button.
+    if (!have) return { have: "", behind: false, unknown: true };
     return { have: have, behind: have < hf.pages };
   }
   function pagesGate(h, want) {
@@ -1684,7 +1687,8 @@
     var pg = h.check && !h.readOnly ? pagesState(h) : null;
     if (pg) {
       var pn = pg.behind ? whatsNew(state.hubFiles.pages_log, pg.have, state.hubFiles.pages, strcmp) : [];
-      add(pg.behind ? "warn" : "ok", "App pages", pg.behind ? "Newer version ready" : "Up to date (" + pg.have + ")", pn.length ? ["What the update changes:"].concat(pn) : null, pagesAction(h));
+      if (pg.unknown) add("off", "App pages", "This hub hasn't recorded which version it has");
+      else add(pg.behind ? "warn" : "ok", "App pages", pg.behind ? "Newer version ready" : "Up to date (" + pg.have + ")", pn.length ? ["What the update changes:"].concat(pn) : null, pagesAction(h));
     }
     // 10b. 3D model engine (10 Dec 2026): which engine the home's 3D model runs, against the newest in hub-files.json.
     // Updating it is a guarded action under this light (engineAction): never one tap.
