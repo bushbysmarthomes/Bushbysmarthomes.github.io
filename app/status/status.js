@@ -10,7 +10,7 @@
   var DEMO = /[?&]demo\b/.test(location.search);
   // Version shown on screen (13 Dec 2026, Matt: "start adding a version number"). Raise it with every change
   // that goes live; the rules and the list are in app/status/VERSIONS.md.
-  var APP_VERSION = "2.25";
+  var APP_VERSION = "2.26";
   if (/[?&]fresh=\d+/.test(location.search)) history.replaceState(null, "", location.pathname + location.search.replace(/[?&]fresh=\d+/, "").replace(/^&/, "?") + location.hash);
   var PAGE_LOADED = Date.now();
 
@@ -599,12 +599,29 @@
     var m = pr && /Installed engine (\d+\.\d+\.\d+)/.exec(pr);
     return !!(m && want && m[1] === want);
   }
+  /* 2.26 (19 Dec 2026, Matt: "this should be the latest and greatest whenever we need to update something").
+     1. A holiday let runs the Huso Host engine, which has its own numbers: it is never measured against, or offered, the homeowner one.
+     2. The list (hub-files.json) is written by hand, so HQ checks it: once the test home has run something newer than the list for
+        SOAK_DAYS, HQ says the list is behind. */
+  function isLet(p) { return !!(p && p.model && /\bletting\b/i.test(p.model.text || "")); }
+  // "": the list is right, or this isn't the test home; else { due, text }
+  function listBehind(h, what) {
+    var hf = state.hubFiles || {}, eng = what === "engine", listed = eng ? hf.engine : hf.pages, re = eng ? /^3D model engine (\d+(?:\.\d+)+)$/ : /^App pages (\d{4}-\S+)$/;
+    if (!listed || !isCanary(h)) return null;
+    var log = canaryLog(), top = log.filter(function (e) { return eng ? /^3D model engine\b/.test(e.t) : /^App pages\b/.test(e.t); })[0], m = top && re.exec(top.t);
+    if (!m || (eng ? vcmp(m[1], listed) : strcmp(m[1], listed)) <= 0) return null;
+    // Copenhagen can get a new version every day while something is being built, so the newest never reaches two days: a week past the list counts too.
+    var past = log.filter(function (e) { var x = re.exec(e.t); return x && (eng ? vcmp(x[1], listed) : strcmp(x[1], listed)) > 0; }), old = past[past.length - 1];
+    var due = dayDiff(top.date) >= SOAK_DAYS || dayDiff(old.date) >= 7;
+    return { due: due, text: due ? "HQ's list still says " + listed + ". " + h.check.name + " has run newer ones since " + fmtDay(old.date) + " and is on " + m[1] + " now. Ask Claude to bring the list up to date."
+      : "Being tried here since " + fmtDay(top.date) + ". It can go on HQ's list for the other homes on " + fmtDay(addDays(top.date, SOAK_DAYS)) + "." };
+  }
   function bushbyUpdates(h) {
     var b = h.readOnly ? null : cachedBody(h);
     if (b === null || b === undefined) return { list: [], p: null, behind: null };
     var p = parseBody(b), hf = state.hubFiles || {}, list = [];
     var have = p.model && p.model.engine;
-    if (have && hf.engine && hf.engine_md5 && vcmp(have, hf.engine) < 0 && !engineJustDone(h, hf.engine)) list.push("3D model engine " + have + " → " + hf.engine);
+    if (have && !isLet(p) && hf.engine && hf.engine_md5 && vcmp(have, hf.engine) < 0 && !engineJustDone(h, hf.engine)) list.push("3D model engine " + have + " → " + hf.engine);
     var behind = filesBehind(p);
     if (behind && behind.length) list.push("Bushby files" + (p.files && p.files.status && hf.status ? " " + p.files.status + " → " + [hf.status, hf.updates].sort().pop() : ": newer version ready"));
     var pg = pagesState(h);
@@ -1347,7 +1364,7 @@
   function engineAction(h, p) {
     var name = h.check.name, H = window.BushbyHubs, hf = state.hubFiles || {};
     var want = hf.engine, md5 = hf.engine_md5, have = p && p.model && p.model.engine;
-    var behind = !!(want && md5 && have && vcmp(have, want) < 0);
+    var behind = !!(want && md5 && have && !isLet(p) && vcmp(have, want) < 0);
     // "Go back" only once the hub has an earlier engine to go back to (its second engine install onwards)
     var elog = engineLog(h), recent = elog.length >= 2 && dayDiff(elog[0].date) <= 14;
     if (!behind && !recent) return null;
@@ -1688,7 +1705,10 @@
     if (pg) {
       var pn = pg.behind ? whatsNew(state.hubFiles.pages_log, pg.have, state.hubFiles.pages, strcmp) : [];
       if (pg.unknown) add("off", "App pages", "This hub hasn't recorded which version it has");
-      else add(pg.behind ? "warn" : "ok", "App pages", pg.behind ? "Newer version ready" : "Up to date (" + pg.have + ")", pn.length ? ["What the update changes:"].concat(pn) : null, pagesAction(h));
+      else {
+        var lp = pg.behind ? null : listBehind(h, "pages");
+        add(pg.behind || (lp && lp.due) ? "warn" : "ok", "App pages", pg.behind ? "Newer version ready" : pg.have > state.hubFiles.pages ? pg.have + " (newer than HQ's list)" : "Up to date (" + pg.have + ")", pn.length ? ["What the update changes:"].concat(pn) : lp ? [lp.text] : null, pagesAction(h));
+      }
     }
     // 10b. 3D model engine (10 Dec 2026): which engine the home's 3D model runs, against the newest in hub-files.json.
     // Updating it is a guarded action under this light (engineAction): never one tap.
@@ -1696,11 +1716,15 @@
       var wantE = state.hubFiles && state.hubFiles.engine, haveE = p.model.engine;
       var ea = h.check && !h.readOnly ? engineAction(h, p) : null;
       if (!haveE) add("off", "3D model", /not reported/i.test(p.model.text) ? "Not reported yet (opens the model once to report)" : cap(p.model.text), null, ea);
+      else if (isLet(p)) add("ok", "3D model", "Huso Host engine " + haveE, null, ea);
       else if (wantE && vcmp(haveE, wantE) < 0) {
         var en = whatsNew(state.hubFiles.engine_log, haveE, wantE, vcmp);
         add("warn", "3D model", "Engine " + haveE + " (newest " + wantE + ")", en.length ? ["What the update changes:"].concat(en) : null, ea);
       }
-      else add("ok", "3D model", "Engine " + haveE + (wantE ? " (up to date)" : ""), null, ea);
+      else {
+        var lb = listBehind(h, "engine");
+        add(lb && lb.due ? "warn" : "ok", "3D model", "Engine " + haveE + (!wantE ? "" : vcmp(haveE, wantE) > 0 ? " (newer than HQ's list)" : " (up to date)"), lb ? [lb.text] : null, ea);
+      }
     }
     // 11. Home Assistant version (information)
     if (p.version) {
