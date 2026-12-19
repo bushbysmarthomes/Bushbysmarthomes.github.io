@@ -125,18 +125,19 @@
   .bh-card{width:100%;max-width:420px;display:grid;gap:16px;text-align:center}
   .bh-card img{width:96px;height:96px;margin:0 auto;border-radius:22px}
   .bh-card h1{margin:0;font-size:26px;letter-spacing:.01em}
-  .bh-card p{margin:0;color:var(--muted)}
+  .bh-card p{margin:0;color:var(--muted)}.bh-card :is(p,small,.err){text-wrap:pretty}
   .bh-card label{text-align:left;font-weight:600;font-size:14px;display:grid;gap:6px}
-  .bh-card input{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;outline:none}
+  .bh-card input{font:inherit;font-size:16px;font-weight:400;line-height:22px;min-height:52px;box-sizing:border-box;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;outline:none}
   .bh-card input:focus{border-color:var(--teal)}
-  .bh-card button{font:inherit;font-weight:700;border:0;border-radius:12px;padding:14px;background:var(--teal);color:#0F1B2D;cursor:pointer}
+  .bh-card button{font:inherit;font-weight:700;line-height:22px;min-height:52px;border:0;border-radius:12px;padding:14px;background:var(--teal);color:#0F1B2D;cursor:pointer}
   .bh-card button.ghost{background:transparent;color:var(--muted);border:1px solid var(--line);font-weight:600}
-  .bh-card small{color:var(--muted);font-size:13px}
+  .bh-card small{color:var(--muted);font-size:13px;text-wrap:balance}
   .bh-card .err{color:#ff9a8a;font-size:14px;text-align:left}
   .bh-card pre{text-align:left;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:12.5px;overflow:auto;margin:0}
   .bh-spin{width:34px;height:34px;border:3px solid var(--line);border-top-color:var(--teal);border-radius:50%;margin:0 auto;animation:bhs 1s linear infinite}
   @keyframes bhs{to{transform:rotate(360deg)}}
   .bh-gear{margin-right:6px}
+  body:has(>.bh-lost) :is(.wl .toast,#bznote){bottom:calc(env(safe-area-inset-bottom,0px) + 140px)!important}body:has(>.bh-lost) .bq-msg:not(:empty){bottom:132px!important}
   .bh-host .mi[data-for="vAlerts"]{display:none!important}
   .bh-asg{display:none!important} /* opened from the 3D home's Menu: What guests see */
   :is(.bh-back,.bh-asg):focus-visible{outline:3px solid #F2B33D;outline-offset:2px}
@@ -172,6 +173,7 @@
   }
   const loading = (msg) => screen(`<div class="bh-spin"></div><p>${esc(msg)}</p>`);
 
+  { const st = document.createElement("style"); st.id = "bh-nosel"; st.textContent = '/* 19 Dec 2026 (Matt: pressing or dragging highlighted the words on buttons): nothing on these screens can be selected by accident, except what people type or may want to copy */html,body,body *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}body :is(input,textarea,[contenteditable],[contenteditable] *,code,pre,a[href^=mailto],a[href^=tel],.copy,.bx-code,.bx-code *){-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}img,svg{-webkit-user-drag:none}'; (document.head || document.documentElement).appendChild(st); }
   // 18 Dec 2026 (Matt: "Lets change over from bsh whilst we are at it"): home codes start with huso-. A home that had a bsh- code keeps
   // the same last four characters, so either one finds it, and both are the same home to this app (hidOf).
   const CODE = /^(?:huso|bsh)-[a-z0-9]{4,}$/i, CODE_AT = ["husohost.co.uk", "husohome.co.uk", "bushbysmarthomes.co.uk"];
@@ -201,29 +203,41 @@
     return m ? "huso-" + m[1] : (u || "");
   }
 
-  function showSetup(problem, adding) {
+  // What people type for a code: only the last part finds the home, so "Huso F29D", "f29d" or a slip in the first part still works.
+  // Anything with a dot, a slash or a colon is an address and is left alone.
+  function asCode(t) {
+    t = String(t || "").trim().toLowerCase(); if (/[.:/@]/.test(t)) return "";
+    t = t.replace(/[\s_\u2010-\u2015]+/g, "-").replace(/-{2,}/g, "-").replace(/^-|-$/g, "");
+    if (CODE.test(t)) return t;
+    const m = /^(?:[a-z]{1,6}-)?([a-z0-9]{4})$/.exec(t) || /^(?:huso|bsh)([a-z0-9]{4})$/.exec(t);
+    return m && m[1] !== "huso" ? "huso-" + m[1] : "";
+  }
+
+  function showSetup(problem, adding, typedWas) {
     const el = screen(`
       <p>Sign in to your home to see it in 3D.</p>
       ${HOME.generic ? `<label>Your home code
-        <input id="bh-url" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="huso-xxxx" value="${esc(codeOf(adding ? "" : store.get("url")))}">
+        <input id="bh-url" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="huso-xxxx" value="${esc(typedWas || codeOf(adding ? "" : store.get("url")))}">
       </label>
       <small>It's on the card in your kit, and in your welcome email.</small>` : `<label>Your home's address
         <input id="bh-url" type="url" inputmode="url" autocomplete="url" placeholder="https://xxxx.ui.nabu.casa" value="${esc(store.get("url") || "")}">
       </label>`}
       ${problem ? `<div class="err">${esc(problem)}</div>` : ""}
       <button id="bh-go" type="button">Next</button>
-      ${GEN && homes().length ? `<button id="bh-cancel" class="ghost" type="button">Back to your homes</button>` : ""}
+      ${GEN && homes().length ? `<button id="bh-cancel" class="ghost" type="button">${homes().length > 1 ? "Back to your homes" : "Back to " + esc(homes()[0].name || "your home")}</button>` : ""}
       <small>Next, your own sign-in name and password. Your sign-in stays on this device.</small>`);
-    const cancel = el.querySelector("#bh-cancel"); if (cancel) { backTo = () => leaveTo("?view=homes"); cancel.onclick = backTo; }
+    const cancel = el.querySelector("#bh-cancel"); if (cancel) { backTo = () => leaveTo(homes().length > 1 ? "?view=homes" : "?home=" + encodeURIComponent(homes()[0].id)); cancel.onclick = backTo; }
     window.__husoBack.check();
     const go = async () => {
-      const typed = el.querySelector("#bh-url").value.trim(); let url = normalise(typed);
-      if (CODE.test(typed)) {
+      const typed = el.querySelector("#bh-url").value.trim(), code = HOME.generic ? asCode(typed) : CODE.test(typed) ? typed : "";
+      let url = normalise(typed);
+      if (HOME.generic && !code && !/[.:]/.test(typed)) url = ""; // not a code and not an address: say so here, never on the sign-in page
+      if (code) {
         const b = el.querySelector("#bh-go"); b.disabled = true; b.textContent = "Finding your home…";
-        url = await codeHome(typed);
-        if (!url) return showSetup("Couldn't find that home. Check the code, and that your phone is online.", adding);
+        url = await codeHome(code);
+        if (!url) return showSetup(navigator.onLine === false ? "You're offline. Connect to the internet, then try again." : "We can't find a home with that code. Check it and try again. It looks like huso-xxxx.", adding, typed);
       }
-      if (!url) return showSetup(HOME.generic ? "Check your home code. It looks like huso-xxxx." : "That doesn't look like a web address.", adding);
+      if (!url) return showSetup(HOME.generic ? "Check your home code. It looks like huso-xxxx." : "That doesn't look like a web address.", adding, typed);
       if (url.startsWith("http://") && location.protocol === "https:")
         return showSetup("Use the secure address that starts with https:// (your Nabu Casa link).", adding);
       if (GEN) { const id = hidOf(url); useHome(id); rset("pending", id); }
@@ -232,6 +246,7 @@
       if (document.getElementById("bh-form")) { backTo = () => showSetup("", adding); window.__husoBack.check(); }
     };
     el.querySelector("#bh-go").onclick = go;
+    if (problem) { const i = el.querySelector("#bh-url"); i.focus(); i.select(); }
     el.querySelector("#bh-url").onkeydown = (e) => { if (e.key === "Enter") go(); };
   }
 
@@ -386,7 +401,7 @@
   .bhx-b small.bad{color:#A3261C;font-weight:700}
   .bhx-note{margin:-1px 4px 10px;color:#5A6472;font-size:14px}
   .bhx-b:focus-visible{outline:3px solid #13294B;outline-offset:2px}
-  .bho{min-height:100%;background:#F8F5EF;color:#0F1B2D;font:16px/1.45 "Nunito Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:calc(env(safe-area-inset-top,0px) + 22px) 20px calc(env(safe-area-inset-bottom,0px) + 28px);box-sizing:border-box}
+  .bho{min-height:100%;background:#F8F5EF;color:#0F1B2D;font:16px/1.45 "Nunito Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:calc(env(safe-area-inset-top,0px) + 22px) 16px calc(env(safe-area-inset-bottom,0px) + 28px);box-sizing:border-box}
   .bho-in{max-width:680px;margin:0 auto}
   .bho-head{display:flex;align-items:center;gap:12px}
   .bho-head img{width:36px;height:36px;border-radius:9px}
@@ -396,17 +411,17 @@
   .bho-card{display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:12px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid #E6DCCB;padding:16px 2px;cursor:pointer;font:inherit;color:inherit}
   .bho-card:active{background:#F4EFE6}
   .bho-card:focus-visible{outline:3px solid #13294B;outline-offset:-3px}
-  .bho-card .chev{grid-row:1 / span 3;grid-column:2;color:#8A99A6;font-size:26px;line-height:1}
+  .bho-card .chev{grid-row:1 / span 3;grid-column:2;color:#6B7684;display:grid;place-items:center;padding-right:2px}
   .bho-top{display:flex;align-items:baseline;gap:10px;grid-column:1}
   .bho-top b{font-size:19px;font-weight:650}
-  .bho-top small{color:#8A99A6;font-size:13px}
+  .bho-top small{color:#5A6472;font-size:13px}
   .bho-line{grid-column:1;margin:3px 0 2px;display:flex;align-items:flex-start;gap:8px;font-weight:600;font-size:15px}
   .bho-line::before{content:"";width:9px;height:9px;border-radius:50%;background:#2E9E6A;flex:none;margin-top:.5em}
   .bho-line.warn::before{background:#D9A21B}.bho-line.bad::before{background:#C0392B}.bho-line.off::before{background:#A9B5BE}
   .bho-line.bad{color:#A3261C}.bho-line.warn{color:#7A5200}.bho-line.off{color:#5A6472;font-weight:500}
   .bho-chips{grid-column:1;color:#5A6472;font-size:14.5px}
-  .bho-add{display:block;margin:18px auto 0;background:none;border:0;color:#13294B;font:600 15px "Nunito Sans",system-ui,sans-serif;padding:10px;cursor:pointer}
-  .bho-foot{color:#8A99A6;font-size:13px;text-align:center;margin:6px 0 0}`;
+  .bho-add{display:block;margin:18px auto 0;background:none;border:0;color:#13294B;font:600 15px "Nunito Sans",system-ui,sans-serif;padding:10px 14px;min-height:44px;cursor:pointer}
+  .bho-foot{color:#5A6472;font-size:13px;text-align:center;margin:6px 0 0}`;
   const PAGE = `
   .bhs,.bhpw{display:block;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;background:#F8F5EF;color:#0F1B2D;font:16px/1.4 "Nunito Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
   .bhs.inpage{overflow:visible;background:none}.bhs.inpage .bhs-in{max-width:none;padding:0}.bhs.inpage .bhs-h{display:none}.bhs.inpage .bhs-g h3{margin:30px 0 10px;font-size:19px;line-height:1.25}.bhs.inpage .bhs-l{background:#FBFAF5}.bhs.inpage button.bhs-r{font-size:16px}
@@ -414,7 +429,7 @@
   .bhs-h{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:12px;background:#F8F5EF;padding:calc(env(safe-area-inset-top,0px) + 14px) 0 12px;border-bottom:1px solid #E6DCCB}
   .bhs-h h2{flex:1;min-width:0;margin:0;font-size:24px;font-weight:800;line-height:1.2;letter-spacing:-.01em}
   .bhs-x{font:inherit;flex:none;width:44px;height:44px;display:grid;place-items:center;padding:0;border:1.5px solid #E6DCCB;border-radius:12px;background:#fff;color:#0F1B2D;cursor:pointer}
-  .bhs-g h3{margin:18px 2px 8px;font-size:17px;font-weight:800;line-height:1.3}
+  .bhs-w{list-style:none;margin:10px 0 12px;padding:0}.bhs-w li{display:flex;align-items:center;gap:12px;border-bottom:1px solid #E6DCCB}.bhs-w b{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:700}.bhs-w button{flex:none;min-height:48px;padding:0 4px;border:0;background:none;color:#A3261C;font:800 15px "Nunito Sans",system-ui,sans-serif;text-decoration:underline;text-underline-offset:3px;cursor:pointer}.bhs-g h3{margin:18px 2px 8px;font-size:17px;font-weight:800;line-height:1.3}
   .bhs-l{background:#fff;border:1px solid #E6DCCB;border-radius:14px;overflow:hidden}
   .bhs-i{border-top:1px solid #EFE8DB;margin-top:-1px}
   .bhs-box{display:contents}
@@ -523,18 +538,19 @@
       show(n, b);
     };
     const show = (st, focus) => {
-      const at = st.homes || [], wifi = st.on && st.homes; if (open === "wifi" && !wifi) open = "lock";
+      const at = st.homes || [], wifi = st.on && st.homes, each = st.edit && at.length > 0; if (open === "wifi" && !wifi) open = "lock";
       const tell = (own) => (st.problem ? `<p role="status">${esc(st.problem)}</p>` : `<p>${own}</p>`);
       box.innerHTML = `<div class="bhs-i">${setRow("lock", "Fingerprint or face", st.on ? "On" : "Off", ` aria-expanded="${open === "lock"}"`)}${open === "lock" ? `<div class="bhs-p">${tell(`${st.on ? "Huso asks after 5 minutes away, and whenever it's been closed." : "Huso can ask for your fingerprint or face before it opens on this phone."} ${PIN}`)}
           <button class="bhx-b${st.on ? "" : " go"}" type="button" data-a="lockset">${st.on ? "Switch off" : "Switch on"}</button></div>` : ""}</div>
-        ${wifi ? `<div class="bhs-i">${setRow("wifi", "On home WiFi", at.length ? "Doesn't ask" : "Asks", ` aria-expanded="${open === "wifi"}"`)}${open === "wifi" ? `<div class="bhs-p">${tell(at.length ? `Huso doesn't ask on ${esc(list(at))}. Anywhere else it asks after 5 minutes away, and whenever it's been closed.` : "Huso can open without asking while this phone is on your home WiFi.")}
-          <button class="bhx-b" type="button" data-a="wifiadd">Don't ask on this WiFi</button>${at.length ? `<button class="bhx-b" type="button" data-a="every">Ask on every WiFi</button>` : ""}</div>` : ""}</div>` : ""}`;
+        ${wifi ? `<div class="bhs-i">${setRow("wifi", "On home WiFi", at.length ? "Doesn't ask" : "Asks", ` aria-expanded="${open === "wifi"}"`)}${open === "wifi" ? `<div class="bhs-p">${tell(at.length ? `Huso doesn't ask on ${each ? "these" : esc(list(at.map((x) => x.trim())))}. Anywhere else it asks after 5 minutes away, and whenever it's been closed.` : "Huso can open without asking while this phone is on your home WiFi.")}
+          ${each ? `<ul class="bhs-w">${at.map((x, i) => `<li><b>${esc(x.trim())}</b><button type="button" data-a="wifirm${i}" aria-label="Remove ${esc(x.trim())}">Remove</button></li>`).join("")}</ul>` : ""}<button class="bhx-b" type="button" data-a="wifiadd">Don't ask on this WiFi</button>${at.length ? `<button class="bhx-b" type="button" data-a="every">Ask on every WiFi</button>` : ""}</div>` : ""}</div>` : ""}`;
       const on = (a, f) => { const b = box.querySelector(`[data-a=${a}]`); if (b) b.onclick = (e) => { e.stopPropagation(); f(); }; };
       const turn = (a) => on(a, () => { open = open === a ? "" : a; show({ ...st, problem: "" }, a); });
       turn("lock"); turn("wifi");
       on("lockset", () => act("lockset", () => L.set({ on: !st.on })));
       on("wifiadd", () => act("wifiadd", async () => { const n = await L.wifi({ here: true }); return n.name && at.includes(n.name) ? { ...n, problem: `${n.name} is already on the list. Huso doesn't ask there.` } : n; }));
       on("every", () => act("wifiadd", () => L.wifi({ here: false })));
+      if (each) at.forEach((x, i) => on("wifirm" + i, () => act("wifiadd", async () => ({ ...await L.wifi({ remove: x }), problem: `${x.trim()} is off the list. Huso asks there now.` }))));
       if (focus) (box.querySelector(`[data-a=${focus}]`) || box.querySelector("button")).focus();
     };
     L.status().then((s) => { show(s); inGroup(wrap, "you", box); }).catch(() => {});
@@ -686,7 +702,7 @@
     if (wx && isFinite(+wx.attributes.temperature)) chips.push([(+wx.attributes.temperature).toFixed(0) + "° outside", ""]);
     if (clim.length) chips.push([heating ? heating + (heating === 1 ? " room heating" : " rooms heating") : "heating off", ""]);
     if (openings.length) if (!open.length) chips.push(["doors closed", ""]);
-    if (leaks.length || states.some((x) => dom(x) === "binary_sensor" && dc(x) === "moisture")) chips.push([leaks.length ? "wet" : "dry", leaks.length ? "r" : ""]);
+    if (leaks.length || states.some((x) => dom(x) === "binary_sensor" && dc(x) === "moisture")) chips.push([leaks.length ? "water leak" : "no leaks", leaks.length ? "r" : ""]);
     // Airbnb: only "Reserved" events are guests ("Airbnb (Not available)" is a blocked date, not a stay)
     const stays = (extra && extra.stays) || [];
     const now = Date.now(), cur = stays.find((e) => e.s <= now && e.e > now), next = stays.find((e) => e.s > now);
@@ -741,7 +757,7 @@
     el.innerHTML = `<div class="bho-in">
       <div class="bho-head"><img src="${ICON}" alt=""><h1>Your homes</h1></div>
       <p class="bho-sum" aria-live="polite">Checking ${list.length} ${list.length === 1 ? "home" : "homes"}…</p>
-      <div class="bho-list">${list.map((h) => `<button type="button" class="bho-card" data-id="${esc(h.id)}"><div class="bho-top"><b>${esc(h.name || codeOf(h.url))}</b>${h.id === act ? "<small>last opened</small>" : ""}</div><div class="bho-line off">Checking…</div><div class="bho-chips"></div><span class="chev" aria-hidden="true">›</span></button>`).join("")}</div>
+      <div class="bho-list">${list.map((h) => `<button type="button" class="bho-card" data-id="${esc(h.id)}"><div class="bho-top"><b>${esc(h.name || codeOf(h.url))}</b>${h.id === act ? "<small>last opened</small>" : ""}</div><div class="bho-line off">Checking…</div><div class="bho-chips"></div><span class="chev">${CHEV}</span></button>`).join("")}</div>
       <button type="button" class="bho-add" id="bho-add">+ Add a home</button>
       <p class="bho-foot">Tap a home to open it. Updates every 2 minutes.</p></div>`;
     el.querySelector("#bho-add").onclick = () => go("?view=add");
@@ -751,7 +767,7 @@
       const vals = Object.values(results);
       const bad = vals.filter((r) => r.level === "bad").length, warn = vals.filter((r) => r.level === "warn").length, off = vals.filter((r) => r.level === "off").length;
       const sum = el.querySelector(".bho-sum");
-      if (sum) sum.textContent = vals.length < list.length ? `Checking ${list.length} homes…` : bad ? `${bad} ${bad === 1 ? "home needs" : "homes need"} attention now` : warn || off ? [warn ? `${warn} to check` : "", off ? `${off} not connected` : ""].filter(Boolean).join(" · ") : "All homes are fine";
+      if (sum) sum.textContent = vals.length < list.length ? `Checking ${list.length} ${list.length === 1 ? "home" : "homes"}…` : bad ? `${bad} ${bad === 1 ? "home needs" : "homes need"} attention now` : warn || off ? [warn ? `${warn} ${warn === 1 ? "home" : "homes"} to check` : "", off ? `${off}${warn ? "" : off === 1 ? " home" : " homes"} not connected` : ""].filter(Boolean).join(" · ") : list.length === 1 ? "All fine" : "All homes are fine";
     };
     list.forEach((h) => {
       readHome(h).catch(() => ({ level: "off", line: "Can't reach this home right now.", chips: [] })).then((r) => {
@@ -786,7 +802,7 @@
     // A phone that has been asleep can keep a dead connection that never reports closing: then the model shows old
     // readings and button presses never reach home (27 Nov 2026, Worthing). Give up after 8 s, reconnect, and say so.
     const withTimeout = (p, ms) => Promise.race([p, new Promise((_, r) => setTimeout(() => r(new Error("No answer from home. Reconnecting, try again in a few seconds.")), ms))]);
-    hass.callService = (d, s, data) => withTimeout(HAWS.callService(conn, d, s, data), 8000).catch((e) => { checkConn(); throw e; });
+    hass.callService = (d, s, data) => withTimeout(HAWS.callService(conn, d, s, data), 8000).catch((e) => { checkConn(); throw typeof e === "number" ? new Error("Can't reach your home. Try again in a few seconds.") : e; });
     hass.callWS = (msg) => conn.sendMessagePromise(msg);
     // Home Assistant's REST API, used e.g. to add or delete automations (admin logins only)
     hass.callApi = async (method, path, body) => {
@@ -930,7 +946,7 @@
   .bhp .bh-eye{position:absolute;right:2px;bottom:2px;width:44px;height:44px;margin:0;padding:0;border:0;background:none;color:#13294B;display:grid;place-items:center;cursor:pointer}
   .bhp :is(button,input):focus-visible{outline:3px solid #13294B;outline-offset:2px}
   .bhp .err{color:#A3261C;font-weight:600;margin:0 0 10px}.bhp .err:empty{display:none}
-  .bhp ol{margin:0 0 14px;padding-left:22px}.bhp li{margin:0 0 8px;overflow-wrap:anywhere}`;
+  .bhp :is(ol,ul){margin:0 0 14px;padding-left:22px}.bhp li{margin:0 0 8px;overflow-wrap:anywhere}`;
   const signInName = (n) => String(n || "").trim().split(/\s+/)[0].toLowerCase().replace(/æ/g, "ae").replace(/ø/g, "o").replace(/å/g, "a").replace(/ß/g, "ss").normalize("NFD").replace(/[^a-z0-9]/g, "") || "person";
   const isSupport = (u) => /support/i.test(u.name + " " + u.username) && /huso|bushby/i.test(u.name + " " + u.username);
   const signIns = (l) => l.filter((u) => !u.system_generated && u.username);
@@ -982,7 +998,7 @@
 
     function form(role) {
       const guest = role === "guest", host = role === "host";
-      show(`<h2>${guest ? "Add a guest login" : host ? "Add a host" : "Add a person"}</h2><p>${guest ? "For the tablet in the house, or a phone you lend to guests. It opens the guest pages only." : host ? "They can do everything you can: bookings, heating, alerts and logins. Type their name, then hand them this phone to choose a password only they know." : "Type their name, then hand them this phone to choose a password only they know."}</p>
+      show(`<h2>${guest ? "Add a guest login" : host ? "Add a host" : "Add a person"}</h2><p>${guest ? "For the wall tablet only. It opens the guest pages and nothing else." : host ? "They can do everything you can: bookings, heating, alerts and logins. Type their name, then hand them this phone to choose a password only they know." : "Type their name, then hand them this phone to choose a password only they know."}</p>
         <label>Name<input id="bhp-name" type="text" autocomplete="off" autocapitalize="words" maxlength="40"></label>
         <label>Sign-in name<input id="bhp-user" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="30"></label>
         ${pwBox("bhp-p1", "Password", "new-password")}${pwBox("bhp-p2", "Password again", "new-password")}
@@ -999,7 +1015,7 @@
       const save = async () => {
         if (busy) return;
         const name = n.value.trim().replace(/\s+/g, " "), user = u.value.trim(), p1 = q("#bhp-p1").value, p2 = q("#bhp-p2").value, er = (m, f) => { q(".err").textContent = m; if (f) q(f).focus(); };
-        if (!name) return er("Type their name.", "#bhp-name");
+        if (!name) return er(guest ? "Type a name for it, such as Guest tablet." : "Type their name.", "#bhp-name");
         if (users.some((x) => nameOf(x).toLowerCase() === name.toLowerCase())) return er(`There's already a ${name} here. Add a surname or an initial.`, "#bhp-name");
         if (!/^[a-z0-9][a-z0-9._-]+$/.test(user)) return er("The sign-in name needs at least 2 letters or numbers.", "#bhp-user");
         if (users.some((x) => x.username.toLowerCase() === user)) return er("That sign-in name is taken. Try another.", "#bhp-user");
@@ -1030,7 +1046,7 @@
 
     function done(name, user, role) {
       if (role === "guest") {
-        show(`<h2>${esc(name)} is added</h2><p>On the tablet, sign in with:</p><ol><li>Username: <b>${esc(user)}</b></li><li>The password you just chose</li></ol><p class="sub">Choose to stay signed in. The tablet then opens on the guest pages every time.</p><button class="bhx-b go" type="button" data-a="list">Done</button>`);
+        show(`<h2>${esc(name)} is added</h2><p>On the wall tablet, sign in with:</p><ul><li>Sign-in name: <b>${esc(user)}</b></li><li>The password you just chose</li></ul><p class="sub">Choose to stay signed in. The tablet then opens on the guest pages every time.</p><button class="bhx-b go" type="button" data-a="list">Done</button>`);
         q("[data-a=list]").onclick = () => listed(`${name} added`); return;
       }
       const first = name.split(" ")[0], app = location.origin + "/app/home/", code = codeOf(base);
@@ -1109,7 +1125,7 @@
         const ent = Object.keys(peopleHome.hass.states).find((i) => i.startsWith("person.") && (peopleHome.hass.states[i].attributes || {}).id === p.id);
         if (ent) uses = ((await ws({ type: "search/related", item_type: "entity", item_id: ent })).automation || []).map((i) => ((peopleHome.hass.states[i] || {}).attributes || {}).friendly_name || i);
       } catch (e) {}
-      show(`<h2>Remove ${esc(name)}?</h2><p>They're signed out of this home straight away, and their phone stops getting its alerts. This can't be undone, but you can add them again.</p>
+      show(`<h2>Remove ${esc(name)}?</h2><p>${letting && !isAdmin(u) ? "A tablet signed in with this login is signed out straight away, and guests can't use it until you sign it in again. This can't be undone, but you can add a new login." : "They're signed out of this home straight away, and their phone stops getting its alerts. This can't be undone, but you can add them again."}</p>
         ${uses.length ? `<p>These use ${esc(name)} and will need changing: <b>${uses.map(esc).join(", ")}</b></p>` : ""}<div class="err" role="alert"></div>
         <button class="bhx-b" type="button" data-a="keep">Keep ${esc(name)}</button><button class="bhx-b out" type="button" data-a="go">Remove ${esc(name)}</button>`);
       q("[data-a=keep]").onclick = () => { if (!busy) listed(); }; q("[data-a=keep]").focus();
@@ -1177,7 +1193,7 @@
   .top .bh-hb svg{width:22px;height:22px}
   .top .bh-hb button:focus-visible{outline:3px solid #13294B;outline-offset:2px}
   @media (max-width:640px){.top .who{display:none}}
-  .bhx h2{margin:0 0 10px}.bhs-g h3{margin:18px 2px 8px}`;
+  .bhx h2{margin:0 0 10px}.bhx .bhs-h h2{margin:0}.bhs-g h3{margin:18px 2px 8px}`;
   async function openHost(conn, auth, base, url, panels, has3d) {
     notesTo(conn);
     loading("Loading your dashboard…");
@@ -1350,7 +1366,7 @@
     if (!fromSignIn && !store.get("tokens")) {
       if (GEN) {
         const act = rget("active"), others = homes().filter((h) => h.id !== act && localStorage.getItem(ROOT + "h:" + h.id + ":tokens"));
-        if (others.length && !new URLSearchParams(location.search).has("home")) { rset("active", others[0].id); return showOverview(); }
+        if (others.length && !query.has("home")) { rset("active", others[0].id); return showOverview(); }
       }
       return signInAgain("");
     }
@@ -1369,7 +1385,7 @@
 
     let conn;
     const known = [auth.data.hassUrl, store.get("url")];
-    try { ({ conn, auth } = await connectAny(auth)); }
+    try { ({ conn, auth } = await Promise.race([connectAny(auth), new Promise((_, no) => setTimeout(() => no("slow"), 25000))])); }
     catch (e) {
       if (e === HAWS.ERR_INVALID_AUTH) { saveTokens(null); return signInAgain("You've been signed out. Please sign in again."); }
       return showProblem("Can't reach your home", "Your home didn't answer. Check this phone is online, and that the Huso Hub at home is switched on. The app will keep trying.", "", true);
@@ -1379,6 +1395,22 @@
     if (store.get("url") !== base) store.set("url", base);
     learnAddresses(conn, base, known);
     conn.addEventListener("reconnect-error", (c, err) => { if (err === HAWS.ERR_INVALID_AUTH) { saveTokens(null); location.reload(); } });
+    {
+      let gone = false, tm = 0, bar = null;
+      const off = () => { clearTimeout(tm); tm = 0; if (bar) { bar.remove(); bar = null; } };
+      const soon = () => {
+        off(); if (!gone || document.hidden) return;
+        tm = setTimeout(() => {
+          if (!gone || document.hidden || bar) return;
+          bar = document.createElement("div"); bar.className = "bh-lost"; bar.setAttribute("role", "status"); bar.textContent = "Can't reach your home. Showing the last readings.";
+          bar.style.cssText = "position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 70px);transform:translateX(-50%);z-index:2147483000;width:max-content;max-width:min(400px,calc(100% - 140px));box-sizing:border-box;background:#0F1B2D;color:#fff;font:700 14px/1.35 'Nunito Sans',system-ui,sans-serif;padding:10px 16px;border-radius:20px;text-align:center;text-wrap:balance;pointer-events:none;box-shadow:0 4px 16px rgba(15,27,45,.25)";
+          document.body.appendChild(bar);
+        }, 10000);
+      };
+      conn.addEventListener("disconnected", () => { gone = true; soon(); });
+      conn.addEventListener("ready", () => { gone = false; off(); });
+      document.addEventListener("visibilitychange", soon);
+    }
 
     // First sign-in: the owner must replace the starting password Bushby set at the bench (11 Dec 2026).
     if (await needsNewPassword(conn)) { const done = await askNewPassword(conn); if (!done) return; }
@@ -1424,7 +1456,7 @@
       const bar = document.querySelector("header.bar");
       if (bar) {
         const b = document.createElement("button");
-        b.type = "button"; b.className = "btn bh-gear"; b.textContent = "⚙"; b.title = GEN ? "Settings" : "Sign out or change home"; b.setAttribute("aria-label", GEN ? "Settings" : "Sign out or change home");
+        b.type = "button"; b.className = "btn bh-gear"; b.innerHTML = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`; b.title = GEN ? "Settings" : "Sign out or change home"; b.setAttribute("aria-label", GEN ? "Settings" : "Sign out or change home");
         b.onclick = GEN ? () => homeSheet() : signOut; if (hostPage !== "3d" || !rget("slot:" + rget("active"))) bar.insertBefore(b, bar.firstChild); // a host's Settings are on the dashboard
         if (hostPage === "3d") {
           const h = document.createElement("button"); h.type = "button"; h.className = "btn bh-back"; h.textContent = "Dashboard"; h.setAttribute("aria-label", "Back to the host dashboard");
