@@ -10,7 +10,7 @@
   var DEMO = /[?&]demo\b/.test(location.search);
   // Version shown on screen (13 Dec 2026, Matt: "start adding a version number"). Raise it with every change
   // that goes live; the rules and the list are in app/status/VERSIONS.md.
-  var APP_VERSION = "2.21";
+  var APP_VERSION = "2.23";
   if (/[?&]fresh=\d+/.test(location.search)) history.replaceState(null, "", location.pathname + location.search.replace(/[?&]fresh=\d+/, "").replace(/^&/, "?") + location.hash);
   var PAGE_LOADED = Date.now();
 
@@ -318,6 +318,7 @@
         res.lists.forEach(function (l) { (l || []).forEach(function (h) { homes.push(h); }); });
         homes.forEach(function (h) { h.base = h.kind = isSetup(h) ? "setup" : classify(h.check, now); });
         state.homes = homes;
+        if (window.BushbyHubs && window.BushbyHubs.expect) homes.forEach(function (h) { window.BushbyHubs.expect(h.check.name, parseLoc(h.check.desc)); });
         applyReach();
         homes.forEach(checkRemote);
         state.loadedAt = now;
@@ -783,7 +784,7 @@
     }
     if (!info || (!demo && Date.now() - info.at > 20000)) { pollHub(h); if (!info) { line("Checking " + name + "'s hub…", "muted"); return box; } }
     if (info.error) {
-      line(info.error === "signed out" ? "Signed out of " + name + "." : "Can't reach " + name + "'s hub (" + (info.detail || "no connection") + "). If it uses Tailscale, switch Tailscale on.", "warn");
+      line(info.error === "wrong hub" ? info.detail : info.error === "signed out" ? "Signed out of " + name + "." : "Can't reach " + name + "'s hub (" + (info.detail || "no connection") + "). If it uses Tailscale, switch Tailscale on.", "warn");
       if (info.error !== "signed out") box.appendChild(el("button", { class: "btn quiet", type: "button", text: "Try again", onclick: function () { delete hubInfo[name]; pollHub(h); } }));
       if (info.error === "signed out") box.appendChild(el("button", { class: "btn quiet", type: "button", text: "Sign in again", onclick: function () { H.signIn(name); } }));
       return box;
@@ -824,7 +825,7 @@
         if (prev && (prev.running || prev.files_running || /^Restarting/.test(prev.progress || "")) && !(e && e.message === "signed out")) {
           // Core (or the OS) restarts Home Assistant at the end of a run: keep waiting rather than alarm
           hubInfo[name] = { at: Date.now(), info: Object.assign({}, prev, { progress: "Home Assistant is restarting to finish the update. This takes a few minutes…" }) };
-        } else hubInfo[name] = { at: Date.now(), error: e && e.message === "signed out" ? "signed out" : "unreachable", detail: e && e.message };
+        } else hubInfo[name] = { at: Date.now(), error: e && e.wrongHub ? "wrong hub" : e && e.message === "signed out" ? "signed out" : "unreachable", detail: e && e.message };
       })
       .then(function () { pollHub.busy[name] = false; followJob(h); redrawAct(h); redrawEngine(h); redrawFiles(h); redrawPages(h); });
   }
@@ -1135,7 +1136,7 @@
     if (!demo && (!H || !H.address(name))) { if (behind.length) line("To update them from here, add " + name + "'s hub under Settings, One-tap updates.", "muted"); return box; }
     if (!demo && !H.signedIn(name)) { link("Sign in to " + name + " to update its Bushby files", function () { H.signIn(name).catch(function () { openSettings(name); }); }); return box; }
     if (!info || (!demo && Date.now() - info.at > 20000)) { pollHub(h); if (!info) { line("Checking " + name + "'s hub…", "muted"); return box; } }
-    if (info.error) { line(info.error === "signed out" ? "Signed out of " + name + "." : "Can't reach " + name + "'s hub right now.", "warn"); return box; }
+    if (info.error) { line(info.error === "wrong hub" ? info.detail : info.error === "signed out" ? "Signed out of " + name + "." : "Can't reach " + name + "'s hub right now.", "warn"); return box; }
     var hub = info.info;
     if (hub.files_running) { box.appendChild(workBar(hub.progress || "Updating the Bushby files…")); watchFiles(h); return box; }
     if (!hub.files) { line("This hub's one-tap updates file is too old to update itself. Ask Claude to put the new Bushby files on by hand, once; after that this link does it.", "muted"); return box; }
@@ -1354,7 +1355,7 @@
     if (!demo && (!H || !H.address(name))) { if (behind) line("To update it from here, add " + name + "'s hub under Settings, One-tap updates.", "muted"); return box; }
     if (!demo && !H.signedIn(name)) { link("Sign in to " + name + " to update its 3D model", function () { H.signIn(name).catch(function () { openSettings(name); }); }); return box; }
     if (!info || (!demo && Date.now() - info.at > 20000)) { pollHub(h); if (!info) { line("Checking " + name + "'s hub…", "muted"); return box; } }
-    if (info.error) { line(info.error === "signed out" ? "Signed out of " + name + "." : "Can't reach " + name + "'s hub right now.", "warn"); return box; }
+    if (info.error) { line(info.error === "wrong hub" ? info.detail : info.error === "signed out" ? "Signed out of " + name + "." : "Can't reach " + name + "'s hub right now.", "warn"); return box; }
     var hub = info.info;
     if (!hub.engine) { line("This hub hasn't got the 3D model update package yet (bushby_updates.yaml " + (hf.updates || "") + ").", "muted"); return box; }
     if (hub.engine_running) { box.appendChild(workBar(hub.progress || "Updating the 3D model…")); watchEngine(h); return box; }
@@ -2072,14 +2073,17 @@
       var name = h.check.name, addr = H.address(name);
       // 13 Dec 2026 (Matt: "Why can't you add this into studio to do automatically?"): a home whose check is named
       // with its home code (bsh-…) comes up already filled in, so it's only Save and sign in.
-      var guess = /^bsh-[a-z0-9]{3,12}$/i.test(name) ? name.toLowerCase() : "";
-      var input = el("input", { type: "url", inputmode: "url", value: addr || guess, placeholder: "bsh-k7q2 or https://…", autocomplete: "off", autocapitalize: "off", spellcheck: "false", "aria-label": "Hub address for " + name });
+      var guess = /^(?:huso|bsh)-[a-z0-9]{3,12}$/i.test(name) ? name.toLowerCase() : "";
+      var input = el("input", { type: "url", inputmode: "url", value: addr || guess, placeholder: "huso-k7q2 or https://…", autocomplete: "off", autocapitalize: "off", spellcheck: "false", "aria-label": "Hub address for " + name });
       var msg = el("p", { class: "form-error", role: "alert", hidden: true });
-      var status = addr ? (H.signedIn(name) ? "Signed in" : "Not signed in") : "Not set up";
+      var status = addr ? (H.signedIn(name) ? "Signed in" + (H.hubName(name) ? " to " + H.hubName(name) : "") : "Not signed in") : "Not set up";
       var go = el("button", { class: "btn quiet", type: "button", text: H.signedIn(name) ? "Sign in again" : "Save and sign in", onclick: function () {
-        var u = H.setAddress(name, input.value);
-        if (!u) { msg.textContent = "Type the home's code (bsh-…) or its https address."; msg.hidden = false; return; }
-        H.signIn(name).catch(function () { msg.textContent = "Couldn't open the sign-in page."; msg.hidden = false; });
+        var was = go.textContent;
+        go.disabled = true; go.textContent = "Finding the home…"; msg.hidden = true;
+        H.setAddress(name, input.value).then(function () {
+          return H.signIn(name).catch(function () { throw new Error("Couldn't open the sign-in page."); });
+        }).catch(function (e) { msg.textContent = e.message; msg.hidden = false; })
+          .then(function () { go.disabled = false; go.textContent = was; });
       } });
       var rm = addr ? el("button", { class: "btn quiet danger", type: "button", text: "Forget" }) : null;
       if (rm) armed(rm, "Forget", "Tap to forget", function () { H.forget(name); delete hubInfo[name]; renderHubs(); renderUpdates(); });
@@ -2201,12 +2205,12 @@
     render();
     var H = window.BushbyHubs;
     // 13 Dec 2026: Studio's QR code opens ?hub=bsh-xxxx. Save that hub and go straight to its sign-in page.
-    var qh = /[?&]hub=(bsh-[a-z0-9]{3,12})\b/i.exec(location.search);
+    var qh = /[?&]hub=((?:huso|bsh)-[a-z0-9]{3,12})\b/i.exec(location.search);
     if (H && !DEMO && qh && !/[?&]auth_callback=1\b/.test(location.search)) {
       var code = qh[1].toLowerCase();
       history.replaceState(null, "", location.origin + location.pathname);
-      H.setAddress(code, code);
-      if (!H.signedIn(code)) { H.signIn(code).catch(function () { openSettings(code); }); return; }
+      H.setAddress(code, code).then(function () { return H.signedIn(code) ? refresh() : H.signIn(code); }).catch(function () { refresh(); openSettings(code); });
+      return;
     }
     (H && !DEMO ? H.finishSignIn() : Promise.resolve(null)).then(function (home) {
       refresh();

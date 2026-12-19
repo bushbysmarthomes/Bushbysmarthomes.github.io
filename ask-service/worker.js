@@ -7,7 +7,7 @@
 import { PROMPT } from "./prompt.js";
 import { notesFor, REVIEW_PROMPT, SCHEMA, atLeastCheck } from "./review.js";
 
-const ORIGINS = ["https://bushbysmarthomes.github.io", "https://app.bushbysmarthomes.co.uk"];
+const ORIGINS = ["https://bushbysmarthomes.github.io", "https://app.bushbysmarthomes.co.uk", "https://app.husohost.co.uk"];
 const MODEL = "claude-haiku-5-5";
 const MAX_BODY = 120000, MAX_SNAPSHOT = 80000, MAX_TURNS = 11, MAX_PER_DAY = 200;
 let day = "", used = 0; // best effort, per Worker instance; the hard cap is the Console spend limit

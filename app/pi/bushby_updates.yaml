@@ -38,6 +38,9 @@
 # in /config/bushby-pages. No restart. Refused while guests are staying. Logged as "App pages 2026-12-16a".
 # input_text.bushby_update_progress shows what it is doing; the app reads it.
 # Version: change files_version below on every change, and the matching line in app/status/hub-files.json.
+# 2026-12-16f: who's home (binary_sensor.huso_someone_home), buttons on alerts, If nobody answers, quiet hours, Holiday mode.
+# 2026-12-16g: those are for homes only; in a holiday let they never run.
+# 2026-12-16h: somebody locked out after too many wrong passwords can be let back in from Huso HQ (homes and holiday lets).
 # The status ping reports it, so the status board flags any hub running an old copy (9 Dec 2026).
 #
 # Install: copy this file to /config/packages/bushby_updates.yaml next to bushby_status.yaml (lower case,
@@ -62,12 +65,39 @@ input_text:
     max: 40
     icon: mdi:cellphone-check
 
+  # 16 Dec 2026: who else to tell when nobody answers an urgent alert (notify actions, comma between)
+  huso_backup_phones:
+    name: "Huso: if nobody answers, tell"
+    max: 255
+    icon: mdi:account-multiple
+
+input_boolean:
+  huso_someone_here:
+    name: "Huso: someone's still here"
+    icon: mdi:account-check
+  huso_quiet:
+    name: "Huso: quiet hours"
+    icon: mdi:weather-night
+  huso_backup:
+    name: "Huso: if nobody answers"
+    icon: mdi:account-multiple
+  huso_holiday:
+    name: "Huso: holiday mode"
+    icon: mdi:bag-suitcase
+
+input_datetime:
+  huso_quiet_from: { name: "Huso: quiet from", has_time: true, has_date: false }
+  huso_quiet_to: { name: "Huso: quiet until", has_time: true, has_date: false }
+
+input_number:
+  huso_backup_minutes: { name: "Huso: minutes to wait for an answer", min: 2, max: 60, step: 1, mode: box, unit_of_measurement: min }
+
 template:
   - sensor:
       - name: "Bushby updates package version"
         unique_id: bushby_updates_package_version
         icon: mdi:package-variant
-        state: "2026-12-16e"   # files_version
+        state: "2026-12-16h"   # files_version
   - triggers:
       - trigger: event
         event_type: bushby_update_installed
@@ -174,13 +204,37 @@ template:
             {% set title = d.title | default('', true) | string | truncate(70, true, '…', 0) %}
             {% set msg = d.message | string | truncate(110, true, '…', 0) %}
             {# which automation sent it: its last run and this message share the same context #}
-            {% set by = states.automation | selectattr('context.id', 'eq', trigger.event.context.id) | map(attribute='entity_id') | first | default('', true) %}
+            {% set by = (d.data.by if d.data is defined and d.data is mapping and d.data.by is defined else '') or states.automation | selectattr('context.id', 'eq', trigger.event.context.id) | map(attribute='entity_id') | first | default('', true) %}
             {% set first = log[0] if log else none %}
             {% if first and first.title == title and first.msg == msg and as_timestamp(now()) - as_timestamp(first.t, 0) < 20 and to not in first.to %}
               {{ [dict(first, to=first.to + [to])] + log[1:] }}
             {% else %}
               {{ ([{'t': now().isoformat(timespec='seconds'), 'title': title, 'msg': msg, 'to': [to], 'by': by}] + log)[:30] }}
             {% endif %}
+  # Who is locked out after too many wrong passwords (16 Dec 2026): how many, and for each an id, when and from where.
+  - triggers:
+      - trigger: homeassistant
+        event: start
+      - trigger: time_pattern
+        minutes: "/5"
+      - trigger: persistent_notification
+        update_type: [added, updated]
+        notification_id: ip-ban
+      - trigger: event
+        event_type: event_template_reloaded
+    actions:
+      - action: shell_command.huso_lockouts
+        data: { act: list }
+        response_variable: lo
+        continue_on_error: true
+    sensor:
+      - name: "Huso locked out"
+        unique_id: huso_locked_out
+        icon: mdi:account-lock-outline
+        availability: "{{ lo is defined and lo is mapping and lo.returncode | default(1) == 0 }}"
+        state: "{{ lo.stdout | from_json | count }}"
+        attributes:
+          list: "{{ lo.stdout | from_json }}"
   # Alerts having a break (16 Dec 2026): [{id, until, back, left, again}]. script.huso_pause_alert adds to it and
   # automation.huso_paused_alerts_come_back_on empties it. Kept over a restart, like the list above.
   - triggers:
@@ -202,6 +256,68 @@ template:
             {% elif d.op == 'left' %}
               {% set ns = namespace(o=[]) %}{% for i in l %}{% set ns.o = ns.o + [dict(i, left=true) if i.back else i] %}{% endfor %}{{ ns.o }}
             {% else %}{{ l }}{% endif %}
+  # ---------- 16 Dec 2026, Matt: "Build all please" ----------
+  # Is anybody home? Only people whose phone really says so count. Nobody sharing = unavailable, so nothing that asks
+  # "is everyone out?" can fire by mistake (a phone that is signed in but shares nothing used to look like "out").
+  - binary_sensor:
+      - name: "Huso someone home"
+        unique_id: huso_someone_home
+        icon: mdi:home-account
+        availability: >-
+          {{ is_state('input_boolean.huso_someone_here', 'on') or states.person | rejectattr('state', 'in', ['unknown', 'unavailable']) | list | count > 0 }}
+        state: >-
+          {{ is_state('input_boolean.huso_someone_here', 'on') or states.person | selectattr('state', 'eq', 'home') | list | count > 0 }}
+  # Alerts that can be answered: [{tag, title, msg, phones, at, by, off, urgent, level, answered, who, told}], newest first.
+  # In holiday lets only leak, alarm and cold alerts keep their words: nothing is written down about guests.
+  - triggers:
+      - trigger: event
+        event_type: huso_alert_note
+    sensor:
+      - name: "Huso open alerts"
+        unique_id: huso_open_alerts
+        icon: mdi:bell-badge-outline
+        state: "{{ now().isoformat() }}"
+        attributes:
+          list: >-
+            {% set d = trigger.event.data %}
+            {% set l = (this.attributes.list if this.attributes is defined and this.attributes.list is defined else []) | list %}
+            {% if d.op == 'open' %}
+              {% set old = l | selectattr('tag', 'eq', d.item.tag) | first | default(none) %}
+              {% set keep = old is not none and d.again and not old.answered %}
+              {% set n = dict(d.item, at=old.at, told=old.told) if keep else d.item %}
+              {% set ns = namespace(o=[n]) %}
+              {% for i in l if i.tag != d.item.tag and as_timestamp(now()) - as_timestamp(i.at, 0) < 172800 %}{% set ns.o = ns.o + [i] %}{% endfor %}
+              {{ ns.o[:20] }}
+            {% elif d.op in ['answered', 'told'] %}
+              {% set ns = namespace(o=[]) %}
+              {% for i in l %}{% set ns.o = ns.o + [(dict(i, answered=now().isoformat(timespec='seconds'), who=d.who | default('', true)) if d.op == 'answered' else dict(i, told=true)) if i.tag == d.tag else i] %}{% endfor %}
+              {{ ns.o }}
+            {% else %}{{ l }}{% endif %}
+  # Alerts held back in quiet hours: [{t, title, msg, phones}]
+  - triggers:
+      - trigger: event
+        event_type: huso_quiet
+    sensor:
+      - name: "Huso held alerts"
+        unique_id: huso_held_alerts
+        icon: mdi:bell-sleep-outline
+        state: "{{ now().isoformat() }}"
+        attributes:
+          list: >-
+            {% set d = trigger.event.data %}
+            {% set l = (this.attributes.list if this.attributes is defined and this.attributes.list is defined else []) | list %}
+            {{ ((l | rejectattr('tag', 'eq', d.item.tag) | list) + [d.item])[-20:] if d.op == 'add' else [] }}
+  # How warm each radiator was set before Holiday mode turned it down
+  - triggers:
+      - trigger: event
+        event_type: huso_holiday_temps
+    sensor:
+      - name: "Huso holiday temps"
+        unique_id: huso_holiday_temps
+        icon: mdi:thermometer
+        state: "{{ now().isoformat() }}"
+        attributes:
+          temps: "{{ trigger.event.data.temps | default({}) }}"
 
 shell_command:
   # 3D model engine: python3 runs inside Home Assistant itself (no shell, no App needed). Arguments are passed
@@ -469,7 +585,161 @@ shell_command:
     else:
         done("Stopped: unknown action.", 2)' {{ step | default('') }} {{ version | default('') }} {{ md5 | default('') }}
 
+  # Login lockout (16 Dec 2026, Matt: "We need to be able to reset their login tho if they do get locked out"). Home Assistant
+  # writes locked-out addresses to ip_bans.yaml and has no way to undo one. act = list | clear; which = all or one id.
+  # The list never gives a full address: an id, a shortened address, when, and whether it is this home's own internet.
+  huso_lockouts: |-
+    python3 -c 'import sys, os, re, json, hashlib, ipaddress, socket, http.client, yaml
+    act, which = (sys.argv[1:] + ["", ""])[:2]
+    F = os.environ.get("BZ_ROOT", "/config") + "/ip_bans.yaml"
+    TRACE = os.environ.get("BZ_TRACE", "app.bushbysmarthomes.co.uk")
+    def done(t, code):
+        print(t)
+        sys.exit(code)
+    def key(ip):
+        return hashlib.sha256(("huso " + str(ip)).encode("utf8")).hexdigest()[:10]
+    try:
+        raw = yaml.safe_load(open(F, encoding="utf8")) if os.path.exists(F) else {}
+        raw = raw if isinstance(raw, dict) else {}
+        bans = []
+        for k in raw:
+            try:
+                bans.append((ipaddress.ip_address(str(k)), k))
+            except ValueError:
+                pass
+    except Exception as e:
+        done("Stopped: could not read the list (" + type(e).__name__ + ").", 3)
+    if act == "list":
+        mine = []
+        if any(ip.is_global for ip, k in bans):
+            real = socket.getaddrinfo
+            for fam in (socket.AF_INET, socket.AF_INET6):
+                try:
+                    socket.getaddrinfo = lambda h, p, f=0, *a, **b: real(h, p, fam, *a, **b)
+                    c = http.client.HTTPSConnection(TRACE, timeout=4)
+                    c.request("GET", "/cdn-cgi/trace", headers=dict([("User-Agent", "BushbyHub/1.0 (Home Assistant)")]))
+                    m = re.search(r"^ip=(\S+)", c.getresponse().read(2000).decode("utf8"), re.M)
+                    if m:
+                        mine.append(ipaddress.ip_address(m.group(1)))
+                except Exception:
+                    pass
+            socket.getaddrinfo = real
+        def same(a, b):
+            return a.version == b.version and (a == b if a.version == 4 else int(a) >> 64 == int(b) >> 64)
+        out = []
+        for ip, k in bans:
+            v = raw[k]
+            at = v.get("banned_at") if isinstance(v, dict) else None
+            at = at.isoformat() if hasattr(at, "isoformat") else str(at or "")
+            vpn = any(ip.version == n.version and ip in n for n in (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48")))
+            where = "support" if vpn else "home" if not ip.is_global or any(same(ip, x) for x in mine) else "away" if mine else "unknown"
+            p = str(ip).split("." if ip.version == 4 else ":")
+            out.append(dict(id=key(ip), short=".".join(p[:2]) + ".x.x" if ip.version == 4 else ":".join(p[:2]) + ":…", at=at, where=where))
+        out.sort(key=lambda x: x["at"], reverse=True)
+        done(json.dumps(out[:20]), 0)
+    if act != "clear" or not re.fullmatch(r"all|[0-9a-f]{10}", which):
+        done("Stopped: nothing was asked for.", 2)
+    go = [k for ip, k in bans if which == "all" or key(ip) == which]
+    if not go:
+        done("Nobody is locked out any more.", 4)
+    try:
+        for k in go:
+            del raw[k]
+        t = F + ".new"
+        with open(t, "w", encoding="utf8") as f:
+            f.write(yaml.safe_dump(raw) if raw else "")
+        if (yaml.safe_load(open(t, encoding="utf8")) or {}) != raw:
+            raise OSError("write check failed")
+        os.replace(t, F)
+    except Exception as e:
+        done("Stopped: could not change the list (" + type(e).__name__ + ").", 5)
+    done(str(len(go)) + (" address" if len(go) == 1 else " addresses"), 0)' {{ act | default('list') }} {{ which | default('') }}
+
 script:
+  # Homes only: in a holiday let (a home with the Guests staying switch) none of this runs, and the page doesn't use it.
+  # Every alert from the Alerts & automations page goes through here (16 Dec 2026): buttons on the notification, quiet
+  # hours, and somebody else being told when nobody answers. An alert that isn't urgent waits until quiet hours are over.
+  huso_alert:
+    alias: "Huso: send an alert"
+    description: Sends one alert from the Alerts & automations page to the phones given.
+    icon: mdi:bell-outline
+    mode: parallel
+    max: 30
+    fields:
+      phones: { description: "The phones' notify actions, without \"notify.\"." }
+      title: { description: 'The title.' }
+      message: { description: 'The message.' }
+      tag: { description: 'Which alert it is. A new one with the same tag takes the old one''s place on the phone.' }
+      urgent: { description: 'Never held back in quiet hours, and can be passed on when nobody answers.' }
+      again: { description: 'A reminder of the same thing. Not sent once somebody has answered.' }
+      "off": { description: 'A plug or light the "Switch it off" button may switch off.' }
+      by: { description: 'The automation it comes from.' }
+      level: { description: 'Look at the sensor again after a pause.' }
+      keep: { description: 'Never offer a pause.' }
+    sequence:
+      - variables:
+          to: "{{ phones | default([]) | select('match', 'mobile_app_[a-z0-9_]+$') | list }}"
+          words: "{{ message | default('', true) | string }}"
+          head: "{{ title | default('Alert', true) | string }}"
+          mark: "{{ tag | default('huso', true) | string }}"
+          now_please: "{{ urgent | default(false) | bool(false) }}"
+          reminder: "{{ again | default(false) | bool(false) }}"
+          from: "{{ by | default('', true) | string }}"
+          # only a plug, light or fan, or Holiday mode itself
+          cut: "{{ off if (off | default('', true) | string) is match('(switch|light|fan)\\.|input_boolean\\.huso_holiday$') else '' }}"
+          old: "{{ (state_attr('sensor.huso_open_alerts', 'list') or []) | selectattr('tag', 'eq', mark) | first | default({}) }}"
+          quiet: "{% set a = states('input_datetime.huso_quiet_from')[:5] %}{% set b = states('input_datetime.huso_quiet_to')[:5] %}{% set n = now().strftime('%H:%M') %}{{ states.input_boolean.guests_staying is none and is_state('input_boolean.huso_quiet', 'on') and a != b and ((n >= a and n < b) if a < b else (n >= a or n < b)) }}"
+      - if: "{{ reminder and old.answered | default('', true) != '' }}"
+        then:
+          - stop: "Somebody has already answered this one"
+      - if: "{{ quiet and not now_please }}"
+        then:
+          - event: huso_quiet
+            event_data:
+              op: add
+              item: "{{ {'t': now().isoformat(timespec='seconds'), 'tag': mark, 'title': head[:70], 'msg': words[:200], 'phones': to} }}"
+          - stop: "Quiet hours: held until they're over"
+      - variables:
+          pausable: "{{ from != '' and not (keep | default(false) | bool(false)) and (state_attr(from, 'id') | string) is match('bushby_std_(?!leak|smoke|holiday|person|custom__)') }}"
+          buttons: >-
+            {% set ns = namespace(b=[]) %}
+            {% if now_please %}{% set ns.b = ns.b + [{'action': 'HUSO_GOT:' ~ mark, 'title': "I've got it"}] %}{% endif %}
+            {% if cut %}{% set ns.b = ns.b + [{'action': 'HUSO_OFF:' ~ mark, 'title': 'Switch it off'}] %}{% endif %}
+            {% if pausable %}{% set ns.b = ns.b + [{'action': 'HUSO_PAUSE:' ~ mark, 'title': 'Pause 1 hour'}] %}{% endif %}
+            {{ ns.b if states.input_boolean.guests_staying is none else [] }}
+          private: "{{ states.input_boolean.guests_staying is not none and not mark is match('leak-|alarm-|cold-') }}"
+      - if: "{{ buttons | count > 0 }}"
+        then:
+          - event: huso_alert_note
+            event_data:
+              op: open
+              again: "{{ reminder }}"
+              item: >-
+                {{ {'tag': mark, 'title': 'An alert' if private else head[:70], 'msg': '' if private else words[:110], 'phones': to, 'at': now().isoformat(timespec='seconds'),
+                    'by': from, 'off': cut, 'urgent': now_please, 'level': level | default(false) | bool(false), 'answered': '', 'who': '', 'told': false} }}
+      - repeat:
+          for_each: "{{ to }}"
+          sequence:
+            - action: "notify.{{ repeat.item }}"
+              continue_on_error: true
+              data:
+                title: "{{ head }}"
+                message: "{{ words }}"
+                data: >-
+                  {{ dict({'tag': mark, 'by': from}, **(dict({'priority': 'high', 'ttl': 0} if now_please else {}, **({'actions': buttons} if buttons else {})))) }}
+  # The same answers from inside the app
+  huso_answer:
+    alias: "Huso: answer an alert"
+    description: What the buttons on an alert do, for the app.
+    icon: mdi:check
+    mode: parallel
+    fields:
+      tag: { description: 'Which alert.' }
+      what: { description: "got, off or pause" }
+    sequence:
+      - event: huso_answer
+        event_data:
+          action: "HUSO_{{ {'off': 'OFF', 'pause': 'PAUSE'}.get(what | default('got', true), 'GOT') }}:{{ tag }}"
   # "Send a test" in the app (16 Dec 2026): waits here on the hub, so there is time to close the app and see it arrive
   huso_test_alert:
     alias: "Huso: send a test alert"
@@ -534,6 +804,41 @@ script:
               item: >-
                 {{ {'id': alert, 'back': back | default(false) | bool(false), 'left': false, 'again': again | default(false) | bool(false),
                     'until': (now() + timedelta(hours=720 if back | default(false) | bool(false) else length)).isoformat(timespec='seconds')} }}
+  # Started from Huso HQ after a press-and-hold confirm. Home Assistant only reads the list when it starts, so it restarts.
+  huso_let_back_in:
+    alias: "Huso: let a locked-out person back in"
+    description: "Takes an address off the hub's locked-out list and restarts Home Assistant so it counts (about a minute). Started from Huso HQ."
+    icon: mdi:lock-open-variant-outline
+    mode: single
+    max_exceeded: silent
+    fields:
+      which:
+        name: Which
+        description: all, or one id from sensor.huso_locked_out.
+        selector:
+          text:
+    sequence:
+      - action: shell_command.huso_lockouts
+        data: { act: clear, which: "{{ which | default('all', true) }}" }
+        response_variable: r
+        continue_on_error: true
+      - variables:
+          ok: "{{ r is defined and r is mapping and r.returncode is defined and r.returncode == 0 }}"
+          said: "{{ ((r.stdout | default('') | trim) if r is defined and r is mapping else '') or 'the hub gave no answer' }}"
+      - if: "{{ not ok }}"
+        then:
+          - action: input_text.set_value
+            target: { entity_id: input_text.bushby_update_progress }
+            data: { value: "{{ ('Locked-out list not changed ' ~ now().strftime('%d %b %H:%M') ~ ': ' ~ said)[:255] }}" }
+          - stop: Nothing changed
+      - event: bushby_update_installed   # goes in the Update log, so the restart is explained
+        event_data:
+          item: "{{ 'Let ' ~ said ~ ' back in after a lockout' }}"
+      - action: input_text.set_value
+        target: { entity_id: input_text.bushby_update_progress }
+        data: { value: "{{ 'Let ' ~ said ~ ' back in ' ~ now().strftime('%d %b %H:%M') ~ '. Home Assistant restarted to do it.' }}" }
+      - delay: { seconds: 2 }
+      - action: homeassistant.restart
   bushby_install_updates:
     alias: "Bushby: install updates"
     description: "Started from the Bushby Status app. Full backup, then installs the given updates one at a time, Home Assistant Core last."
@@ -845,6 +1150,140 @@ script:
         continue_on_error: true
 
 automation:
+  # The buttons on an alert (16 Dec 2026). Only ever acts on an alert the hub itself sent: the button brings a tag, and
+  # what may be paused or switched off is looked up here, never taken from the phone.
+  - id: huso_alert_buttons
+    alias: "Huso: buttons on alerts"
+    description: "I've got it, Switch it off and Pause 1 hour, from the notification or from the app."
+    mode: queued
+    max: 20
+    triggers:
+      - trigger: event
+        event_type: mobile_app_notification_action
+      - trigger: event
+        event_type: huso_answer
+    conditions:
+      - "{{ (trigger.event.data.action | default('', true) | string) is match('HUSO_(GOT|OFF|PAUSE):') }}"
+    actions:
+      - variables:
+          what: "{{ trigger.event.data.action.split(':', 1)[0] }}"
+          tag: "{{ trigger.event.data.action.split(':', 1)[1] }}"
+          it: "{{ (state_attr('sensor.huso_open_alerts', 'list') or []) | selectattr('tag', 'eq', tag) | first | default({}) }}"
+          who: "{{ (states.person | selectattr('attributes.user_id', 'defined') | selectattr('attributes.user_id', 'eq', trigger.event.context.user_id) | map(attribute='name') | first | default('', true)).split(' ')[0] if trigger.event.context.user_id else '' }}"
+          everyone: "{{ ((it.phones | default([])) + ((states('input_text.huso_backup_phones').split(',') | map('trim') | select('match', 'mobile_app_[a-z0-9_]+$') | list) if it.told | default(false) else [])) | unique | list }}"
+      - condition: template
+        value_template: "{{ it != {} }}"
+      - variables:
+          first: "{{ it.answered == '' }}"
+      - event: huso_alert_note
+        event_data: { op: answered, tag: "{{ tag }}", who: "{{ who }}" }
+      - choose:
+          - conditions: "{{ what == 'HUSO_OFF' and it.off != '' }}"
+            sequence:
+              - action: homeassistant.turn_off
+                target: { entity_id: "{{ it.off }}" }
+                continue_on_error: true
+              - wait_template: "{{ is_state(it.off, 'off') }}"
+                timeout: "00:00:15"
+              - variables:
+                  say: "{{ state_attr(it.off, 'friendly_name') | default(it.off, true) | replace('Huso: h', 'H') }} {{ 'is off.' if is_state(it.off, 'off') else 'could not be switched off. Please check it.' }}"
+          - conditions: "{{ what == 'HUSO_PAUSE' and it.by != '' }}"
+            sequence:
+              - action: script.huso_pause_alert
+                data: { alert: "{{ it.by }}", hours: 1, back: false, again: "{{ it.level }}" }
+                continue_on_error: true
+              - variables:
+                  say: "{{ 'Paused for 1 hour.' if is_state(it.by, 'off') else 'This one could not be paused.' }}"
+        default:
+          - variables:
+              say: "{{ (who ~ ' has got it.') if who else 'Somebody has got it.' }}"
+      # tell the other phones; one phone on its own only hears when something was switched or paused
+      - condition: template
+        value_template: "{{ (what != 'HUSO_GOT') or (first and everyone | count > 1) }}"
+      - repeat:
+          for_each: "{{ everyone }}"
+          sequence:
+            - action: "notify.{{ repeat.item }}"
+              continue_on_error: true
+              data:
+                title: "{{ it.title }}"
+                message: "{{ say }}{{ ' ' ~ it.msg if it.msg and what == 'HUSO_GOT' else '' }}"
+                data: { tag: "{{ tag }}", by: "{{ it.by }}" }
+
+  # Looks once a minute instead of waiting inside the alert, so a restart of the hub can't lose it.
+  - id: huso_nobody_answered
+    alias: "Huso: nobody answered an urgent alert"
+    description: "If nobody has pressed I've got it after the chosen minutes, the alert also goes to the phones picked under If nobody answers."
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: time_pattern
+        minutes: "/1"
+    conditions:
+      - "{{ states.input_boolean.guests_staying is none and is_state('input_boolean.huso_backup', 'on') and (state_attr('sensor.huso_open_alerts', 'list') or []) | count > 0 }}"
+    actions:
+      - variables:
+          wait: "{{ states('input_number.huso_backup_minutes') | int(10) }}"
+          also: "{{ states('input_text.huso_backup_phones').split(',') | map('trim') | select('match', 'mobile_app_[a-z0-9_]+$') | list }}"
+          due: >-
+            {% set ns = namespace(o=[]) %}
+            {% for i in state_attr('sensor.huso_open_alerts', 'list') or [] if i.urgent and i.answered == '' and not i.told and as_timestamp(now()) - as_timestamp(i.at, 0) >= wait * 60 and as_timestamp(now()) - as_timestamp(i.at, 0) < 43200 %}{% set ns.o = ns.o + [i] %}{% endfor %}
+            {{ ns.o }}
+      - condition: template
+        value_template: "{{ also | count > 0 and due | count > 0 }}"
+      - repeat:
+          for_each: "{{ due }}"
+          sequence:
+            - variables: { it: "{{ repeat.item }}" }
+            - event: huso_alert_note
+              event_data: { op: told, tag: "{{ it.tag }}" }
+            - repeat:
+                for_each: "{{ also }}"
+                sequence:
+                  - action: "notify.{{ repeat.item }}"
+                    continue_on_error: true
+                    data:
+                      title: "{{ it.title }}"
+                      message: "Nobody has answered for {{ wait }} minutes. {{ it.msg or 'Open the Huso app to see it.' }}"
+                      data: "{{ {'tag': it.tag, 'by': it.by, 'priority': 'high', 'ttl': 0, 'actions': [{'action': 'HUSO_GOT:' ~ it.tag, 'title': \"I've got it\"}]} }}"
+
+  - id: huso_quiet_over
+    alias: "Huso: quiet hours are over"
+    description: "Sends what was held back during quiet hours, as one message."
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: time
+        at: input_datetime.huso_quiet_to
+      - trigger: state
+        entity_id: input_boolean.huso_quiet
+        to: "off"
+      - trigger: time_pattern
+        minutes: "/5"
+    conditions:
+      - "{{ (state_attr('sensor.huso_held_alerts', 'list') or []) | count > 0 }}"
+      - condition: template
+        value_template: "{% set a = states('input_datetime.huso_quiet_from')[:5] %}{% set b = states('input_datetime.huso_quiet_to')[:5] %}{% set n = now().strftime('%H:%M') %}{{ not (is_state('input_boolean.huso_quiet', 'on') and a != b and ((n >= a and n < b) if a < b else (n >= a or n < b))) }}"
+    actions:
+      - variables:
+          held: "{{ state_attr('sensor.huso_held_alerts', 'list') or [] }}"
+          phones: "{{ held | map(attribute='phones') | sum(start=[]) | unique | select('match', 'mobile_app_[a-z0-9_]+$') | list }}"
+      - event: huso_quiet
+        event_data: { op: clear }
+      - repeat:
+          for_each: "{{ phones }}"
+          sequence:
+            - variables:
+                mine: >-
+                  {% set ns = namespace(o=[]) %}{% for i in held if repeat.item in i.phones %}{% set ns.o = ns.o + [i] %}{% endfor %}{{ ns.o }}
+            - action: "notify.{{ repeat.item }}"
+              continue_on_error: true
+              data:
+                title: "{{ mine[0].title if mine | count == 1 else (states.zone.home.name ~ ': ' ~ mine | count ~ ' alerts from quiet hours') }}"
+                message: >-
+                  {% for i in mine %}{{ as_datetime(i.t).strftime('%H:%M') }} {{ i.msg }}{{ '' if loop.last else ' · ' }}{% endfor %}
+                data: { tag: huso-quiet }
+
   - id: huso_paused_alerts
     alias: "Huso: paused alerts come back on"
     description: "Every minute, only while an alert is paused: switches it back on when its time is up, or once somebody is home again after everyone has been out."
@@ -858,9 +1297,9 @@ automation:
     actions:
       - variables:
           paused: "{{ state_attr('sensor.huso_paused_alerts', 'list') or [] }}"
-          people: "{{ states('zone.home') | int(-1) }}"
+          people: "{{ (1 if is_state('binary_sensor.huso_someone_home', 'on') else 0) if has_value('binary_sensor.huso_someone_home') else -1 }}"
           # a few minutes, so a phone whose location jumps about doesn't count as leaving or coming back
-          steady: "{{ as_timestamp(now()) - as_timestamp(states.zone.home.last_changed if states.zone.home else now()) > (240 if people == 0 else 60) }}"
+          steady: "{{ as_timestamp(now()) - as_timestamp(states.binary_sensor.huso_someone_home.last_changed if states.binary_sensor.huso_someone_home else now()) > (240 if people == 0 else 60) }}"
           gone: "{{ paused | map(attribute='id') | reject('in', states.automation | selectattr('state', 'eq', 'off') | map(attribute='entity_id') | list) | list }}"
           due: >-
             {% set ns = namespace(o=[]) %}

@@ -16,20 +16,74 @@
     try { if (v == null) localStorage.removeItem(k(home, what)); else localStorage.setItem(k(home, what), v); } catch (e) { /* ignore */ }
   }
 
-  // "bsh-k7q2" (any case) or a full address; only https is accepted
+  // A full address; only https, and only a real one (v2.23, 19 Dec 2026: a bare home code such as huso-k7q2 was kept as
+  // "https://huso-k7q2", which opened a dead page). Home codes go through find().
   function normalise(input) {
     var s = String(input || "").trim();
-    if (/^bsh-[a-z0-9]{3,12}$/i.test(s)) return "https://" + s.toLowerCase() + ".bushbysmarthomes.co.uk";
     if (!/^https:\/\//i.test(s)) s = "https://" + s.replace(/^[a-z]+:\/\//i, "");
-    try { var u = new URL(s); return u.protocol === "https:" && u.hostname ? u.origin : null; } catch (e) { return null; }
+    try { var u = new URL(s); return u.protocol === "https:" && u.hostname.indexOf(".") > 0 ? u.origin : null; } catch (e) { return null; }
   }
-  function address(home) { return get(home, "url"); }
+  // Home codes: huso-k7q2, or the older bsh-k7q2. Both mean the same home, on any of our domains. Same lookup as codeHome()
+  // in app/core.js: ask each address; one that doesn't exist fails at once. The answer can't be read, only that there is one.
+  var CODE = /^(?:huso|bsh)-([a-z0-9]{3,12})$/i, CODE_AT = ["husohost.co.uk", "husohome.co.uk", "bushbysmarthomes.co.uk"];
+  function find(input) {
+    var s = String(input || "").trim(), m = CODE.exec(s);
+    if (!m) { var u = normalise(s); return u ? Promise.resolve(u) : Promise.reject(new Error("Type the home's code (huso-…) or its https address.")); }
+    var c = s.toLowerCase(), end = m[1].toLowerCase(), at = [];
+    [c, "huso-" + end, "bsh-" + end].filter(function (x, i, all) { return all.indexOf(x) === i; })
+      .forEach(function (x) { CODE_AT.forEach(function (d) { at.push("https://" + x + "." + d); }); });
+    return Promise.all(at.map(function (b) {
+      var ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, 8000);
+      return fetch(b + "/manifest.json", { mode: "no-cors", cache: "no-store", signal: ctl.signal })
+        .then(function () { clearTimeout(t); return true; }, function () { clearTimeout(t); return false; });
+    })).then(function (there) {
+      var i = there.indexOf(true);
+      if (i < 0) throw new Error("No home answers to " + c + ". Check the code, and that you're online in Denmark or the UK.");
+      return at[i];
+    });
+  }
+  // The same home, however its address is written: by the end of its code, or the whole host name
+  function homeId(u) {
+    var h = String(u || "").replace(/^https:\/\//i, "").replace(/[:\/].*$/, "").toLowerCase(), m = /^(?:huso|bsh)-([a-z0-9]+)\./.exec(h);
+    return m ? "code:" + m[1] : h;
+  }
+  function address(home) { var u = get(home, "url"); return u && normalise(u) === u ? u : null; }
+  // Which other home on this device already uses this hub (19 Dec 2026: Copenhagen's code was typed in for Worthing, and
+  // Worthing's buttons would have changed Copenhagen)
+  function usedBy(home, u) {
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var m = /^bushby-status:hub:(.+):url$/.exec(localStorage.key(i) || "");
+        if (m && m[1] !== home && homeId(localStorage.getItem(localStorage.key(i))) === homeId(u)) return m[1];
+      }
+    } catch (e) { /* ignore */ }
+    return null;
+  }
   function setAddress(home, input) {
-    var u = normalise(input);
-    if (!u) return null;
-    if (u !== address(home)) put(home, "tokens", null);
-    put(home, "url", u);
-    return u;
+    return find(input).then(function (u) {
+      var other = usedBy(home, u);
+      if (other) throw new Error("That's " + other + "'s hub, not " + home + "'s. Check the code.");
+      if (u !== address(home)) ["tokens", "vault", "hubname"].forEach(function (w) { put(home, w, null); });
+      put(home, "url", u);
+      return u;
+    });
+  }
+  // Is it the right house? The board knows roughly where each home is (the check's "loc"), and the hub knows where it is.
+  var where = {};
+  function expect(home, loc) { where[home] = loc || null; }
+  function hubName(home) { return get(home, "hubname"); }
+  function km(a, b) {
+    var r = Math.PI / 180, x = (b[1] - a[1]) * r * Math.cos((a[0] + b[0]) / 2 * r), y = (b[0] - a[0]) * r;
+    return Math.sqrt(x * x + y * y) * 6371;
+  }
+  function rightHub(home, j) {
+    var loc = where[home], at = j.at;
+    if (j.name) put(home, "hubname", j.name);
+    if (loc && Array.isArray(at) && typeof at[0] === "number" && typeof at[1] === "number" && km(loc, at) > 60) {
+      forget(home);
+      var e = new Error("This is " + (j.name || "another home") + "'s hub, not " + home + "'s. It has been signed out. Add " + home + " again with its own code."); e.wrongHub = true; throw e;
+    }
+    return j;
   }
   function signedIn(home) { return !!get(home, "tokens"); }
 
@@ -89,7 +143,7 @@
       return true;
     }).catch(function () { return false; });
   }
-  function forget(home) { ["url", "tokens", "vault"].forEach(function (w) { put(home, w, null); }); }
+  function forget(home) { ["url", "tokens", "vault", "hubname"].forEach(function (w) { put(home, w, null); }); }
 
   function here() { return location.origin + location.pathname + (/[?&]demo\b/.test(location.search) ? "?demo" : ""); }
   function saver(home) { return function (t) { put(home, "tokens", t ? JSON.stringify(t) : null); }; }
@@ -165,7 +219,7 @@
   // ping uses, whether the update package is there, the last progress line and the guest switch.
   var READ_TEMPLATE = "{% set ns = namespace(l=[]) %}{% for s in states.update if s.state == 'on' %}" +
     "{% set ns.l = ns.l + [{'id': s.entity_id, 'label': ((s.name | regex_replace(' update$', '', ignorecase=True) | replace(',', ' ')) ~ ' ' ~ (s.attributes.latest_version or '')) | trim}] %}{% endfor %}" +
-    "{{ {'ready': states.script.bushby_install_updates is defined and states.input_text.bushby_update_progress is defined," +
+    "{{ {'name': state_attr('zone.home', 'friendly_name'), 'at': [state_attr('zone.home', 'latitude'), state_attr('zone.home', 'longitude')], 'ready': states.script.bushby_install_updates is defined and states.input_text.bushby_update_progress is defined," +
     " 'running': is_state('script.bushby_install_updates', 'on'), 'progress': states('input_text.bushby_update_progress')," +
     " 'guests': is_state('input_boolean.guests_staying', 'on'), 'waiting': ns.l," +
     " 'engine': states.script.bushby_update_engine is defined, 'engine_running': is_state('script.bushby_update_engine', 'on')," +
@@ -183,11 +237,17 @@
   }
   function read(home) {
     return rest(home, "POST", "/api/template", { template: READ_TEMPLATE }, true).then(function (t) {
+      var j = rightHub(home, JSON.parse(t));
       markSeen(home);
-      var j = JSON.parse(t);
       if (j.progress === "unknown" || j.progress === "unavailable") j.progress = "";
       return j;
     });
+  }
+
+  // The board's own "I can reach it" mark, only after read() has checked it's the right house (19 Dec 2026)
+  function checkAndMark(home) {
+    var last = 0; try { last = +localStorage.getItem("bushby-status:seen:" + home) || 0; } catch (e) { /* ignore */ }
+    if (Date.now() - last >= 6 * 3600e3) read(home).catch(function () { /* said when its card is opened */ });
   }
 
   function install(home, ids) {
@@ -294,7 +354,7 @@
   window.BushbyHubs = {
     repairs: repairs, ignoreRepair: ignoreRepair, fixRepair: fixRepair, fixStep: fixStep, fixCancel: fixCancel,
     template: template, statistics: statistics, historyOf: historyOf, reach: reach, zigbee: zigbee,
-    normalise: normalise, address: address, setAddress: setAddress, signedIn: signedIn, forget: forget, adoptVault: adoptVault, seen: markSeen,
+    normalise: normalise, address: address, find: find, setAddress: setAddress, expect: expect, hubName: hubName, signedIn: signedIn, forget: forget, adoptVault: adoptVault, seen: checkAndMark,
     signIn: signIn, finishSignIn: finishSignIn, read: read, install: install, engine: engine, files: files, pages: pages, lockouts: lockouts, letBackIn: letBackIn
   };
 })();

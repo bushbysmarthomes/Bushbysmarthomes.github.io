@@ -39,3 +39,5 @@ Rules (13 Dec 2026, Matt: "start adding a version number"):
 | 2.19 | 16 Dec 2026 | Shows when somebody is locked out of a home after too many wrong passwords, and lets them back in with a press and hold (the hub restarts; needs hub files 2026-12-16h) |
 | 2.20 | 16 Dec 2026 | Opens with a face or fingerprint (a passkey, through Cloudflare's login). The board covers itself and asks again when the sign-in runs out, also when left open. Copies of HQ on any other address only say where it has moved |
 | 2.21 | 16 Dec 2026 | Closes a way round the lock: odd spellings of HQ's address go to the real one instead of opening the board |
+| 2.22 | not published | Huso Updates helper build (which homes install their own updates). Number kept for it: rebuild it on the newest HQ |
+| 2.23 | 19 Dec 2026 | Home codes are huso-xxxx (older bsh- codes still work) and found on any Huso address. A home can't be linked to another home's hub: the same hub twice is refused, and a hub in the wrong place is signed out. Shows the name of the hub it is signed in to |
