@@ -41,3 +41,4 @@ Rules (13 Dec 2026, Matt: "start adding a version number"):
 | 2.21 | 16 Dec 2026 | Closes a way round the lock: odd spellings of HQ's address go to the real one instead of opening the board |
 | 2.22 | not published | Huso Updates helper build (which homes install their own updates). Number kept for it: rebuild it on the newest HQ |
 | 2.23 | 19 Dec 2026 | Home codes are huso-xxxx (older bsh- codes still work) and found on any Huso address. A home can't be linked to another home's hub: the same hub twice is refused, and a hub in the wrong place is signed out. Shows the name of the hub it is signed in to |
+| 2.24 | 19 Dec 2026 | HQ moved to its Huso address, behind the same face or fingerprint lock. The old address says where it went and lets you copy the keys |

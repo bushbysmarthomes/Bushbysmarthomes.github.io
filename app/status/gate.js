@@ -7,7 +7,7 @@
   "use strict";
   var ME = document.currentScript || document.querySelector('script[src*="gate.js"]');
   var ON = !!ME && ME.getAttribute("data-gate") === "on";
-  var HOME = "app.bushbysmarthomes.co.uk", NEW = "https://" + HOME + "/app/status/";
+  var HOME = "app.husohost.co.uk", NEW = "https://" + HOME + "/app/status/";
   var LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), DEMO = /[?&]demo\b/.test(location.search);
   var AWAY_MS = 60 * 1000;          // back after this long: covered until the check has answered
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; }
