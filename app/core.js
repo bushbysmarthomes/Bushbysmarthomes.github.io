@@ -1,6 +1,90 @@
 // Huso app (was Bushby Home app, renamed 14 Dec 2026; storage keys, device names and app_id stay bushby): signs in to the home's own Home Assistant and shows its 3D model.
 // Each home has its own folder (e.g. /app/copenhagen/) that sets window.BUSHBY_HOME = {name, key}.
 // Nothing here is home-specific or secret: the home's address and sign-in are kept only on this device.
+/* Huso back 1 (18 Dec 2026, Matt: "You should be able to use your phone back button as you would with any app"). The same block is in the app,
+   the host dashboard and the 3D home; whichever loads first is used by all. It looks at what is open on the page (it doesn't need to be told) and keeps
+   one step in the browser's history for each open thing, so the phone's back button and an iPhone's edge swipe close the top one. Closing with the
+   cross takes the step away again. Anything with role="dialog" is found by itself; pages add their own with husoBack.find(). */
+(function () {
+  if (window.__husoBack) return;
+  const W = window, D = document, H = history, KEY = "husoBack", finders = [], watched = new WeakSet();
+  let list = [], up = () => null, wall = false, mine = 0, mineT = 0, off = 0, later = 0;
+  try { wall = !W.Capacitor && (/; wv\)/.test(navigator.userAgent) && Math.max(screen.width, screen.height) >= 1000 || localStorage.getItem("bzWallTest") === "1"); } catch (e) {}
+  const depth = () => (H.state && +H.state[KEY]) || 0, stamp = (n) => ({ ...(H.state || {}), [KEY]: n });
+  const shown = (e) => !!e && e.isConnected && !e.hidden && (e.checkVisibility ? e.checkVisibility({ visibilityProperty: true }) : e.getClientRects().length > 0);
+  const settle = () => { const a = D.activeElement; if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) a.blur(); }; // what was typed is saved first, as it is when another button is pressed
+  // a step inside a pop-up has its own way back; those count as one more thing that's open
+  const INNER = ".wback[data-go=home],[aria-label='Back to Home status'],.bhs-x[aria-label='Go back'],[data-noaway]";
+  const OUT = [".bt-back,.ba-back,.bq-back,.bm-back", ".ba-x,.bt-x,.bq-x,.bm-x,.bhs-x,.wx,.cx,button.x", "[data-back],[data-a=no],[data-a=close],[data-close],button.no", "[aria-label^='Close']"];
+  function shut(el) {
+    for (const s of OUT) { const b = [...el.querySelectorAll(s)].find((x) => !x.disabled); if (b) return b.click(); }
+    const b = [...el.querySelectorAll("button")].find((x) => !x.disabled && /^(close|cancel|not now|done|back|no)$/i.test(x.textContent.trim()));
+    if (b) b.click(); else el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  }
+  const name = (el) => el.id || String(el.className) || el.tagName;
+  function dialogs() {
+    const out = [];
+    D.querySelectorAll("[role=dialog],dialog").forEach((el) => {
+      if (!watched.has(el)) { watched.add(el); eye.observe(el, { attributes: true, attributeFilter: ["hidden", "open"] }); }
+      if (!shown(el) || el.closest("[data-no-back]")) return;
+      if (!(el.id === "welcome" && D.body.classList.contains("hgno-home"))) out.push({ key: name(el), lv: 2, close: () => shut(el) }); // where guests have only the Welcome pages, the first of them is the bottom
+      el.querySelectorAll(INNER).forEach((b, i) => { if (shown(b)) out.push({ key: name(el) + ">" + i, lv: 2, close: () => b.click() }); });
+    });
+    return out;
+  }
+  function scan() {
+    const now = new Map();
+    [dialogs, ...finders].forEach((f) => { try { (f() || []).forEach((x) => now.set(x.key, { lv: 2, ...x })); } catch (e) {} });
+    const old = list.filter((x) => now.has(x.key)).map((x) => now.get(x.key)), had = new Set(old.map((x) => x.key));
+    list = [...old, ...[...now.values()].filter((x) => !had.has(x.key))].sort((a, b) => a.lv - b.lv);
+  }
+  const bottom = () => { try { return up(); } catch (e) { return null; } };
+  const want = () => list.length + (wall || bottom() ? 1 : 0);
+  // history follows the page: more open, more steps at once; fewer, the spare ones go a moment later (a page that closes to open the next one keeps its step)
+  function sync() {
+    if (off || mine) return;
+    const d = depth(), w = want();
+    if (w > d) try { for (let i = d + 1; i <= w; i++) H.pushState(stamp(i), ""); } catch (e) {} // a browser may refuse a great many in a row
+    else if (w < d) { mine = 1; H.go(w - d); mineT = setTimeout(() => { mine = 0; if (depth() > want()) H.replaceState(stamp(want()), ""); sync(); }, 900); }
+  }
+  function check() {
+    if (off) return;
+    scan(); if (want() > depth()) sync();
+    clearTimeout(later); later = setTimeout(() => { if (off) return; scan(); sync(); }, 110);
+  }
+  function closeTop() {
+    const x = list.pop();
+    if (x) { settle(); try { x.close(); } catch (e) { console.warn("Huso back", e); } return; }
+    const f = bottom(); if (f) f();
+  }
+  W.addEventListener("popstate", () => {
+    if (off) return;
+    if (mine) { mine = 0; clearTimeout(mineT); return check(); }
+    scan(); for (let n = want() - depth(); n > 0 && !off; n--) { closeTop(); scan(); if (want() <= depth()) break; }
+    check(); // something that wouldn't close gets its step back; a press on Forward goes back again, because it has nothing to open
+  });
+  // Looking again after every press is enough: nothing here runs while the page draws
+  let t1 = 0, t2 = 0; const soon = () => { setTimeout(check, 0); clearTimeout(t1); clearTimeout(t2); t1 = setTimeout(check, 160); t2 = setTimeout(check, 700); };
+  ["click", "pointerup", "keyup"].forEach((ev) => W.addEventListener(ev, soon, true));
+  const eye = new MutationObserver(() => setTimeout(check, 0));
+  const start = () => { eye.observe(D.body, { childList: true }); check(); };
+  W.__husoBack = {
+    v: 1, check, find: (f) => { finders.push(f); check(); }, shown,
+    up: (f) => { up = f; check(); },
+    pin: () => { wall = true; check(); },
+    // the phone app's own back button: true = something was closed, false = this is the first screen
+    press() { if (off) return true; scan(); if (!want()) return false; closeTop(); check(); return true; },
+    // before the page goes somewhere else: take our steps out of the history first, so none are left behind
+    leave(then) {
+      if (off) return then(); off = 1; setTimeout(() => { off = 0; check(); }, 9000);
+      const d = depth(); let done = 0; const go = () => { if (!done) { done = 1; then(); } };
+      if (!d) return go();
+      W.addEventListener("popstate", () => setTimeout(go, 0), { once: true }); setTimeout(go, 600); H.go(-d);
+    },
+    get list() { scan(); return list.map((x) => x.key); },
+  };
+  D.body ? start() : D.addEventListener("DOMContentLoaded", start);
+})();
 (function () {
   const HOME = window.BUSHBY_HOME || { name: "Huso", key: "home" };
   // The shared app (HOME.generic) keeps a separate sign-in for each home the person adds (9 Dec 2026), so they can
@@ -78,7 +162,9 @@
   const st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
   const ICON = new URL("icons/huso-dark-icon-192.png", document.currentScript ? document.currentScript.src : location.href).href;
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  let backTo = null; // the screen before this one, for the phone's back button
   function screen(html) {
+    backTo = null;
     let el = document.getElementById("bh-shell");
     if (!el) { el = document.createElement("main"); el.id = "bh-shell"; el.className = "bh-shell"; document.body.appendChild(el); }
     el.innerHTML = `<div class="bh-card"><img src="${ICON}" alt=""><h1>${esc(HOME.name)}</h1>${html}</div>`;
@@ -128,7 +214,8 @@
       <button id="bh-go" type="button">Next</button>
       ${GEN && homes().length ? `<button id="bh-cancel" class="ghost" type="button">Back to your homes</button>` : ""}
       <small>Next, your own sign-in name and password. Your sign-in stays on this device.</small>`);
-    const cancel = el.querySelector("#bh-cancel"); if (cancel) cancel.onclick = () => location.replace(location.pathname + "?view=homes");
+    const cancel = el.querySelector("#bh-cancel"); if (cancel) { backTo = () => leaveTo("?view=homes"); cancel.onclick = backTo; }
+    window.__husoBack.check();
     const go = async () => {
       const typed = el.querySelector("#bh-url").value.trim(); let url = normalise(typed);
       if (CODE.test(typed)) {
@@ -142,6 +229,7 @@
       if (GEN) { const id = hidOf(url); useHome(id); rset("pending", id); }
       store.set("url", url);
       signIn(url, "", adding);
+      if (document.getElementById("bh-form")) { backTo = () => showSetup("", adding); window.__husoBack.check(); }
     };
     el.querySelector("#bh-go").onclick = go;
     el.querySelector("#bh-url").onkeydown = (e) => { if (e.key === "Enter") go(); };
@@ -232,7 +320,7 @@
       if (d.status === 429) return err(LOCKED);
       err(d.status >= 500 ? AWAY_MSG : "That didn't work. Please try again.");
     };
-    const go2 = (q) => { leaving = true; location.replace(location.pathname + q); };
+    const go2 = (q) => { leaving = true; window.__husoBack.leave(() => location.replace(location.pathname + q)); };
     form.onsubmit = async (e) => {
       e.preventDefault(); if (busy) return;
       const u = $("bh-user").value.trim(), p = $("bh-pass").value, c = $("bh-code").value.replace(/\s/g, "");
@@ -277,7 +365,7 @@
       nsKeys(ROOT + "h:" + id + ":").forEach((k) => { try { localStorage.removeItem(k); } catch (e) {} });
       try { const at = h && new URL(h.url).origin; if (at && window.caches) caches.open("huso-3d").then(async (c) => { for (const r of await c.keys()) if (r.url.startsWith(at + "/")) await c.delete(r); }).catch(() => {}); } catch (e) {}
       const rest = homes().filter((x) => x.id !== id); saveHomes(rest); rset("active", rest.length ? rest[0].id : null);
-      return location.replace(location.pathname + (rest.length > 1 ? "?view=homes" : ""));
+      return go(rest.length > 1 ? "?view=homes" : "");
     }
     if (!confirm("Sign out of " + HOME.name + " on this device?")) return;
     saveTokens(null);
@@ -346,7 +434,8 @@
   .bhs-r:focus-visible{outline:3px solid #13294B;outline-offset:-3px;border-radius:13px}`;
   if (GEN) { const s2 = document.createElement("style"); s2.textContent = LIGHT + PAGE; document.head.appendChild(s2); }
   let leaving = false; // a page that's already on its way somewhere must not be loaded again: that cancels the move
-  const go = (q) => { leaving = true; setTimeout(() => { leaving = false; }, 8000); location.replace(location.pathname + q); };
+  const go = (q) => { leaving = true; setTimeout(() => { leaving = false; }, 8000); window.__husoBack.leave(() => location.replace(location.pathname + q)); };
+  const leaveTo = go; // the sign-in screens have a "go" of their own
   // Loading the page again (a newer version, or a lost connection) comes back to the home that was open. With two homes a plain reload
   // landed on "Your homes" and forgot the alert that had just been tapped (Matt, 18 Dec 2026).
   let atHome = null;
@@ -358,7 +447,27 @@
   let has3dHome = false;
   let hostPage = ""; // "host" while the dashboard is open, "3d" in the 3D home of a home that has one, "guest" while a host looks at what guests see
   const flip = () => go("?home=" + encodeURIComponent(rget("active")) + (hostPage === "host" || hostPage === "guest" ? "&view=3d" : ""));
-  const seeAsGuest = () => go("?home=" + encodeURIComponent(rget("active")) + "&view=guest");
+  const seeAsGuest = () => { try { sessionStorage.setItem(K + "gfrom", hostPage); } catch (e) {} go("?home=" + encodeURIComponent(rget("active")) + "&view=guest"); };
+  // The phone's back button (Matt, 18 Dec 2026). Pop-ups look after themselves (husoBack, above); this says where a whole page goes back to:
+  // guest view to where it was opened, the 3D home to the dashboard, a home to "Your homes". Nothing above it: Huso goes to the background.
+  window.__husoBack.up(() => {
+    if (HOME.wall || document.getElementById("bh-over")) return null;
+    if (backTo) return backTo;
+    if (!GEN) return null;
+    if (hostPage === "guest") { let d = "", f = ""; try { d = sessionStorage.getItem("huso-draft"); f = sessionStorage.getItem(K + "gfrom"); } catch (e) {} return d === "1" || f === "host" ? () => go("?home=" + encodeURIComponent(rget("active"))) : flip; }
+    if (hostPage === "3d") return flip;
+    return atHome && homes().length > 1 ? () => go("?view=homes") : null;
+  });
+  if (HOME.wall) window.__husoBack.pin(); // a screen on the wall never leaves its page
+  (() => {
+    const C = window.Capacitor, A = !HOME.wall && C && C.isNativePlatform && C.isNativePlatform() && C.Plugins && C.Plugins.App; if (!A || !A.addListener) return;
+    let ear = null, last = 0;
+    const pressed = () => { const t = performance.now(); if (t - last < 40) return; last = t; if (!window.__husoBack.press()) try { A.minimizeApp(); } catch (e) {} }; // for a moment two ears can hear one press
+    // Android forgets listeners when a page starts (see watchTaps), so listen again after that. Until then it steps back in the history, which works too.
+    const hear = () => { const old = ear; try { ear = A.addListener("backButton", pressed); } catch (e) { return; } Promise.resolve(old).then((h) => h && h.remove && h.remove()).catch(() => {}); };
+    [200, 1200, 3000, 7000].forEach((ms) => setTimeout(hear, ms));
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") hear(); });
+  })();
   const appLock = () => { const C = window.Capacitor; return !HOME.wall && C && C.isPluginAvailable && C.isPluginAvailable("HusoLock") ? C.Plugins.HusoLock : null; };
   // The phone draws its clock and icons over our page, but picks their colour from its own dark mode, so they could be white on cream.
   // Look at what is really behind them (top and bottom of the screen) and tell the phone. Only where our page runs under them.
@@ -1287,6 +1396,7 @@
     } catch (e) {}
     has3dHome = !!moduleUrl;
     if (hostUrl) hostPage = view3d.on && moduleUrl ? view3d.mode : "host";
+    window.__husoBack.check();
     if (hostPage === "guest") window.__husoGuestView = true; // the 3D home then hides what guests never see
     document.documentElement.classList.toggle("bh-host", hostPage === "3d"); // the 3D home makes room for our buttons
     if (hostPage === "host") return openHost(conn, auth, base, hostUrl, panels, !!moduleUrl);
