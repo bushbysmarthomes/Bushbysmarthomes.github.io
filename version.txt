@@ -1,1 +1,1 @@
-Huso Host v5.0, 2026-12-15, build 2026-12-15q
+Huso Host v6.0, 2026-12-20, build 2026-12-20c
