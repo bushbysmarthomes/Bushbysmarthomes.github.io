@@ -254,7 +254,38 @@
   // The name and password go straight to the home's own hub, with the same requests as the hub's own page. They are never kept, never
   // put in a web address, and go nowhere else. The hub answers with a one-time code, and from there it's the same as before.
   // A hub that doesn't take sign-ins from this address still gets its own page, so nobody is shut out.
+  // 20 Dec 2026 (Matt, at his mum's: "it should come up with a page that says the hub is offline"): when a hub is off, Cloudflare answers for it
+  // with an error page, so "something answered" isn't enough. Only a running hub can send its own picture.
+  const hubOn = (url) => new Promise((ok) => {
+    const i = new Image(), t = setTimeout(() => done(false), 8000), done = (v) => { clearTimeout(t); i.onload = i.onerror = null; ok(v); };
+    i.referrerPolicy = "no-referrer"; i.onload = () => done(true); i.onerror = () => done(false);
+    i.src = url + "/static/icons/favicon-192x192.png?t=" + Date.now();
+  });
+  function showHubOff(url, adding) {
+    const off = navigator.onLine === false, code = GEN ? codeOf(url) : "";
+    const el = screen(`<p id="bh-off" role="status" tabindex="-1"><b>${off ? "You're offline" : "Your Huso Hub is offline"}</b></p>
+      <p>${off ? "Connect this device to the internet. Huso will carry on by itself." : `We found your home${code ? " (" + esc(code) + ")" : ""}, but its Huso Hub isn't answering. Check that it's switched on and plugged into your router.`}</p>
+      ${off ? "" : "<p>Just switched it on? Give it about 5 minutes. This page checks by itself and opens when it's ready.</p>"}
+      <button id="bh-off-go" type="button">Try again</button>
+      <button id="bh-off-other" class="ghost" type="button">${GEN ? "Use a different home code" : "Change the address"}</button>
+      <small>Still offline? Email <a href="mailto:support@husohome.co.uk">support@husohome.co.uk</a>.</small>`);
+    const b = el.querySelector("#bh-off-go"); let busy = false, tm = 0;
+    const here = () => b.isConnected;
+    const look = async (pressed) => {
+      if (busy || !here()) return; busy = true; clearTimeout(tm);
+      if (pressed) { b.disabled = true; b.textContent = "Checking…"; }
+      const on = await hubOn(url); busy = false; if (!here()) return;
+      if (on) return signIn(url, "", adding);
+      b.disabled = false; b.textContent = pressed ? "Still offline. Try again" : "Try again";
+      tm = setTimeout(() => look(false), 15000);
+    };
+    b.onclick = () => look(true);
+    el.querySelector("#bh-off-other").onclick = () => { clearTimeout(tm); showSetup("", adding); };
+    tm = setTimeout(() => look(false), 15000);
+    window.__husoBack.check(); el.querySelector("#bh-off").focus();
+  }
   const hubPage = async (url, adding) => {
+    if (!(await hubOn(url))) return showHubOff(url, adding); // never hand anyone an error page
     loading("Opening your home's sign-in page…");
     try { await HAWS.getAuth({ hassUrl: url, saveTokens, loadTokens: async () => null }); }
     catch (e) { showSetup("Couldn't reach that address. Check it and try again.", adding); }
@@ -263,7 +294,7 @@
   function signIn(url, problem, adding) {
     const cid = location.protocol + "//" + location.host + "/", back = location.origin + location.pathname + "?auth_callback=1";
     const h = homes().find((x) => x.url === url), name = (h && h.name) || (GEN ? codeOf(url) : "");
-    let flow = null, step = "init", opened = false, busy = false;
+    let flow = null, step = "init", opened = false, busy = false, wrong = 0; // wrong: tries the hub turned down on this page; without one, no answer means offline, not locked out
     // Sent as plain text, as the hub's own page does: the browser then doesn't ask first, so each try counts once.
     const ask = async (path, body) => {
       const stop = new AbortController(), t = setTimeout(() => stop.abort(), 15000);
@@ -314,6 +345,7 @@
     const wait = (on) => { busy = on; go.disabled = on; go.textContent = on ? "Signing in…" : "Sign in"; };
     const show = (code) => { $("bh-in-a").hidden = code; $("bh-in-b").hidden = !code; $("bh-forgot").hidden = code; if (code) { $("bh-help").hidden = true; $("bh-code").value = ""; $("bh-code").focus(); } };
     const trouble = async () => { // no answer we may read: offline, a hub that only takes its own page, or one that has locked this connection out
+      if (!wrong && !(await hubOn(url))) return showHubOff(url, adding);
       if (!(await reach())) return err(AWAY_MSG);
       if (!opened && !h) return hubPage(url, adding);
       err(LOCKED); $("bh-alt").hidden = false;
@@ -325,7 +357,7 @@
         return go2("?auth_callback=1&code=" + encodeURIComponent(d.result) + "&state=" + encodeURIComponent(btoa(JSON.stringify({ hassUrl: url, clientId: cid }))));
       }
       if (d.status === 200 && d.type === "form") {
-        const bad = d.errors && d.errors.base;
+        const bad = d.errors && d.errors.base; if (bad) wrong++;
         if (d.step_id === "init") { step = "init"; show(false); err(bad === "invalid_auth" ? "That sign-in name or password isn't right. Check both and try again." : bad ? "That didn't work. Please try again." : ""); $("bh-pass").focus(); $("bh-pass").select(); return; }
         if (d.step_id === "mfa") { step = "mfa"; show(true); err(bad ? "That code isn't right. Type the newest one." : ""); return; }
         return hubPage(url, adding); // a kind of second step we don't draw: the hub's own page knows it
@@ -353,8 +385,8 @@
       } catch (x) { await trouble(); }
       finally { if (go.isConnected) wait(false); }
     };
-    open().then((d) => { if (!flow && form.isConnected && !busy && d.status !== 403 && d.status !== 429 && d.status < 500) hubPage(url, adding); }) // an unusual hub
-      .catch(async () => { if (!form.isConnected || busy) return; if (form.isConnected && !busy) trouble(); });
+    open().then((d) => { if (!flow && form.isConnected && !busy && d.status >= 500) return trouble(); if (!flow && form.isConnected && !busy && d.status !== 403 && d.status !== 429 && d.status < 500) hubPage(url, adding); }) // an unusual hub
+      .catch(() => { if (form.isConnected && !busy) trouble(); });
     $(problem ? "bh-in-t" : "bh-user").focus();
   }
 
@@ -489,12 +521,14 @@
   (() => {
     const C = window.Capacitor, P = !HOME.wall && C && C.isPluginAvailable && C.isPluginAvailable("SystemBars") ? C.Plugins.SystemBars : null; if (!P) return;
     const probe = document.createElement("div"); probe.style.cssText = "position:fixed;visibility:hidden;pointer-events:none;top:0;left:0;width:0;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)";
-    const was = {}; let locks = false, seen = true;
+    const shade = document.createElement("div"); shade.setAttribute("aria-hidden", "true"); // the fade behind the phone's own clock and icons, only while the 3D home is behind them
+    shade.style.cssText = "position:fixed;left:0;right:0;top:0;height:calc(env(safe-area-inset-top,0px) + 14px);display:none;pointer-events:none;z-index:1;background:linear-gradient(rgba(15,27,45,.72),rgba(15,27,45,.5) 60%,rgba(15,27,45,0))";
+    const was = {}; let locks = false, seen = true, over3d = false;
     // how light the screen is at a height, 0 to 1, through anything see-through
     const light = (y) => {
       let left = 1, sum = 0;
       for (const e of document.elementsFromPoint(innerWidth / 2, y)) {
-        if (e.tagName === "CANVAS") return sum + left * (document.body.classList.contains("bzdark") ? 0.1 : 0.8); // the 3D sky
+        if (e.tagName === "CANVAS") { if (y < innerHeight / 2) over3d = true; return sum + left * 0.1; } // the 3D home: grass, trees or sky, it changes as it turns. White icons, on a soft dark fade at the top (Matt, 20 Dec 2026)
         const m = /rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)/.exec(getComputedStyle(e).backgroundColor); if (!m) continue;
         const a = (m[4] === undefined ? 1 : +m[4]) * +getComputedStyle(e).opacity; if (!a) continue;
         sum += left * a * (0.299 * m[1] + 0.587 * m[2] + 0.114 * m[3]) / 255; left *= 1 - a; if (left < 0.02) return sum;
@@ -504,6 +538,8 @@
     const look = () => {
       if (!document.body || document.visibilityState !== "visible") return;
       if (!probe.isConnected) document.body.appendChild(probe);
+      if (!shade.isConnected) document.body.appendChild(shade);
+      over3d = false;
       const c = getComputedStyle(probe), over = { StatusBar: parseFloat(c.paddingTop), NavigationBar: parseFloat(c.paddingBottom) };
       const covered = locks && !seen && !document.hasFocus(); // the app's own lock screen is in front, and it's dark
       for (const bar in over) {
@@ -511,6 +547,7 @@
         const style = covered || light(bar === "StatusBar" ? over[bar] / 2 : innerHeight - over[bar] / 2) < 0.5 ? "DARK" : "LIGHT"; // DARK means a dark page: white icons
         if (was[bar] !== style) { was[bar] = style; P.setStyle({ style, bar }).catch(() => {}); }
       }
+      const want = over3d && !covered ? "block" : "none"; if (shade.style.display !== want) shade.style.display = want;
     };
     const soon = () => { [60, 350, 900].forEach((t) => setTimeout(look, t)); };
     const L = appLock(); if (L) L.status().then((st) => { locks = !!st.on; }).catch(() => {});
