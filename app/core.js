@@ -1540,13 +1540,22 @@
       if (!HH) return;
       const me = known(), id = me && me.webhook_id; let s = {};
       if (id) { try { s = await HH.setHome({ id, url: base + "/api/webhook/" + id }); HH.check(); } catch (e) {} }
+      // 20 Dec 2026 (Katharine: her hub's home spot was moved after she started sharing, and Matt: "I shouldn't have to do that"):
+      // each time the app opens, a phone that is sharing checks the home's spot on the hub and quietly takes up a new one.
+      try {
+        const z = hass.states["zone.home"], c = hass.config || {}, at = (z && z.attributes) || {};
+        const spot = { lat: at.latitude ?? c.latitude, lon: at.longitude ?? c.longitude, radius: at.radius || 150 }, sk = "spot:" + base, was = store.get(sk), now = JSON.stringify(spot);
+        if (id && s.share && spot.lat != null && was !== now) { const a = await HH.share({ id, ...spot }); if (a && a.ok) store.set(sk, now); }
+      } catch (e) {}
       window.__husoPresence = {
         on: () => !!s.share,
         set: async (want) => {
           if (!id) return "Allow notifications for Huso in the phone's settings first, then close and reopen the app.";
           if (!want) { await HH.stop({ id }); s = { share: false }; return "ok"; }
           const z = hass.states["zone.home"], c = hass.config || {}, at = (z && z.attributes) || {};
-          const a = await HH.share({ id, lat: at.latitude ?? c.latitude, lon: at.longitude ?? c.longitude, radius: at.radius || 150 });
+          const spot = { lat: at.latitude ?? c.latitude, lon: at.longitude ?? c.longitude, radius: at.radius || 150 };
+          const a = await HH.share({ id, ...spot });
+          if (a.ok) store.set("spot:" + base, JSON.stringify(spot));
           s = { share: !!a.ok }; return a.ok ? "ok" : a.problem || "Couldn't switch it on. Try again.";
         },
       };
