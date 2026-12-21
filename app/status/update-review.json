@@ -1,34 +1,34 @@
 {
   "_about": "Bushby update review. The status board matches each waiting update by its exact text (name and version, as the hub reports it) and shows the category and note. 'home' limits an entry to one check name. Categories: safe = safe to install, check = check first (do it when you can watch it, with a backup), wait = don't install yet. Anything not listed shows as 'Not reviewed yet'. Updated by Claude (weekly update check, or on request).",
-  "reviewed": "2026-12-18",
+  "reviewed": "2026-12-21",
   "items": [
     {
-      "match": "Tailscale 0.32.1",
+      "match": "Home Assistant Core 2026.12.3",
+      "category": "wait",
+      "note": "Released 19 Dec: bug fixes only (ZHA, Matter locks, backups, Hive, Alexa), no security fix. January update round, bench hub first, with a full backup."
+    },
+    {
+      "match": "Tailscale 0.32.2",
       "home": "Copenhagen",
       "category": "wait",
-      "note": "Not urgent: goes in the January update round (bench hub first). Only change: the newer Tailscale program inside (1.106.6). Tailscale drops for about a minute while it restarts."
+      "note": "Released 20 Dec: two link-local address fixes and a new base image, no security fix. January round. Tailscale drops for about a minute while it restarts."
     },
     {
-      "match": "Tailscale 0.32.1",
+      "match": "Tailscale 0.32.2",
       "home": "Worthing",
       "category": "wait",
-      "note": "Not urgent: goes in the January update round (bench hub first). Worthing is on 0.30.7, so this is several versions at once (0.31 renamed one option). Tailscale is Worthing's remote access: do it when someone is on site, in case it doesn't come back."
+      "note": "Released 20 Dec: two small fixes, no security fix. January round. Tailscale is Worthing's remote access: install when someone is on site, then check the hub is reachable."
     },
     {
-      "match": "ESPHome Device Builder 2026.12.1",
+      "match": "ESPHome Device Builder 2026.12.2",
       "home": "Worthing",
       "category": "wait",
-      "note": "Not urgent: January round, bench hub first. 2026.12.1 tightens device access checks, but only for firmware rebuilt with it. Don't rebuild the hot tub gateway firmware until tested."
+      "note": "Released 20 Dec: 12 fixes, no security fix. January round, bench first. Don't rebuild the hot tub gateway firmware on it until tested."
     },
     {
-      "match": "ESPHome Device Builder 2026.12.1",
+      "match": "ESPHome Device Builder 2026.12.2",
       "category": "wait",
-      "note": "Not urgent: January round, bench hub first. The critical December fix is already in 2026.11.3, which is installed. 2026.12 brings a big compiler change."
-    },
-    {
-      "match": "Alexa Media Player v5.25.0",
-      "category": "wait",
-      "note": "Not urgent: goes in the January update round (bench hub first). Fixes for Do Not Disturb, alarms and last-called, and Alexa lists become optional. No breaking changes listed. Needs a Home Assistant restart; then check an Echo still plays and speaks."
+      "note": "Released 20 Dec: 12 fixes, no security fix. The critical December fix is already in 2026.11.3, which is installed. January round, bench hub first."
     },
     {
       "match": "Cloudflared 7.1.0",
@@ -41,25 +41,25 @@
       "note": "Released 16 Dec, no security fix or breaking change listed: January round, bench hub first. Printer fixes. Needs a restart; then check the printer still reports."
     },
     {
+      "match": "Alexa Media Player v5.26.0",
+      "category": "wait",
+      "note": "Released 19 Dec: timer, alarm and Bluetooth fixes, no breaking change or security fix. January round. Needs a restart; then check an Echo still plays and speaks."
+    },
+    {
       "match": "HA-MCP — Manage Home Assistant with AI v9.5.0",
       "home": "Worthing",
       "category": "wait",
-      "note": "Not urgent: goes in the January update round (bench hub first). Needs Home Assistant 2026.12, which Worthing now has. Copenhagen already runs it. This is Claude's connection to the hub: after the restart, check Claude can still reach it."
+      "note": "Not urgent: January round, bench hub first. Needs Home Assistant 2026.12, which Worthing has. This is Claude's connection to the hub: after the restart, check Claude still reaches it."
     },
     {
-      "match": "Kitchen temperature sensor Firmware 0x00001007",
+      "match": "Hall temperature sensor Firmware 0x00001007",
       "category": "wait",
-      "note": "Sonoff 1.0.7: better battery life and stability. Not from here: a sleeping battery sensor holds up the other updates for up to 45 minutes. Do it on the next visit, pressing its button to wake it."
+      "note": "Sonoff 1.0.7: better battery life and stability. Battery sensor: it can hold up other updates for 45 minutes. Do it on a visit, pressing its button to wake it."
     },
     {
-      "match": "Annex temperature sensor Firmware 0x00001007",
+      "match": "Kitchen temperature sensor Firmware 0x00001005",
       "category": "wait",
-      "note": "Sonoff 1.0.7: better battery life and stability. Not from here: a sleeping battery sensor holds up the other updates for up to 45 minutes. Do it on the next visit, pressing its button to wake it."
-    },
-    {
-      "match": "Bathroom temperature sensor Firmware 0x00001007",
-      "category": "wait",
-      "note": "Sonoff 1.0.7: better battery life and stability. Not from here: a sleeping battery sensor holds up the other updates for up to 45 minutes. Do it on the next visit, pressing its button to wake it."
+      "note": "Sonoff 1.0.5: stability fixes and remote sensor sources that ZHA can't use yet. Battery sensor: do it on a visit, pressing its button to wake it."
     }
   ]
 }
