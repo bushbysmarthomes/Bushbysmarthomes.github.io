@@ -5,9 +5,10 @@
   "updates": "2026-12-16h",
   "updates_md5": "7a785756c28845ada73d149dc3be42e7",
   "files_notes": "2026-12-15a: reads the remote-access Apps without the old Supervisor token (ends in Home Assistant 2027.6.0) and reports only repairs that are really open.",
-  "pages": "2026-12-16l",
-  "pages_md5": "dc7aec0d8cd8ca2bbae1d64d21fd3d27",
+  "pages": "2026-12-20a",
+  "pages_md5": "b3d00900ada3071bae417798854d926c",
   "pages_log": {
+    "2026-12-20a": "Clearer alerts and settings: the damp and mould alert says exactly what sets it off and shows each room's humidity, with its settings at the top, plus smaller fixes to the heating, alerts and automations pages.",
     "2026-12-16l": "Sensors in a room called Spare bedroom, or any other name with the letters spa in it, now show in alerts and automations. The hot tub stays left out.",
     "2026-12-16k": "Homes: Spot my habits now notices more than lights at set times: leaving, getting home, doors, movement, damp or stuffy rooms, heating, blinds, the vacuum and locking up. Timers and custom automations can use those devices too. Never unlocks a door or opens a garage. Holiday lets: the host can pick those devices; it never looks at guests.",
     "2026-12-16j": "Homes: a new Spot my habits switch, off until you turn it on. It notices lights people switch at the same time most days and offers to do it for you. A timer can have just an on or just an off time. Holiday lets: no change on screen, it never looks at guests.",
@@ -20,10 +21,11 @@
     "2026-12-16b": "The Menu now opens the newest Alerts & automations page, so Custom automation shows.",
     "2026-12-16a": "Custom automation: add your own, e.g. when humidity goes above 60%, switch on the dehumidifier's plug."
   },
-  "engine": "3.18.1",
-  "engine_md5": "2a4e2807a7fef937e252d0b750e5da4c",
-  "engine_notes": "3.18.1: the room card's heating dial is centred, the Climate page's top bar covers the top of the screen while you scroll, and dark painted walls no longer show jagged patches. 3.18.0's pretend hub is for customer previews only; live homes never use it. Not for Worthing: it goes to 3.19.0 by hand on 19 Dec 2026, and 3.18.1 would take the guest tablet buttons off.",
+  "engine": "3.28.0",
+  "engine_md5": "1fe30dc961aa4b0f99a8ea15e174c67f",
+  "engine_notes": "3.28.0: The 3D home loads faster and stays smooth on tablets, temperature pins sit in the middle of each room, pressing a pin keeps the whole home in view, the sky and ground are one round world, and lamps on smart plugs glow when they are on.",
   "engine_log": {
+    "3.28.0": "The 3D home loads faster and stays smooth on tablets, temperature pins sit in the middle of each room, pressing a pin keeps the whole home in view, the sky and ground are one round world, and lamps on smart plugs glow when they are on.",
     "3.18.1": "Heating dial centred on the room cards; the Climate page scrolls cleanly under its top bar; dark walls look smooth.",
     "3.17.0": "Huso look throughout; tidier phone layout with floors and Heating in the Menu; Alerts & automations in the Menu.",
     "3.9.0": "Alexa appears in the Menu on homes set up for it; less flickering on phones; clearer pin names for guests.",
