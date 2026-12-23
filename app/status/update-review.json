@@ -1,11 +1,16 @@
 {
   "_about": "Bushby update review. The status board matches each waiting update by its exact text (name and version, as the hub reports it) and shows the category and note. 'home' limits an entry to one check name. Categories: safe = safe to install, check = check first (do it when you can watch it, with a backup), wait = don't install yet. Anything not listed shows as 'Not reviewed yet'. Updated by Claude (weekly update check, or on request).",
-  "reviewed": "2026-12-21",
+  "reviewed": "2026-12-23",
   "items": [
     {
       "match": "Home Assistant Core 2026.12.3",
       "category": "wait",
       "note": "Released 19 Dec: bug fixes only (ZHA, Matter locks, backups, Hive, Alexa), no security fix. January update round, bench hub first, with a full backup."
+    },
+    {
+      "match": "Matter Server 9.4.0",
+      "category": "wait",
+      "note": "Released about 22 Dec; its notes couldn't be read yet. It runs every Matter device: January round, bench hub first, full backup, then check Matter devices respond."
     },
     {
       "match": "Tailscale 0.32.2",
@@ -36,14 +41,14 @@
       "note": "Released 17 Dec. No security fix or breaking change listed, though Cloudflare's own notes were unavailable. January round; install at home, then test the outside address."
     },
     {
-      "match": "Bambu Lab v3.0.1",
+      "match": "Bambu Lab v3.0.2",
       "category": "wait",
-      "note": "Released 16 Dec, no security fix or breaking change listed: January round, bench hub first. Printer fixes. Needs a restart; then check the printer still reports."
+      "note": "Released 22 Dec: printer fixes, fans renamed, some entity IDs realigned, no security fix. January round, bench first. Needs a restart; then check printer entities and automations."
     },
     {
-      "match": "Alexa Media Player v5.26.0",
+      "match": "Alexa Media Player v5.27.0",
       "category": "wait",
-      "note": "Released 19 Dec: timer, alarm and Bluetooth fixes, no breaking change or security fix. January round. Needs a restart; then check an Echo still plays and speaks."
+      "note": "Released 22 Dec: list and alarm features plus timer fixes, no breaking change or security fix. January round. Needs a restart; then check an Echo still plays and speaks."
     },
     {
       "match": "HA-MCP — Manage Home Assistant with AI v9.5.0",
