@@ -14,7 +14,7 @@
 const ORIGIN = "https://app.husohost.co.uk";
 const GONE_MS = 3 * 60e3, SOFT_MS = 10 * 60e3, SLACK = 20e3;   // the clock ticks a few seconds early or late
 const TIMEOUT = 10e3, MAX_HOMES = 40, MAX_PHONES = 10;
-const HOME_AT = /^huso-[a-z0-9]{3,12}\.(husohost|husohome)\.co\.uk$|^(huso|bsh)-[a-z0-9]{3,12}\.bushbysmarthomes\.co\.uk$/;
+const HOME_AT = /^(huso|bsh)-[a-z0-9]{3,12}\.(husohost|husohome|bushbysmarthomes)\.co\.uk$/;
 const PUSH_AT = /(^|\.)push\.apple\.com$|^fcm\.googleapis\.com$|(^|\.)push\.services\.mozilla\.com$|(^|\.)notify\.windows\.com$/;
 
 const enc = (s) => new TextEncoder().encode(s);
