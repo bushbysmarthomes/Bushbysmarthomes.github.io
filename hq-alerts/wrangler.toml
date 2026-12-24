@@ -1,0 +1,15 @@
+# Huso HQ alerts. Checks every home's hub once a minute and alerts Matt's phone through Huso HQ.
+# Set up by hand on Cloudflare's website, not built from this repo, because it holds a password (Playbook page 1).
+# Matt types the secret HQ_PASS there: the Ask HQ password. This file only records the settings.
+name = "huso-hq-alerts"
+main = "worker.js"
+compatibility_date = "2026-08-01"
+workers_dev = false
+routes = [{ pattern = "hq-alerts.husohost.co.uk", custom_domain = true }]
+
+[triggers]
+crons = ["* * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "huso-hq-alerts"
