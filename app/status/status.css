@@ -808,3 +808,4 @@ body.gated > *:not(.gate) { display: none !important; }
 .gate-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 10px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface); text-align: left; }
 .gate-row span { min-width: 0; overflow-wrap: anywhere; font-weight: 700; } .gate-row .btn { width: auto; margin: 0; flex: none; }
 .gate-small { font-size: var(--t-s); }
+#alerts { display: grid; gap: 12px; } #alerts h3, #alerts p { margin: 0; } /* outage alerts, v2.28 */

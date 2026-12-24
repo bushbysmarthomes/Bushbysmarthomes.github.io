@@ -10,7 +10,7 @@
   var DEMO = /[?&]demo\b/.test(location.search);
   // Version shown on screen (13 Dec 2026, Matt: "start adding a version number"). Raise it with every change
   // that goes live; the rules and the list are in app/status/VERSIONS.md.
-  var APP_VERSION = "2.26";
+  var APP_VERSION = "2.28";
   if (/[?&]fresh=\d+/.test(location.search)) history.replaceState(null, "", location.pathname + location.search.replace(/[?&]fresh=\d+/, "").replace(/^&/, "?") + location.hash);
   var PAGE_LOADED = Date.now();
 
@@ -2125,6 +2125,7 @@
   function openSettings(focusHome) {
     renderKeys(); renderHubs(typeof focusHome === "string" ? focusHome : null);
     $("key-error").hidden = true; $("settings").showModal();
+    if (window.HQAlerts && !DEMO) window.HQAlerts.open();
   }
 
   /* ---------- demo data (only with ?demo) ---------- */
@@ -2181,6 +2182,8 @@
       chev: function () { var s = icon("m6 9 6 6 6-6"); s.setAttribute("class", "chev"); return s; } });
     if (window.HQAsk) window.HQAsk.attach({ el: el, allHomes: function () { return state.homes; }, cachedBody: cachedBody, parseBody: parseBody,
       explain: explain, ago: ago, label: function (k) { return STATE_LABEL[k]; }, isCanary: isCanary, reviewOf: reviewOf, rollout: rollout, updatesOf: updatesOf, openSettings: openSettings, redraw: function () { renderUpdates(); } });
+    if (window.HQAlerts && !DEMO) window.HQAlerts.attach({ el: el, clock: clock, homes: function () { return state.homes.filter(function (h) { return !h.readOnly; }).map(function (h) { return h.check.name; }); },
+      address: function (n) { return window.BushbyHubs ? window.BushbyHubs.address(n) : null; } });
     if (DEMO) { jobs = {}; locked.Copenhagen = { list: [{ id: "a", short: "87.52.x.x", at: new Date(Date.now() - 12 * 60e3).toISOString(), where: "home" }, { id: "b", short: "185.20.x.x", at: new Date(Date.now() - 5 * 3600e3).toISOString(), where: "away" }] }; }
     else drawAfter();
     forget("bushby-status:filter"); // older versions remembered a filter; it could hide homes

@@ -44,3 +44,5 @@ Rules (13 Dec 2026, Matt: "start adding a version number"):
 | 2.24 | 19 Dec 2026 | HQ moved to its Huso address, behind the same face or fingerprint lock. The old address says where it went and lets you copy the keys |
 | 2.25 | 19 Dec 2026 | A hub that has not recorded its app pages version is shown as not recorded, instead of out of date, and is no longer offered an older homeowner version |
 | 2.26 | 19 Dec 2026 | HQ checks its own list: when Copenhagen has run a newer engine or app pages for two days and the list doesn't have it, a warning says so. A holiday let is shown with its Huso Host engine and never offered the homeowner one |
+| 2.27 | not published | Ask HQ password build. Number kept for it |
+| 2.28 | 24 Dec 2026 | Outage alerts: HQ alerts this phone when a home goes offline (about 3 minutes, 10 if the hub is only restarting) and when it is back. Key icon > Outage alerts. Needs the hq-alerts service |
