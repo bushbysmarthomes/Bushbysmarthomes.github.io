@@ -1,6 +1,6 @@
 {
   "_about": "Bushby update review. The status board matches each waiting update by its exact text (name and version, as the hub reports it) and shows the category and note. 'home' limits an entry to one check name. Categories: safe = safe to install, check = check first (do it when you can watch it, with a backup), wait = don't install yet. Anything not listed shows as 'Not reviewed yet'. Updated by Claude (weekly update check, or on request).",
-  "reviewed": "2026-12-23",
+  "reviewed": "2026-12-25",
   "items": [
     {
       "match": "Home Assistant Core 2026.12.3",
@@ -10,19 +10,19 @@
     {
       "match": "Matter Server 9.4.0",
       "category": "wait",
-      "note": "Released about 22 Dec; its notes couldn't be read yet. It runs every Matter device: January round, bench hub first, full backup, then check Matter devices respond."
+      "note": "Released 22 Dec: server 1.6.2, thermostat schedule editor, camera and Bluetooth fixes, no breaking change reported. January round, bench first, full backup, then check Matter devices."
     },
     {
-      "match": "Tailscale 0.32.2",
+      "match": "Tailscale 0.32.3",
       "home": "Copenhagen",
       "category": "wait",
-      "note": "Released 20 Dec: two link-local address fixes and a new base image, no security fix. January round. Tailscale drops for about a minute while it restarts."
+      "note": "Newer than 0.32.2; its release notes couldn't be read yet. No urgent fix known. January round. Tailscale drops for about a minute while it restarts."
     },
     {
-      "match": "Tailscale 0.32.2",
+      "match": "Tailscale 0.32.3",
       "home": "Worthing",
       "category": "wait",
-      "note": "Released 20 Dec: two small fixes, no security fix. January round. Tailscale is Worthing's remote access: install when someone is on site, then check the hub is reachable."
+      "note": "Release notes couldn't be read yet; no urgent fix known. January round. Tailscale is Worthing's remote access: install when someone is on site, then check the hub is reachable."
     },
     {
       "match": "ESPHome Device Builder 2026.12.2",
@@ -36,9 +36,9 @@
       "note": "Released 20 Dec: 12 fixes, no security fix. The critical December fix is already in 2026.11.3, which is installed. January round, bench hub first."
     },
     {
-      "match": "Cloudflared 7.1.0",
+      "match": "Cloudflared 7.2.0",
       "category": "wait",
-      "note": "Released 17 Dec. No security fix or breaking change listed, though Cloudflare's own notes were unavailable. January round; install at home, then test the outside address."
+      "note": "Release notes couldn't be read yet; no urgent fix known (the October certificate fix is already installed). January round; install, then test the outside address."
     },
     {
       "match": "Bambu Lab v3.0.2",
