@@ -8,6 +8,8 @@
   function get(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }
   function put(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) { /* ignore */ } }
   var can = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  // Opening HQ makes the phone fetch the newest alert code at once (2.34)
+  if (can) navigator.serviceWorker.getRegistration("/app/status/").then(function (r) { if (r) r.update(); }).catch(function () { /* next time */ });
   function sub() { return can ? navigator.serviceWorker.getRegistration("/app/status/").then(function (r) { return r ? r.pushManager.getSubscription() : null; }) : Promise.resolve(null); }
   function call(path, body) {
     var ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, 20000);
@@ -70,7 +72,7 @@
     var box = document.getElementById("alerts"), el = D.el; if (!box) return;
     box.textContent = ""; drawn++;
     box.appendChild(el("h3", { text: "Outage alerts" }));
-    var hint = "HQ checks each home every minute and alerts this phone when one goes offline: after about 3 minutes if the hub can't be reached at all, or 10 if it's only restarting. You also hear when it's back.";
+    var hint = "HQ checks each home every minute and alerts this phone when one goes offline: after about 3 minutes if the hub can't be reached at all, or 10 if it's only restarting. You also hear when it's back. Let HQ through Do Not Disturb so a night alert isn't silent.";
     box.appendChild(el("p", { class: "hint", text: hint }));
     if (!can) { box.appendChild(el("p", { class: "hint", text: "This browser can't get alerts. On an iPhone, open HQ from its Home Screen icon." })); return; }
     if (!get(PASS) || wantPass) {

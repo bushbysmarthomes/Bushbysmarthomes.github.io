@@ -3,8 +3,11 @@ self.addEventListener("install", function () { self.skipWaiting(); });
 self.addEventListener("activate", function (e) { e.waitUntil(self.clients.claim()); });
 self.addEventListener("push", function (e) {
   var m = {}; try { m = e.data.json() || {}; } catch (x) { /* shown with the words below */ }
-  e.waitUntil(self.registration.showNotification(m.title || "Huso HQ", { body: m.body || "Open HQ to see what changed.", tag: m.tag || "hq", renotify: true,
-    icon: "../icons/hq-bold-icon-192.png", badge: "../icons/hq-bold-icon-192.png" }));
+  /* 25 Dec 2026: "offline" and "back" came with the same tag, so "back" replaced "offline" and Matt never saw it.
+     Each kind now has its own tag, and an offline alert stays on screen until it's tapped. */
+  var title = String(m.title || "Huso HQ"), kind = m.kind || (/ is back$/.test(title) ? "back" : / is offline$|^No home is answering/.test(title) ? "down" : "");
+  e.waitUntil(self.registration.showNotification(title, { body: m.body || "Open HQ to see what changed.", tag: (m.tag || "hq") + (kind ? "-" + kind : ""), renotify: true,
+    requireInteraction: kind === "down", icon: "../icons/hq-bold-icon-192.png", badge: "../icons/hq-bold-icon-192.png" }));
 });
 self.addEventListener("notificationclick", function (e) {
   e.notification.close();

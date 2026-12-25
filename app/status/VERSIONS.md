@@ -46,3 +46,5 @@ Rules (13 Dec 2026, Matt: "start adding a version number"):
 | 2.26 | 19 Dec 2026 | HQ checks its own list: when Copenhagen has run a newer engine or app pages for two days and the list doesn't have it, a warning says so. A holiday let is shown with its Huso Host engine and never offered the homeowner one |
 | 2.27 | not published | Ask HQ password build. Number kept for it |
 | 2.28 | 24 Dec 2026 | Outage alerts: HQ alerts this phone when a home goes offline (about 3 minutes, 10 if the hub is only restarting) and when it is back. Key icon > Outage alerts. Needs the hq-alerts service |
+| 2.29–2.33 | not published | Kept for builds made on 23–24 Dec that aren't live yet (2.31 customer offline message, 2.33 customer sign-off) |
+| 2.34 | 25 Dec 2026 | Outage alerts: "offline" and "back" no longer replace each other on the phone, and an offline alert stays on screen until tapped. Opening HQ updates the phone's alert code. Outage alerts page says to let HQ through Do Not Disturb |
