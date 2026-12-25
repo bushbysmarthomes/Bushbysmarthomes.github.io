@@ -10,7 +10,7 @@
   var DEMO = /[?&]demo\b/.test(location.search);
   // Version shown on screen (13 Dec 2026, Matt: "start adding a version number"). Raise it with every change
   // that goes live; the rules and the list are in app/status/VERSIONS.md.
-  var APP_VERSION = "2.34";
+  var APP_VERSION = "2.35";
   if (/[?&]fresh=\d+/.test(location.search)) history.replaceState(null, "", location.pathname + location.search.replace(/[?&]fresh=\d+/, "").replace(/^&/, "?") + location.hash);
   var PAGE_LOADED = Date.now();
 
@@ -1937,6 +1937,11 @@
         "Show all \u00b7 " + (awayDown ? awayDown + " offline" : away.length + " need you") + " elsewhere";
     }
 
+    // 2.35 (Matt, 23 Dec: the two Worthing-area dots swapped places when a home's status changed): homes always go
+    // west to east, then by name, whatever their state, so a group starts from the same home and dots keep their places.
+    function nameOf(p) { return String(p.h.check.name || ""); }
+    function westFirst(a, b) { return a.x - b.x || (nameOf(a) < nameOf(b) ? -1 : nameOf(a) > nameOf(b) ? 1 : 0); }
+    pts.sort(westFirst);
     // Group dots that would overlap on screen; the group takes its worst status.
     var groups = [];
     pts.forEach(function (p) {
@@ -1958,7 +1963,7 @@
       g.mixed = g.items.some(function (p) { return p.s !== g.s; });
       var half = (n - 1) * 14, room = g.px - half > 14 && g.px + half < W - 14 && !groups.some(function (q) { return q !== g && Math.abs(q.px - g.px) < half + 34 && Math.abs(q.py - g.py) < 30; });
       if (!g.mixed || n > 3 || !room) { split.push(g); return; }
-      g.items.slice().sort(function (a, b) { return MAP_WORST[b.s] - MAP_WORST[a.s]; }).forEach(function (p, i) {
+      g.items.slice().sort(westFirst).forEach(function (p, i) {
         split.push({ px: g.px - half + i * 28, py: g.py, s: p.s, items: [p], beside: true });
       });
     });

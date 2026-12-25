@@ -48,3 +48,4 @@ Rules (13 Dec 2026, Matt: "start adding a version number"):
 | 2.28 | 24 Dec 2026 | Outage alerts: HQ alerts this phone when a home goes offline (about 3 minutes, 10 if the hub is only restarting) and when it is back. Key icon > Outage alerts. Needs the hq-alerts service |
 | 2.29–2.33 | not published | Kept for builds made on 23–24 Dec that aren't live yet (2.31 customer offline message, 2.33 customer sign-off) |
 | 2.34 | 25 Dec 2026 | Outage alerts: "offline" and "back" no longer replace each other on the phone, and an offline alert stays on screen until tapped. Opening HQ updates the phone's alert code. Outage alerts page says to let HQ through Do Not Disturb |
+| 2.35 | 25 Dec 2026 | Ask HQ password: the phone's password manager offers to keep it and fills it in on a new phone (rebuilt from the unpublished 2.27). Map: homes close together keep their places whatever their state, west to east then by name (rebuilt from the unpublished 2.31) |

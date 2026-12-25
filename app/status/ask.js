@@ -320,10 +320,21 @@
     scrolled = qs.length;
   }
   function grow() { box.style.height = "auto"; box.style.height = Math.min(box.scrollHeight + 2, 140) + "px"; }
+  // 2.35: no password on this device yet: ask the phone's password manager for the one it kept
+  function fromManager() {
+    try {
+      if (!window.PasswordCredential || !navigator.credentials) return;
+      navigator.credentials.get({ password: true, mediation: "optional" }).then(function (c) {
+        if (!c || typeof c.password !== "string" || c.password.length < 24 || ready()) return;
+        try { localStorage.setItem(STORE, c.password); } catch (x) { /* ignore */ }
+        fail(); draw();
+      }).catch(function () { /* nothing kept */ });
+    } catch (x) { /* not offered */ }
+  }
   function open(home) {
     learnNames(); fail(); draw();
     if (!dlg.open) dlg.showModal();
-    if (!ready()) document.getElementById("ask-pass").focus();
+    if (!ready()) { document.getElementById("ask-pass").focus(); fromManager(); }
     if (typeof home === "string" && ready() && !busy) ask("What's going on at " + home + ", and what should I do?");
   }
   function attach(hooks) {
@@ -337,6 +348,8 @@
       e.preventDefault(); var i = document.getElementById("ask-pass"), v = i.value.trim();
       if (v.length < 24) { fail("The password is at least 24 characters."); return; }
       try { localStorage.setItem(STORE, v); } catch (x) { /* ignore */ }
+      // 2.35: offer to keep it in the phone's password manager, so a new phone or cleared data fills it in
+      try { if (window.PasswordCredential && navigator.credentials) navigator.credentials.store(new PasswordCredential({ id: "Ask HQ", name: "Ask HQ", password: v })).catch(function () { /* declined */ }); } catch (x) { /* not offered */ }
       i.value = ""; fail(); draw();
     });
     document.getElementById("ask-eye").addEventListener("click", function () {
