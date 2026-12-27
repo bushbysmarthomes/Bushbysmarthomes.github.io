@@ -48,3 +48,4 @@ Rules (13 Dec 2026, Matt: "start adding a version number"):
 | 2.28 | 24 Dec 2026 | Outage alerts: HQ alerts this phone when a home goes offline (about 3 minutes, 10 if the hub is only restarting) and when it is back. Key icon > Outage alerts. Needs the hq-alerts service |
 | 2.29–2.33 | not published | Kept for builds made on 23–24 Dec that aren't live yet (2.31 customer offline message, 2.33 customer sign-off) |
 | 2.34 | 25 Dec 2026 | Outage alerts: "offline" and "back" no longer replace each other on the phone, and an offline alert stays on screen until tapped. Opening HQ updates the phone's alert code. Outage alerts page says to let HQ through Do Not Disturb |
+| 2.35 | 27 Dec 2026 | Signal: Zigbee links read on the TI stick scale (dBm about LQI x 0.33 - 90). Weak is now under 25 (about -82 dBm), not under 50; the weakest link and any weak ones show their dBm. Findon's "4 weak links (weakest 47)" were all good links (Matt: "Fix hq then") |

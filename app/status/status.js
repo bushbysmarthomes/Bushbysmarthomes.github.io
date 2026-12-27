@@ -10,7 +10,7 @@
   var DEMO = /[?&]demo\b/.test(location.search);
   // Version shown on screen (13 Dec 2026, Matt: "start adding a version number"). Raise it with every change
   // that goes live; the rules and the list are in app/status/VERSIONS.md.
-  var APP_VERSION = "2.34";
+  var APP_VERSION = "2.35";
   if (/[?&]fresh=\d+/.test(location.search)) history.replaceState(null, "", location.pathname + location.search.replace(/[?&]fresh=\d+/, "").replace(/^&/, "?") + location.hash);
   var PAGE_LOADED = Date.now();
 
@@ -1037,17 +1037,20 @@
   }
 
   /* ---------- signal strength (12 Dec 2026) ----------
-     Zigbee: ZHA link quality (LQI, 0-255). Under 50 is weak; 100 and over strong. Wi-Fi: dBm, closer to 0 is stronger;
+     Zigbee: ZHA link quality (LQI) as the hub's own stick hears each device. Every Huso stick is a TI Z-Stack (CC2652P), where
+     LQI is a straight radio scale: dBm is about LQI x 0.33 - 90 (2.35, 27 Dec 2026: under 50 was wrongly called weak;
+     47 is about -74 dBm, a good link). Weak under 25 (about -82 dBm), fair 25-49, strong 50 and over. Wi-Fi: dBm, closer to 0 is stronger;
      ESPHome needs better than about -75 to stay reliably connected, and drops out below about -85. */
-  function lqiBand(v) { return v === null ? "off" : v < 50 ? "weak" : v < 100 ? "fair" : "strong"; }
+  function lqiBand(v) { return v === null ? "off" : v < 25 ? "weak" : v < 50 ? "fair" : "strong"; }
+  function lqiDbm(v) { return Math.round(v * 0.33 - 90); }
   function dbmBand(v) { return v === null ? "off" : v < -85 ? "weak" : v < -75 ? "low" : v < -67 ? "fair" : "strong"; }
   function signalSummary(p) {
     var z = (p.zigbee && p.zigbee.list) || [], w = (p.wifi && p.wifi.list) || [], more = [], bits = [], s = "ok";
     var zOn = z.filter(function (d) { return d.v !== null; }), wOn = w.filter(function (d) { return d.v !== null; });
-    var zWeak = zOn.filter(function (d) { return d.v < 50; }), wWeak = wOn.filter(function (d) { return d.v < -75; });
-    if (z.length) bits.push("Zigbee: " + (zWeak.length ? plural(zWeak.length, "weak link", "weak links") : "all " + zOn.length + " fine") + (zOn.length ? " (weakest " + zOn[0].v + ")" : ""));
+    var zWeak = zOn.filter(function (d) { return d.v < 25; }), wWeak = wOn.filter(function (d) { return d.v < -75; });
+    if (z.length) bits.push("Zigbee: " + (zWeak.length ? plural(zWeak.length, "weak link", "weak links") : "all " + zOn.length + " fine") + (zOn.length ? " (weakest " + zOn[0].v + ", about " + String(lqiDbm(zOn[0].v)).replace("-", "−") + " dBm)" : ""));
     if (w.length) bits.push("Wi-Fi: " + (wOn.length ? "weakest " + wOn[0].v + " dBm" : "offline"));
-    zWeak.forEach(function (d) { more.push(d.n + ": link quality " + d.v + " (weak)"); });
+    zWeak.forEach(function (d) { more.push(d.n + ": link quality " + d.v + " (about " + String(lqiDbm(d.v)).replace("-", "−") + " dBm, weak)"); });
     wWeak.forEach(function (d) { more.push(d.n + ": " + d.v + " dBm (" + (d.v < -85 ? "very weak, drops out" : "weak") + ")"); });
     w.filter(function (d) { return d.v === null && !d.wait; }).forEach(function (d) { more.push(d.n + ": not connected right now"); });
     var zWait = z.filter(function (d) { return d.wait; });
