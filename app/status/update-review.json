@@ -1,6 +1,6 @@
 {
   "_about": "Bushby update review. The status board matches each waiting update by its exact text (name and version, as the hub reports it) and shows the category and note. 'home' limits an entry to one check name. Categories: safe = safe to install, check = check first (do it when you can watch it, with a backup), wait = don't install yet. Anything not listed shows as 'Not reviewed yet'. Updated by Claude (weekly update check, or on request).",
-  "reviewed": "2026-12-25",
+  "reviewed": "2026-12-28",
   "items": [
     {
       "match": "Home Assistant Core 2026.12.3",
@@ -46,15 +46,20 @@
       "note": "Released 22 Dec: printer fixes, fans renamed, some entity IDs realigned, no security fix. January round, bench first. Needs a restart; then check printer entities and automations."
     },
     {
-      "match": "Alexa Media Player v5.27.0",
+      "match": "Alexa Media Player v5.27.2",
       "category": "wait",
-      "note": "Released 22 Dec: list and alarm features plus timer fixes, no breaking change or security fix. January round. Needs a restart; then check an Echo still plays and speaks."
+      "note": "Released 25 Dec: bug fixes only (timers, alarms, logins, Last Called), no breaking change or security fix. January round. Needs a restart; then check an Echo still speaks."
     },
     {
-      "match": "HA-MCP — Manage Home Assistant with AI v9.5.0",
+      "match": "HA-MCP — Manage Home Assistant with AI v10.0.0",
       "home": "Worthing",
       "category": "wait",
-      "note": "Not urgent: January round, bench hub first. Needs Home Assistant 2026.12, which Worthing has. This is Claude's connection to the hub: after the restart, check Claude still reaches it."
+      "note": "Major release from 26 Dec with a breaking change in how it runs. January round, bench hub first, never during a stay. It's Claude's link to the hub: check Claude reaches it after."
+    },
+    {
+      "match": "HA-MCP — Manage Home Assistant with AI v10.0.0",
+      "category": "wait",
+      "note": "Major release from 26 Dec: the server now ships inside the component (breaking). Too new. January round, bench hub first, then check Claude still reaches the hub."
     },
     {
       "match": "Hall temperature sensor Firmware 0x00001007",
