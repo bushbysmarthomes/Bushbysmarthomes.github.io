@@ -1,0 +1,12 @@
+# Huso HQ, hq.husohost.co.uk. Only HQ's own files are here. No customer app page and no file from a hub may ever be added.
+/*
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://healthchecks.io https://bushbysmarthomes.github.io/app/status/update-review.json https://*.husohost.co.uk wss://*.husohost.co.uk https://*.husohome.co.uk wss://*.husohome.co.uk https://*.bushbysmarthomes.co.uk wss://*.bushbysmarthomes.co.uk https://*.ts.net wss://*.ts.net; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Strict-Transport-Security: max-age=31536000
+  Referrer-Policy: no-referrer
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Resource-Policy: same-origin
+  X-Robots-Tag: noindex
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), midi=()
+  ! Access-Control-Allow-Origin

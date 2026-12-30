@@ -1,0 +1,3 @@
+# HQ never opens on the app's address: both would share one browser store.
+/hq-site/* https://hq.husohost.co.uk/ 302
+/hq-site https://hq.husohost.co.uk/ 302

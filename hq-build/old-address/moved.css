@@ -1,0 +1,11 @@
+@font-face { font-family: "Nunito Sans"; src: url("../fonts/nunito-sans-latin-wght.woff2") format("woff2"); font-weight: 200 1000; font-display: swap; }
+:root { color-scheme: light dark; --bg: #F8F5EF; --text: #0F1B2D; --muted: #55606E; --btn: #13294B; --on: #fff; }
+@media (prefers-color-scheme: dark) { :root { --bg: #0F1B2D; --text: #F4EFE6; --muted: #B9C0CA; --btn: #F4EFE6; --on: #0F1B2D; } }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 20px; background: var(--bg); color: var(--text); font: 400 17px/1.5 "Nunito Sans", system-ui, sans-serif; }
+main { width: 100%; max-width: 420px; text-align: center; }
+h1 { margin: 14px 0 8px; font-size: 26px; line-height: 1.2; font-weight: 800; }
+p { margin: 0 0 16px; overflow-wrap: anywhere; }
+.btn { display: flex; align-items: center; justify-content: center; min-height: 48px; margin: 0 0 20px; border-radius: 12px; background: var(--btn); color: var(--on); font-weight: 700; text-decoration: none; }
+.btn:focus-visible { outline: 3px solid #C8963E; outline-offset: 3px; }
+.small { font-size: 15px; color: var(--muted); }
