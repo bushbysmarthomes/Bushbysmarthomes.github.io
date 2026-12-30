@@ -667,6 +667,21 @@
     if (e.detail.fresh || !inPage) { inPage = null; homeSheet(e.detail.slot); } else e.detail.slot.appendChild(inPage);
   });
   document.addEventListener("huso-people", (e) => { if (hostPage !== "host" || !peopleHome) return; e.preventDefault(); peopleSheet(e.detail, (note) => document.dispatchEvent(new CustomEvent("huso-people-done", { detail: note }))); });
+  // 30 Dec 2026 (Matt: "needs to be added to settings, Huso Home and Huso Host, not guest"): whether this phone shares home or out. Only in the phone app, which puts __husoPresence there a moment after it opens.
+  const shareWire = (wrap) => {
+    let n = 0; const find = () => { try { for (let w = window; ; w = w.parent) { const p = w.__husoPresence; if (p && typeof p.set === "function") return p; if (w === w.parent) return null; } } catch (e) { return null; } };
+    const look = () => {
+      const P = find(), g = wrap.querySelector('[data-g="phone"]'); if (!g || g.querySelector("[data-share]") || (n && !wrap.isConnected)) return;
+      if (!P) { if (++n < 60) setTimeout(look, 500); return; }
+      const at = hostPage ? "at the house" : "home", d = document.createElement("div"); d.className = "bhs-i";
+      d.innerHTML = `<div style="display:flex;align-items:center;gap:14px;padding:12px 16px;min-height:56px;box-sizing:border-box"><div style="flex:1;min-width:0"><b style="display:block">Share whether I'm ${at}</b><small style="display:block;line-height:1.4;margin-top:2px;white-space:normal;text-align:left" role="status"></small></div><button type="button" role="switch" data-share data-huso-free aria-label="Share whether I'm ${at}" style="flex:none;position:relative;width:52px;height:44px;border:0;padding:0;background:none;cursor:pointer"><i style="position:absolute;left:0;top:7px;width:52px;height:30px;border-radius:15px"></i><i style="position:absolute;top:10px;width:24px;height:24px;border-radius:12px;background:#fff"></i></button></div>`;
+      const b = d.querySelector("[data-share]"), say = d.querySelector("small"), [bar, knob] = b.children, WHAT = `Only "${hostPage ? "there" : "home"}", "out" or "nearly ${hostPage ? "there" : "home"}" goes to ${hostPage ? "the" : "your"} hub, never where you are.`;
+      const show = (t) => { const on = !!P.on(); b.setAttribute("aria-checked", String(on)); bar.style.background = on ? "#13294B" : "#8C8577"; knob.style.left = on ? "25px" : "3px"; say.textContent = t || WHAT; };
+      b.onclick = async (e) => { e.stopPropagation(); if (b.disabled) return; b.disabled = true; let r; try { r = await P.set(b.getAttribute("aria-checked") !== "true"); } catch (x) { r = "Couldn't change it. Try again."; } b.disabled = false; show(r === "ok" ? "" : String(r || "Couldn't change it. Try again.")); };
+      show(); g.querySelector(".bhs-l").appendChild(d); g.hidden = false;
+    };
+    look();
+  };
   function homeSheet(slot) {
     const inside = slot instanceof Element;
     if (!inside && document.querySelector(".bhs:not(.inpage)")) return;
@@ -683,7 +698,7 @@
       ${group("about", "About", [`<div class="bhs-r"><b>App version</b><small data-ver></small></div>`, peopleOrHome() && hostPage !== "host" && `<div class="bhs-r"><b>3D home version</b><small>${homeVersion()}</small></div>`].filter(Boolean))}
       <button class="bhs-out" type="button" data-a="out">Sign out of this home</button></div>`;
     if (inside) { inPage = wrap; slot.appendChild(wrap); } else document.body.appendChild(wrap);
-    alertsCheck(wrap); lockSwitch(wrap);
+    alertsCheck(wrap); lockSwitch(wrap); shareWire(wrap);
     const count = () => { const b = wrap.querySelector("[data-a=people] small"); if (b) peopleCount().then((n) => { b.textContent = n || ""; }).catch(() => {}); };
     count(); appVersion().then((v) => { wrap.querySelector("[data-ver]").textContent = v; });
     const close = () => { if (inside) return; wrap.remove(); document.removeEventListener("keydown", esck); if (from && from.isConnected) from.focus(); };
