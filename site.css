@@ -645,3 +645,7 @@ h1 em,h2 em,.starter h2 em{font-style:normal;color:inherit;text-decoration:under
 @media (min-width:901px){.h3play .hero3d{aspect-ratio:auto;height:560px}.h3pn{position:absolute;left:14px;top:88px;width:312px;margin:0;box-shadow:0 10px 28px rgba(15,27,45,.2);z-index:2}.h3play .h3t{max-width:312px;min-width:312px;box-sizing:border-box}}
 @media (max-width:900px){.h3back{top:auto;bottom:auto;right:10px;transform:translateY(-100%);margin-top:-10px}}
 @media (min-width:561px) and (max-width:900px){.h3pn{max-width:420px;margin-left:auto;margin-right:auto}}
+
+/* 30 Dec 2026: the four steps, and the host dashboard */
+.cols4.how4 h3{border:0;padding-bottom:0}.how4 p{color:var(--ink-2);margin-top:6px;font-size:16px}.dash .ticks{margin-top:18px}.more-l{margin-top:4px}
+@media (max-width:900px){.dash .app-ph{margin-top:8px}}
