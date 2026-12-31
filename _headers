@@ -3,9 +3,10 @@
   Strict-Transport-Security: max-age=31536000
   X-Frame-Options: SAMEORIGIN
   Permissions-Policy: camera=(), microphone=(), geolocation=()
-/model/*
-  Cache-Control: public, max-age=300
-  X-Robots-Tag: noindex
 /demo/*
   X-Robots-Tag: noindex
   Cache-Control: public, max-age=300
+/house/*
+  Cache-Control: public, max-age=2592000
+/img/*
+  Cache-Control: public, max-age=604800
