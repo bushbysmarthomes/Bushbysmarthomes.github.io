@@ -781,3 +781,11 @@ main{overflow-x:clip}.note5{color:var(--ink-2);font-size:16px;margin-top:10px}
 @media (max-width:950px) and (orientation:landscape) and (max-height:500px){.top{position:static}html{scroll-padding-top:12px}.hv-v{aspect-ratio:auto;height:calc(100vh - 128px);min-height:190px;margin:0}.hv-t{min-height:56px}}
 @media (min-width:901px) and (max-width:1100px){.mnav{gap:14px}.top .wrap{gap:16px}.mnav .tl,.ddb{font-size:15px}}
 .vh5{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.fr7{border-top:0}.pt5{font-size:18px;margin-top:30px}.fr7 .pills{margin-top:12px}.pl5{object-fit:contain;background:none;box-shadow:none;border:0}
+
+/* the front page house at dusk, in a frame (1 Jan 2027) */
+.hv-v{border-radius:24px;overflow:hidden;background:#1b2d56;isolation:isolate}
+.hv-v iframe,.hv-p{-webkit-mask:none;mask:none}.hv-p{object-fit:cover}
+.hv-h{color:#fff;bottom:10px;text-shadow:0 1px 4px #0F1B2DCC}
+.hv-a{left:12px;top:12px}
+@media (max-width:900px){.hv-v{margin:0;border-radius:20px}.hv-a{left:10px;top:10px}}
+.hv-go{bottom:12px}
