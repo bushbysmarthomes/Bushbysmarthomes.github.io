@@ -9,7 +9,7 @@
     const s = { getItem: (k) => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, removeItem: (k) => { delete m[k]; }, clear: () => { Object.keys(m).forEach((k) => delete m[k]); }, key: (i) => Object.keys(m)[i] ?? null, get length() { return Object.keys(m).length; } };
     try { Object.defineProperty(window, n, { value: s, configurable: true }); } catch (e) {} }
   const tok = { access_token: "demo", refresh_token: "demo", expires_in: 1e6, token_type: "Bearer", hassUrl: location.origin, clientId: location.origin + "/", expires: Date.now() + 1e10 };
-  if (!localStorage.getItem("hassTokens")) { localStorage.setItem("hassTokens", JSON.stringify(tok)); localStorage.setItem("huso-tour:" + D.users[as].id, "x"); if ((as === "guest" || as === "wall") && innerWidth > 760) localStorage.setItem("bzWallTest", "1"); }
+  if (!localStorage.getItem("hassTokens")) { localStorage.setItem("hassTokens", JSON.stringify(tok)); if ((as === "guest" || as === "wall") && innerWidth > 760) localStorage.setItem("bzWallTest", "1"); }
   if ((as === "guest" || as === "wall") && innerWidth > 760) window.fully = { getScreenBrightness: () => 178, setScreenBrightness: () => {}, getBatteryLevel: () => 96, isPlugged: () => true };
   class Sock extends EventTarget {
     constructor() { super(); this.readyState = 0; this.c = D.connect(as, (o) => setTimeout(() => this.readyState === 1 && this.fire("message", { data: JSON.stringify(o) }), 20)); setTimeout(() => { this.readyState = 1; this.fire("open"); this.c.hello(); }, 10); }

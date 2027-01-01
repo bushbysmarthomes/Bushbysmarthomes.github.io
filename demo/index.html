@@ -72,4 +72,4 @@ document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b){
  if(d.e){const x=C.ev.find(v=>v.k===d.e),v=!st[d.e];if(v&&x.off)x.off.forEach(k=>st[k]&&act(C.ev.find(q=>q.k===k),false));act(x,v);evs();if(!big())sheet(0)}});
 document.body.insertAdjacentHTML("beforeend",'<button type="button" id="ping" class="ping" role="status" hidden></button>');dev.append($("#ping"));
 $("#views").hidden=C.views.length<2;document.body.classList.toggle("one",C.views.length<2);evs();sheet(0);show(view);addEventListener("resize",()=>{fit();sheet(!$("#try").hidden&&big())});setTimeout(()=>{if(!UP[view])$("#lsay").textContent="Still loading. The 3D home is big, so a slow connection can take a minute."},25000);
-</script></body></html>
+</script><script>/* 1 Jan 2027: the tour starts on every visit. Anything pressed outside the phone closes it, so what happens next can be seen */document.addEventListener("click",e=>{if(!e.target.closest("button,a"))return;document.querySelectorAll("iframe").forEach(f=>{try{const b=f.contentDocument.querySelector("#hstour .sk");if(b)b.click()}catch(x){}})},true)</script></body></html>
