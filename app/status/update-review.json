@@ -1,11 +1,16 @@
 {
   "_about": "Bushby update review. The status board matches each waiting update by its exact text (name and version, as the hub reports it) and shows the category and note. 'home' limits an entry to one check name. Categories: safe = safe to install, check = check first (do it when you can watch it, with a backup), wait = don't install yet. Anything not listed shows as 'Not reviewed yet'. Updated by Claude (weekly update check, or on request).",
-  "reviewed": "2026-12-30",
+  "reviewed": "2027-01-01",
   "items": [
     {
       "match": "Home Assistant Core 2026.12.4",
       "category": "wait",
       "note": "Released 28 Dec: bug fixes only (Hue, IMAP, LIFX and others), no security fix. Includes 2026.12.3's ZHA, Matter, Hive and backup fixes. January round, bench first, full backup."
+    },
+    {
+      "match": "Home Assistant Operating System 19.0",
+      "category": "wait",
+      "note": "Major release, out 30 Dec, under 5 days old. One report of a hub with a USB Zigbee stick not starting after it. Wait for 19.1; Core and OS go last, full backup first."
     },
     {
       "match": "Matter Server 9.4.0",
@@ -41,14 +46,14 @@
       "note": "Release notes couldn't be read yet; no urgent fix known (the October certificate fix is already installed). January round; install, then test the outside address."
     },
     {
-      "match": "Bambu Lab v3.0.2",
+      "match": "Bambu Lab v3.0.3-experimental5",
       "category": "wait",
-      "note": "Released 22 Dec: printer fixes, fans renamed, some entity IDs realigned, no security fix. January round, bench first. Needs a restart; then check printer entities and automations."
+      "note": "Experimental test version, not a stable release (Copenhagen had v3.0.2 offered before). Don't install; wait for a stable 3.0.x and take it in a monthly round."
     },
     {
-      "match": "Alexa Media Player v5.27.2",
+      "match": "Alexa Media Player v5.28.0",
       "category": "wait",
-      "note": "Released 25 Dec: bug fixes only (timers, alarms, logins, Last Called), no breaking change or security fix. January round. Needs a restart; then check an Echo still speaks."
+      "note": "Newer than 5.27.2; release notes couldn't be read this check. No urgent fix known. Monthly round; needs a restart, then check an Echo still speaks."
     },
     {
       "match": "HA-MCP — Manage Home Assistant with AI v10.0.1",
