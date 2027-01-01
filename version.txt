@@ -1,1 +1,1 @@
-Huso Host v8.1, 2027-01-01, build 2027-01-01a
+Huso Host v9.0, 2027-01-01, build 2027-01-01a
