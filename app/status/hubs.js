@@ -224,7 +224,9 @@
     " 'guests': is_state('input_boolean.guests_staying', 'on'), 'waiting': ns.l," +
     " 'engine': states.script.bushby_update_engine is defined, 'engine_running': is_state('script.bushby_update_engine', 'on')," +
     " 'files': states.script.bushby_update_files is defined, 'files_running': is_state('script.bushby_update_files', 'on')," +
-    " 'pages': states.script.bushby_update_pages is defined, 'pages_running': is_state('script.bushby_update_pages', 'on'), 'pages_version': states('input_text.bushby_pages_version')} | to_json }}";
+    " 'pages': states.script.bushby_update_pages is defined, 'pages_running': is_state('script.bushby_update_pages', 'on'), 'pages_version': states('input_text.bushby_pages_version')," +
+    " 'updater': states('sensor.bushby_updates_package_version'), 'fixer': states('script.huso_update_hub_part') not in ['unknown', 'unavailable']," +
+    " 'fix_running': is_state('script.huso_update_hub_part', 'on'), 'fix_have': states('input_text.huso_hub_part_version')} | to_json }}";
   // Tell the hub Bushby Status is signed in to it (13 Dec 2026): Studio's step 7 reads input_text.bushby_board_seen.
   // At most every 6 hours per hub; a hub on older Bushby files just ignores it.
   function markSeen(home) {
@@ -274,6 +276,16 @@
   function pages(home, step, hf) {
     var v = step === "update" ? { step: "update", version: hf.pages, md5: hf.pages_md5 } : { step: "back" };
     return rest(home, "POST", "/api/services/script/turn_on", { entity_id: "script.bushby_update_pages", variables: v });
+  }
+
+  // A fix to the hub part (1 Jan 2027): only after the press-and-hold confirm. Home Assistant restarts at the end.
+  function fix(home, step, f) {
+    return rest(home, "POST", "/api/services/script/turn_on", { entity_id: "script.huso_update_hub_part",
+      variables: step === "update" ? { step: "update", part: f.part, version: f.version, md5: f.md5 } : { step: "back", part: f.part } });
+  }
+  // Which Huso parts the hub has loaded: what's running, not what's on its disk.
+  function parts(home) {
+    return rest(home, "GET", "/api/config").then(function (c) { return ((c && c.components) || []).filter(function (x) { return x === "huso_home" || x === "huso_host"; }); });
   }
 
   // Login lockout (16 Dec 2026): who is locked out after too many wrong passwords (null on a hub whose files are too old to
@@ -360,6 +372,6 @@
     repairs: repairs, ignoreRepair: ignoreRepair, fixRepair: fixRepair, fixStep: fixStep, fixCancel: fixCancel,
     template: template, statistics: statistics, historyOf: historyOf, reach: reach, zigbee: zigbee, rejoin: rejoin,
     normalise: normalise, address: address, find: find, setAddress: setAddress, expect: expect, hubName: hubName, signedIn: signedIn, forget: forget, adoptVault: adoptVault, seen: checkAndMark,
-    signIn: signIn, finishSignIn: finishSignIn, read: read, install: install, engine: engine, files: files, pages: pages, lockouts: lockouts, letBackIn: letBackIn
+    signIn: signIn, finishSignIn: finishSignIn, read: read, install: install, engine: engine, files: files, pages: pages, fix: fix, parts: parts, lockouts: lockouts, letBackIn: letBackIn
   };
 })();

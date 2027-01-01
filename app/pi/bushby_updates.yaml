@@ -41,6 +41,10 @@
 # 2026-12-16f: who's home (binary_sensor.huso_someone_home), buttons on alerts, If nobody answers, quiet hours, Holiday mode.
 # 2026-12-16g: those are for homes only; in a holiday let they never run.
 # 2026-12-16h: somebody locked out after too many wrong passwords can be let back in from Huso HQ (homes and holiday lets).
+# 2027-01-01a: a fix to the hub part (custom_components/huso_home or huso_host) can come from Huso HQ: script.huso_update_hub_part.
+#   Matt, 1 Jan 2027: a tested fix couldn't reach a home because he was away from the laptop. Same press-and-hold, same md5
+#   check. A fix names the exact files it was made for, so it never lands on a different version. The old files are kept.
+#   It is tried (compiled and loaded beside the running hub, then the configuration check) before anything restarts.
 # The status ping reports it, so the status board flags any hub running an old copy (9 Dec 2026).
 #
 # Install: copy this file to /config/packages/bushby_updates.yaml next to bushby_status.yaml (lower case,
@@ -64,6 +68,12 @@ input_text:
     name: "App pages version"
     max: 40
     icon: mdi:cellphone-check
+
+  # 1 Jan 2027: the last fix put on the hub part (set by script.huso_update_hub_part; Huso HQ reads it)
+  huso_hub_part_version:
+    name: "Huso hub part fix"
+    max: 60
+    icon: mdi:wrench-check
 
   # 16 Dec 2026: who else to tell when nobody answers an urgent alert (notify actions, comma between)
   huso_backup_phones:
@@ -97,7 +107,7 @@ template:
       - name: "Bushby updates package version"
         unique_id: bushby_updates_package_version
         icon: mdi:package-variant
-        state: "2026-12-16h"   # files_version
+        state: "2027-01-01a"   # files_version
   - triggers:
       - trigger: event
         event_type: bushby_update_installed
@@ -584,6 +594,116 @@ shell_command:
         done("Back on app pages " + (b["version"] or "(earlier)") + " (" + count(len(new)) + " changed).", 0)
     else:
         done("Stopped: unknown action.", 2)' {{ step | default('') }} {{ version | default('') }} {{ md5 | default('') }}
+
+  # Hub part (1 Jan 2027): one or more .py files of custom_components/huso_home or huso_host. act = update | try | back.
+  # The download is JSON: version, part, files: name -> from (the md5s it may replace) and text. Only files already there.
+  huso_hub_part: |-
+    python3 -c 'import sys, os, re, json, hashlib, subprocess, urllib.request
+    act, part, v, m = (sys.argv[1:] + ["", "", "", ""])[:4]
+    R = os.environ.get("BZ_ROOT", "/config")
+    SITE = os.environ.get("BZ_SITE", "https://app.bushbysmarthomes.co.uk/app/hubfiles/")
+    NAME = re.compile(r"[a-z][a-z0-9_]*\.py")
+    def done(t, code):
+        print(t)
+        sys.exit(code)
+    if part not in ("huso_home", "huso_host"):
+        done("Stopped: unknown hub part. Nothing changed.", 2)
+    C = R + "/custom_components/" + part
+    D = R + "/huso-hub-part"
+    PREV = D + "/" + part + "-prev.json"
+    if not os.path.isdir(C):
+        done("Stopped: this hub does not have that part of Huso. Nothing changed.", 2)
+    def md5(b):
+        return hashlib.md5(b).hexdigest()
+    def read(p):
+        with open(p, "rb") as f:
+            return f.read()
+    def put(path, data):
+        t = path + ".new"
+        with open(t, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        if md5(read(t)) != md5(data):
+            os.remove(t)
+            raise OSError("write check failed for " + os.path.basename(path))
+        os.replace(t, path)
+    def swap(new):
+        old = dict((n, read(C + "/" + n)) for n in new)
+        try:
+            for n in new:
+                put(C + "/" + n, new[n])
+        except Exception as e:
+            for n in old:
+                try:
+                    put(C + "/" + n, old[n])
+                except Exception:
+                    pass
+            done("Stopped: " + str(e)[:120] + ". The old files were put back.", 5)
+        return old
+    def note(ver, files):
+        os.makedirs(D, exist_ok=True)
+        put(PREV, json.dumps(dict(version=ver, files=dict((n, files[n].decode("utf8")) for n in files))).encode("utf8"))
+    if act == "update":
+        if not re.fullmatch(r"\d{4}-\d\d-\d\d[a-z]?", v) or not re.fullmatch(r"[0-9a-f]{32}", m):
+            done("Stopped: the version or check number looks wrong. Nothing changed.", 2)
+        try:
+            req = urllib.request.Request(SITE + part + "-fix-" + v + ".txt", headers={"User-Agent": "BushbyHub/1.0 (Home Assistant)", "Accept-Encoding": "identity"})
+            data = urllib.request.urlopen(req, timeout=40).read()
+        except Exception as e:
+            done("Stopped: could not download the fix (" + str(e)[:80] + "). Nothing changed.", 3)
+        if md5(data) != m:
+            done("Stopped: the download did not match the fix. Nothing changed.", 4)
+        try:
+            b = json.loads(data.decode("utf8"))
+            f = b["files"]
+            good = b["version"] == v and b["part"] == part and len(f) > 0 and all(NAME.fullmatch(n) and isinstance(f[n]["text"], str) and len(f[n]["text"]) > 200 and isinstance(f[n]["from"], list) for n in f)
+            new = dict((n, f[n]["text"].encode("utf8")) for n in f)
+            for n in new:
+                compile(new[n], n, "exec")
+        except Exception:
+            good = False
+        if not good:
+            done("Stopped: the fix could not be read. Nothing changed.", 4)
+        for n in sorted(new):
+            if not os.path.isfile(C + "/" + n):
+                done("Stopped: this hub has no " + n + ". Nothing changed.", 6)
+            if md5(read(C + "/" + n)) not in f[n]["from"] + [md5(new[n])]:
+                done("Stopped: " + n + " on this hub is not the version this fix was made for. Nothing changed.", 6)
+        new = dict((n, new[n]) for n in new if read(C + "/" + n) != new[n])
+        if not new:
+            done("Nothing to do: the hub already has this fix.", 1)
+        try:
+            note(v, dict((n, read(C + "/" + n)) for n in new))
+        except Exception as e:
+            done("Stopped: could not keep a copy of the old files (" + str(e)[:80] + "). Nothing changed.", 5)
+        swap(new)
+        done("Put in fix " + v + " (" + ", ".join(sorted(new)) + ").", 0)
+    elif act == "try":
+        code = "import sys; sys.path.insert(0, sys.argv[1]); import importlib, pkgutil; p = importlib.import_module(sys.argv[2]); [importlib.import_module(p.__name__ + chr(46) + n) for n in sys.argv[3:]]"
+        try:
+            names = [n[:-3] for n in json.loads(read(PREV).decode("utf8"))["files"] if NAME.fullmatch(n) and n != "__init__.py"]
+            r = subprocess.run([sys.executable, "-B", "-c", code, R, "custom_components." + part] + names, capture_output=True, text=True, timeout=45, cwd=R)
+        except subprocess.TimeoutExpired:
+            done("The fix did not load within 45 seconds.", 7)
+        except Exception as e:
+            done("The fix could not be tried (" + type(e).__name__ + ").", 7)
+        if r.returncode == 0:
+            done("The fix loads.", 0)
+        done("The fix does not load: " + ((r.stderr or "").strip().splitlines() or ["no reason given"])[-1][:140], 6)
+    elif act == "back":
+        try:
+            b = json.loads(read(PREV).decode("utf8"))
+            new = dict((n, b["files"][n].encode("utf8")) for n in b["files"])
+            good = len(new) > 0 and all(NAME.fullmatch(n) and os.path.isfile(C + "/" + n) for n in new)
+        except Exception:
+            good = False
+        if not good:
+            done("Stopped: there is no earlier copy on this hub. Nothing changed.", 2)
+        note(v or "earlier", swap(new))
+        done("Put back the files from before the fix (" + ", ".join(sorted(new)) + ").", 0)
+    else:
+        done("Stopped: unknown action.", 2)' {{ step | default('') }} {{ part | default('') }} {{ version | default('') }} {{ md5 | default('') }}
 
   # Login lockout (16 Dec 2026, Matt: "We need to be able to reset their login tho if they do get locked out"). Home Assistant
   # writes locked-out addresses to ip_bans.yaml and has no way to undo one. act = list | clear; which = all or one id.
@@ -1084,6 +1204,106 @@ script:
       - action: input_text.set_value
         target: { entity_id: input_text.bushby_update_progress }
         data: { value: "{{ ('Restarting to load the new Bushby files (' ~ said ~ ')')[:255] if step == 'update' else ('Restarting to load the earlier Bushby files (' ~ said ~ ')')[:255] }}" }
+      - action: homeassistant.restart
+
+  huso_update_hub_part:
+    alias: "Huso: put a fix on the hub part"
+    description: "Started from Huso HQ after a press-and-hold confirm. Downloads and checks the fix, keeps the old files, tries the new ones, runs the configuration check, then restarts Home Assistant. Anything wrong before the restart puts the old files back."
+    icon: mdi:wrench-clock
+    mode: single
+    max_exceeded: silent
+    fields:
+      step:
+        name: Step
+        description: update (put the fix on) or back (the files from before it).
+        required: true
+        selector:
+          select:
+            options: ["update", "back"]
+      part:
+        name: Hub part
+        required: true
+        selector:
+          select:
+            options: ["huso_home", "huso_host"]
+      version:
+        name: Version
+        selector:
+          text:
+      md5:
+        name: Check number
+        description: The fix's md5 from hub-files.json (update only).
+        selector:
+          text:
+    sequence:
+      - if: "{{ is_state('input_boolean.guests_staying', 'on') }}"   # homes without the switch skip this
+        then:
+          - action: input_text.set_value
+            target: { entity_id: input_text.bushby_update_progress }
+            data: { value: "Fix not put on {{ now().strftime('%d %b %H:%M') }}: guests are staying." }
+          - stop: Guests are staying
+      - action: input_text.set_value
+        target: { entity_id: input_text.bushby_update_progress }
+        data: { value: "{{ 'Putting the fix on' if step == 'update' else 'Putting back the files from before the fix' }}" }
+      - action: shell_command.huso_hub_part
+        data:
+          step: "{{ 'update' if step == 'update' else 'back' }}"
+          part: "{{ part }}"
+          version: "{{ version | default('') }}"
+          md5: "{{ md5 | default('') }}"
+        response_variable: r
+        continue_on_error: true
+      - variables:
+          put_ok: "{{ r is defined and r is mapping and r.returncode is defined and r.returncode == 0 }}"
+          said: "{{ ((r.stdout | default('') | trim) if r is defined and r is mapping else '') or 'the hub gave no answer' }}"
+      - if: "{{ not put_ok }}"
+        then:
+          - action: input_text.set_value
+            target: { entity_id: input_text.bushby_update_progress }
+            data: { value: "{{ ('Fix not put on ' ~ now().strftime('%d %b %H:%M') ~ ': ' ~ said)[:255] }}" }
+          - stop: Nothing changed
+      - action: input_text.set_value
+        target: { entity_id: input_text.bushby_update_progress }
+        data: { value: "Trying the fix before the restart (up to two minutes)" }
+      - action: shell_command.huso_hub_part
+        data: { step: try, part: "{{ part }}" }
+        response_variable: t
+        continue_on_error: true
+      - action: shell_command.bushby_files
+        data: { step: check }
+        response_variable: c
+        continue_on_error: true
+      - variables:
+          try_ok: "{{ t is defined and t is mapping and t.returncode is defined and t.returncode == 0 }}"
+          check_ok: "{{ c is defined and c is mapping and c.returncode is defined and c.returncode == 0 }}"
+          why: >-
+            {{ (((t.stdout | default('') | trim) if t is defined and t is mapping else '') or 'the fix could not be tried') if not try_ok
+               else (((c.stdout | default('') | trim) if c is defined and c is mapping else '') or 'the check gave no answer') }}
+      - if: "{{ not (try_ok and check_ok) }}"
+        then:
+          - action: shell_command.huso_hub_part
+            data: { step: back, part: "{{ part }}" }
+            response_variable: b
+            continue_on_error: true
+          - action: input_text.set_value
+            target: { entity_id: input_text.bushby_update_progress }
+            data: { value: "{{ ('Fix not put on ' ~ now().strftime('%d %b %H:%M') ~ ': ' ~ why ~ (' The old files were put back.' if b is defined and b is mapping and b.returncode is defined and b.returncode == 0 else ' THE OLD FILES COULD NOT BE PUT BACK.'))[:255] }}" }
+          - stop: The fix failed its test, old files back
+      # what isn't working now, so the check 10 minutes after the restart only reports what this broke
+      - event: bushby_update_started
+        event_data:
+          unavailable: >-
+            {{ states | selectattr('state', 'eq', 'unavailable') | map(attribute='entity_id')
+               | reject('match', 'update\.|button\.') | list }}
+      - event: bushby_update_installed
+        event_data:
+          item: "{{ ('Huso fix ' ~ version) if step == 'update' else 'Huso fix: went back' }}"
+      - action: input_text.set_value
+        target: { entity_id: input_text.huso_hub_part_version }
+        data: { value: "{{ (part ~ ' ' ~ version) if step == 'update' else (part ~ ' earlier') }}" }
+      - action: input_text.set_value
+        target: { entity_id: input_text.bushby_update_progress }
+        data: { value: "{{ ('Restarting to load it. ' ~ said)[:255] }}" }
       - action: homeassistant.restart
 
   bushby_update_pages:

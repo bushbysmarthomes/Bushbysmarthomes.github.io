@@ -10,7 +10,7 @@
   var DEMO = /[?&]demo\b/.test(location.search);
   // Version shown on screen (13 Dec 2026, Matt: "start adding a version number"). Raise it with every change
   // that goes live; the rules and the list are in app/status/VERSIONS.md.
-  var APP_VERSION = "2.38";
+  var APP_VERSION = "2.40";
   if (/[?&]fresh=\d+/.test(location.search)) history.replaceState(null, "", location.pathname + location.search.replace(/[?&]fresh=\d+/, "").replace(/^&/, "?") + location.hash);
   var PAGE_LOADED = Date.now();
 
@@ -626,7 +626,8 @@
     if (behind && behind.length) list.push("Bushby files" + (p.files && p.files.status && hf.status ? " " + p.files.status + " → " + [hf.status, hf.updates].sort().pop() : ": newer version ready"));
     var pg = pagesState(h);
     if (pg && pg.behind) list.push("App pages" + (pg.have ? " " + pg.have : "") + " → " + hf.pages);
-    return { list: list, p: p, behind: behind, pages: !!(pg && pg.behind) };
+    var fx = fixPending(h); if (fx) list.unshift("Fix: " + theFix().name);
+    return { list: list, p: p, behind: behind, pages: !!(pg && pg.behind), fix: fx };
   }
   function renderUpdates() {
     var homes = state.homes.filter(function (h) {
@@ -720,7 +721,7 @@
         bzBox = el("div", { class: "cat cat-bushby" }, [
           el("p", { class: "cat-head", text: "Bushby (" + bz.list.length + ")" }),
           el("ul", { class: "upd" }, bz.list.map(function (t) { return el("li", null, [el("span", { class: "upd-name", text: t })]); })),
-          ea, fa, bz.pages ? pagesAction(x.h) : null
+          bz.fix ? fixAction(x.h) : null, ea, fa, bz.pages ? pagesAction(x.h) : null
         ].filter(Boolean));
       }
       var det = el("details", { class: "updhome" }, [
@@ -839,12 +840,12 @@
     window.BushbyHubs.read(name).then(function (info) { hubInfo[name] = { at: Date.now(), info: info }; },
       function (e) {
         var prev = hubInfo[name] && hubInfo[name].info;
-        if (prev && (prev.running || prev.files_running || /^Restarting/.test(prev.progress || "")) && !(e && e.message === "signed out")) {
+        if (prev && (prev.running || prev.files_running || prev.fix_running || /^Restarting/.test(prev.progress || "")) && !(e && e.message === "signed out")) {
           // Core (or the OS) restarts Home Assistant at the end of a run: keep waiting rather than alarm
           hubInfo[name] = { at: Date.now(), info: Object.assign({}, prev, { progress: "Home Assistant is restarting to finish the update. This takes a few minutes…" }) };
         } else hubInfo[name] = { at: Date.now(), error: e && e.wrongHub ? "wrong hub" : e && e.message === "signed out" ? "signed out" : "unreachable", detail: e && e.message };
       })
-      .then(function () { pollHub.busy[name] = false; followJob(h); redrawAct(h); redrawEngine(h); redrawFiles(h); redrawPages(h); });
+      .then(function () { pollHub.busy[name] = false; followJob(h); redrawAct(h); redrawEngine(h); redrawFiles(h); redrawPages(h); followFix(h); if (theFix() && h.check) redrawFix(h); });
   }
   function watchHub(h) {
     var name = h.check.name;
@@ -1211,6 +1212,131 @@
     ];
     openHoldSheet(up ? "Update " + name + "'s Bushby files?" : "Go back to " + name + "'s previous Bushby files?", facts,
       up ? "Press and hold to update" : "Press and hold to go back", function () { startFiles(h, step, hf); });
+  }
+  /* ---------- A fix to the hub part (2.40, 1 Jan 2027) ----------
+     Matt was away from the laptop when a home needed a tested fix, and HQ couldn't send it. hub-files.json's "fix" names one fix.
+     It shows on homes that run that part of Huso and don't have it. One press does all of it: if the hub's updater is too old to take a
+     fix, that goes on first (one restart), then the fix (another). The job is kept on this device, so closing HQ half-way loses nothing:
+     it carries on when HQ is open again. An urgent fix doesn't wait 2 days on the test home: it goes on the bench first, and Matt decides. */
+  var fixPolls = {}, fixSeen = {}, partsSeen = {}, FIX_MAX = 20 * 60e3;
+  function fixId(h) { return "fix-" + homeId(h); }
+  function fixKey(name) { return "huso-hq:fix:" + name; }
+  function fixJob(name, set) {
+    try {
+      if (set === null) { localStorage.removeItem(fixKey(name)); return null; }
+      if (set) { localStorage.setItem(fixKey(name), JSON.stringify(set)); return set; }
+      return JSON.parse(localStorage.getItem(fixKey(name)) || "null");
+    } catch (e) { return null; }
+  }
+  function theFix() { var f = (state.hubFiles || {}).fix; return f && f.version && f.md5 && /^huso_(home|host)$/.test(f.part || "") ? f : null; }
+  // null: no fix for this home, or can't tell yet
+  function fixState(h) {
+    var f = theFix(), name = h.check && h.check.name, H = window.BushbyHubs;
+    if (!f || DEMO || h.readOnly || !H || !H.address(name) || !H.signedIn(name)) return null;
+    var i = hubInfo[name], job = fixJob(name);
+    if (!i) { pollHub(h); return null; }
+    if (!i.info) return job && !job.end ? { f: f, job: job, info: {}, waiting: true } : null;
+    var ps = partsSeen[name];
+    if (!ps || Date.now() - ps.at > 600e3) {
+      partsSeen[name] = { at: Date.now(), list: ps ? ps.list : null };
+      H.parts(name).then(function (l) { partsSeen[name] = { at: Date.now(), list: l }; redrawFix(h); }, function () { delete partsSeen[name]; });
+    }
+    if (!job && (!ps || !ps.list || ps.list.indexOf(f.part) < 0)) return null;
+    return { f: f, job: job, info: i.info, have: i.info.fix_have === f.part + " " + f.version || !!(job && job.end === "ok" && job.v === f.version) };
+  }
+  function fixPending(h) { var s = fixState(h); return !!(s && (!s.have || (s.job && !s.job.end))); }
+  function fixAction(h) {
+    var s = fixState(h); if (!s) return null;
+    var name = h.check.name, f = s.f, hub = s.info, job = s.job, box = el("div", { class: "eng-act", id: fixId(h) });
+    var line = function (text, cls) { box.appendChild(el("p", { class: "act-line" + (cls ? " " + cls : ""), text: text })); };
+    var link = function (text, fn) { box.appendChild(el("button", { class: "btn quiet eng-link", type: "button", text: text, onclick: fn })); };
+    if (job && !job.end) {
+      box.appendChild(workBar((job.two ? "Step " + job.stage + " of 2. " : "") + (s.waiting ? "Waiting for the hub to come back…" : hub.progress || "Starting…")));
+      line("You can close HQ. It carries on from here when you open it again.", "muted");
+      watchFix(h); return box;
+    }
+    if (job && job.say) line(job.say, job.end === "ok" ? "" : "warn");
+    if (hub.guests) { if (!s.have) line("Guests are staying, so this can't go on until they leave.", "warn"); return box; }
+    if (!s.have) {
+      if (hub.fixer || (f.updater_from || []).indexOf(hub.updater) >= 0) link("Put the fix on…", function () { openFixSheet(h, "update", f, !hub.fixer); });
+      else line("This hub's updater is " + (hub.updater || "not known") + ", which this fix wasn't made for. Ask Claude.", "muted");
+    } else if (hub.fixer && !/ earlier$/.test(hub.fix_have || "") && hub.fix_have === f.part + " " + f.version) link("Go back to before the fix…", function () { openFixSheet(h, "back", f, false); });
+    return box.childNodes.length ? box : null;
+  }
+  function redrawFix(h) {
+    var s = fixState(h), name = h.check.name, k = s ? [s.have, s.job && s.job.end, s.job && s.job.stage].join("|") : "";
+    if (fixSeen[name] !== k) { fixSeen[name] = k; renderHome(h); renderUpdates(); return; }
+    [].slice.call(document.querySelectorAll('[id="' + fixId(h) + '"]')).forEach(function (o) { var n = fixAction(h); if (n) o.replaceWith(n); else o.remove(); });
+  }
+  function watchFix(h) {
+    var name = h.check.name;
+    if (fixPolls[name]) return;
+    fixPolls[name] = setInterval(function () {
+      var j = fixJob(name);
+      if (!j || j.end) { clearInterval(fixPolls[name]); delete fixPolls[name]; setTimeout(refresh, 5000); return; }
+      if (document.visibilityState === "visible") pollHub(h);
+    }, 4000);
+  }
+  function fixEnd(h, job, ok, say) { job.end = ok ? "ok" : "stopped"; job.say = say; fixJob(h.check.name, job); redrawFix(h); fixSay(h, ok, say); }
+  // the Updates tab empties once the fix is on, so say how it ended
+  function fixSay(h, ok, say) {
+    var close = el("button", { class: "btn primary", type: "button", text: "OK" });
+    var d = el("dialog", { class: "eng-sheet", "aria-labelledby": "fix-title" }, [el("div", { class: "sheet" }, [
+      el("div", { class: "sheet-head" }, [el("h2", { id: "fix-title", text: h.check.name + (ok ? ": done" : ": not finished") })]),
+      el("p", { text: say }), el("div", { class: "sheet-actions" }, [close])
+    ])]);
+    close.addEventListener("click", function () { d.close(); });
+    d.addEventListener("close", function () { d.remove(); });
+    document.body.appendChild(d); d.showModal(); close.focus();
+  }
+  function fixCall(h, job) {
+    var name = h.check.name, H = window.BushbyHubs, hf = state.hubFiles || {}, f = theFix(), i = (hubInfo[name] || {}).info || {};
+    job.before = i.progress || ""; job.called = Date.now(); fixJob(name, job);
+    var go = job.stage === 1 && job.two
+      // both versions always go: her hub's old updater reads them by position, so a blank one would shift the rest (tested 1 Jan 2027)
+      ? H.files(name, "update", { status: hf.status, status_md5: hf.status_md5, updates: f.updater, updates_md5: f.updater_md5 })
+      : H.fix(name, job.step, f);
+    hubInfo[name] = { at: Date.now(), info: Object.assign({}, i, { progress: job.stage === 1 && job.two ? "Getting the hub ready" : "Putting the fix on", files_running: true }) };
+    redrawFix(h); watchFix(h);
+    go.then(function () { setTimeout(function () { pollHub(h); }, 1500); }, function (e) {
+      fixEnd(h, job, false, e && e.message === "signed out" ? "Signed out of " + name + ". Sign in and try again. Nothing was changed by this step." : "The hub didn't take the request. Wait a minute, then look at what it says here before trying again.");
+    });
+  }
+  // after every look at the hub: has this step finished, and what's next?
+  function followFix(h) {
+    var name = h.check && h.check.name, job = name && fixJob(name), f = theFix(), i = name && hubInfo[name];
+    if (!job || job.end || !f) return;
+    if (job.v !== f.version) { fixJob(name, null); return; }
+    if (Date.now() - job.called > FIX_MAX) { fixEnd(h, job, false, "No result after 20 minutes. Check the home is online before doing anything else."); return; }
+    if (!i || !i.info || i.info.files_running || i.info.fix_running || Date.now() - job.called < 2500) return;
+    var hub = i.info, p = hub.progress || "", first = job.stage === 1 && job.two;
+    if (p === job.before || /^(Restarting|Checking|Trying|Updating|Putting|Getting|Home Assistant is restarting)/.test(p)) return;
+    if (/the hub already has this fix/.test(p)) { fixEnd(h, job, true, "This hub already has the fix."); return; }
+    if (/not (changed|put on)/i.test(p)) { fixEnd(h, job, false, p); return; }
+    if (!/^Finished/.test(p)) return;
+    if (first) {
+      if (hub.updater !== f.updater || !hub.fixer) { fixEnd(h, job, false, "The hub restarted but is still on updater " + hub.updater + ". The fix is not on."); return; }
+      job.stage = 2; fixCall(h, job); return;
+    }
+    if (hub.fix_have !== (job.step === "update" ? f.part + " " + f.version : f.part + " earlier")) { fixEnd(h, job, false, "The hub restarted but doesn't say the change is on."); return; }
+    if (job.looking) return;
+    job.looking = true;
+    window.BushbyHubs.parts(name).then(function (l) {
+      delete job.looking; partsSeen[name] = { at: Date.now(), list: l };
+      if (l.indexOf(f.part) < 0) fixEnd(h, job, false, "The hub is back, but that part of Huso didn't start. " + (job.step === "update" ? "Press Go back to before the fix." : "Ask Claude."));
+      else fixEnd(h, job, true, (job.step === "update" ? "The fix is on and running, " : "Back to before the fix, ") + clock(Date.now()) + ".");
+    }, function () { delete job.looking; });
+  }
+  function startFix(h, step, f, two) { fixCall(h, { v: f.version, step: step, two: !!two, stage: 1, called: Date.now() }); }
+  function openFixSheet(h, step, f, two) {
+    var name = h.check.name, up = step === "update";
+    openHoldSheet(up ? "Put the " + f.name + " fix on " + name + "?" : "Take the " + f.name + " fix off " + name + "?", up ? [
+      f.says,
+      two ? "The hub restarts twice, about 5 minutes in all: first to learn how to take a fix, then to load it." : "The hub restarts once, about 3 minutes in all.",
+      "The app and the heating controls stop for about a minute at each restart. A boiler that is on stays on.",
+      "The hub checks the fix and tries it before restarting. If anything is wrong, the old file goes straight back."
+    ] : ["Puts back the file from before the fix, with its old fault.", "The hub restarts once."],
+      up ? "Press and hold to fix" : "Press and hold to go back", function () { startFix(h, step, f, two); });
   }
   /* ---------- App pages (16 Dec 2026) ----------
      Alerts & automations, Menu, Quick access and Alexa, updated from here instead of through the hub's drive. Same guard as
@@ -1703,6 +1829,9 @@
       add(behind.length ? "warn" : "ok", "Bushby files", behind.length ? "Out of date" : "Up to date (" + pf.status + ")", behind.length ? behind.concat(fn.length ? ["What the update changes:"].concat(fn) : []) : null, fa);
     }
     else if (!p.files) add("off", "Bushby files", "Not reported");
+    // 10-. a fix for this home (2.40)
+    var fs = h.check && !h.readOnly ? fixState(h) : null;
+    if (fs) { var fj = fs.job && !fs.job.end; add(fj ? "info" : fs.have ? "ok" : "warn", fs.f.name + " fix", fj ? "Going on now" : fs.have ? "On this hub" : "Ready to put on", fs.have || fj ? null : [fs.f.says], fixAction(h)); }
     // 10a. app pages (16 Dec 2026): read from the hub itself, so only once this device is signed in to it
     var pg = h.check && !h.readOnly ? pagesState(h) : null;
     if (pg) {
