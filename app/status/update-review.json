@@ -10,7 +10,7 @@
     {
       "match": "Home Assistant Operating System 19.0",
       "category": "wait",
-      "note": "Major release, out 30 Dec, under 5 days old. One report of a hub with a USB Zigbee stick not starting after it. Wait for 19.1; Core and OS go last, full backup first."
+      "note": "Major release, out 30 Dec, under 5 days old. One report of a virtual machine with a USB Zigbee stick not starting after it. Wait for 19.1; Core and OS go last, full backup first."
     },
     {
       "match": "Matter Server 9.4.0",
