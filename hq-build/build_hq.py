@@ -16,8 +16,8 @@ HOST = "hq.husohost.co.uk"
 SITE = "https://" + HOST
 LISTS = "https://app.bushbysmarthomes.co.uk/app/"                # where Studio reads the same file: one file, so it can't go stale
 REVIEW = "https://bushbysmarthomes.github.io/app/status/update-review.json"   # the same file; its copy on our domain is behind HQ's lock
-VERSION, STAMP = "2.37", "20261230v237"
-CODE = ["gate.js", "europe.js", "hubs.js", "dash.js", "history.js", "ask.js", "smap.js", "alerts.js", "status.js"]
+VERSION, STAMP = "2.39", "20270101v239"
+CODE = ["gate.js", "europe.js", "hubs.js", "dash.js", "history.js", "devices.js", "ask.js", "smap.js", "alerts.js", "status.js"]
 ICONS = ["hq-light-icon-192.png", "hq-bold-apple-touch-icon.png", "hq-bold-icon-192.png", "hq-bold-icon-512.png", "hq-bold-icon-maskable-512.png"]
 FONTS = ["nunito-sans-latin-wght.woff2", "OFL-nunito-sans.txt"]
 KEEP_OLD = {"hub-files.json", "update-review.json"}               # stay at the old address: Studio, the update review job and HQ read them
@@ -143,6 +143,7 @@ def edits(st):
                     ('rest(home, "POST", "/api/template", { template: tpl }, true)', "render(home, tpl)", 1),
                     ("""rest(home, "POST", "/api/template", { template: "{{ {'list': state_attr('sensor.huso_locked_out', 'list')} | to_json }}" }, true)""", """render(home, "{{ {'list': state_attr('sensor.huso_locked_out', 'list')} | to_json }}")""", 1),
                     ('rest(home, "POST", "/api/services/input_text/set_value", ', 'act(home, "input_text", "set_value", ', 1),
+                    ('rest(home, "POST", "/api/services/zha/permit", ', 'act(home, "zha", "permit", ', 1),
                     ('rest(home, "POST", "/api/services/script/turn_on", ', 'act(home, "script", "turn_on", ', 5)],
         "status.js": [
             (f'var APP_VERSION = "{live}";', f'var APP_VERSION = "{VERSION}";\n'

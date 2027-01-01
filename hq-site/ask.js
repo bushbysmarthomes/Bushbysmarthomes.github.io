@@ -1,4 +1,4 @@
-/* Ask HQ: ask Claude about the homes on the board. Read-only.
+/* Ask HQ: ask Claude about the homes on the board. Claude itself is read-only; HQ tries one fix, a reconnect, for an offline device (devices.js).
    What leaves this page: each home's report under a code (HOME_1...), never its name, map position or phone names.
    It goes to Matt's own Worker (ask-service/worker.js), which holds the Claude key. Answers are shown as text, never HTML. */
 (function () {
@@ -21,7 +21,8 @@
   }
   function show(t) { return t.replace(/\bHOME_(\d+)\b/g, function (m, n) { return names[n - 1] || m; }); }
 
-  function snapshot() {
+  function snapshot() { var s = snap(false); return s.length > 78000 ? snap(true) : s; } // the Worker takes 80,000 characters
+  function snap(short) {
     var now = Date.now();
     return hide(JSON.stringify({
       now: new Date(now).toString().replace(/ \(.*/, ""),
@@ -31,6 +32,7 @@
         if (x.issue) o.board_says = x.issue;
         if (x.next) o.board_suggests = x.next;
         var lr = repairNote(c.name); if (lr) o.live_repairs = lr;
+        var dh = window.HQDevices && window.HQDevices.tell(c.name, short); if (dh) o.device_history = dh;
         if (!p) { o.report = "not loaded or never sent"; return o; }
         // only lines the board understands; phone names are people's names, so they are numbered
         o.report = body.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(function (l) {
@@ -87,6 +89,32 @@
     }).map(function (h) { return h.check.name; });
   }
   var REPAIR_NOTE = "\n\n[How HQ works now, for anything about repairs: live_repairs in the report is Home Assistant's full wording, read seconds ago. Use it, not the older Repairs line. Right under your answer HQ shows a Fix button on each repair with hq_can_fix true, and an Ignore button on every one. For each repair say in a line what it means, whether it matters, and which to press, or the exact steps if it needs doing at the device or in another app. Suggest Ignore only for information or a choice I've made, and say what I lose. Don't send me to Home Assistant to look, and don't say it can't be fixed because you are read-only: I press the buttons. If live_repairs is a sentence, tell me what it says. If my question isn't about repairs, ignore this note.]";
+  /* ---------- devices: history read live from the hub, and HQ's own try at a fix (1 Jan 2027) ---------- */
+  var DEVICE_NOTE = "\n\n[How HQ works now: device_history in the report was read from the hub just now: each device's signal and battery, and for an offline one the last values before it dropped. Quote those numbers. Never send me to look at history, or say it isn't there when it is. Always give a solution: one line on the most likely cause and the evidence, then numbered steps, quickest first. hq_fix is what HQ has already tried by itself: say so, and only call it fixed if it says it worked. Facts: a battery can read 100% and still be flat. Battery sensor gone: battery out 10 seconds and back in, or a new one, next to the hub; don't remove it from Home Assistant. Signal weak before it dropped: also add or move a smart plug between it and the hub. Good signal to the end: battery or the sensor itself. Several gone at once: a plug they connect through lost power, or the hub's stick. For live_repairs, say press Fix or Ignore below.]";
+  function called(text, name) { // "Katharine Home" also answers to "Katharine"
+    var t = text.toLowerCase(), n = name.toLowerCase(), one = n.split(/\s+/)[0];
+    return !!n && (t.indexOf(n) >= 0 || (one.length > 3 && one !== "home" && new RegExp("\\b" + esc(one) + "\\b").test(t)));
+  }
+  function deviceHomes(q) {
+    if (window.HQ_ASK_REVIEW || !window.HQDevices || (/\bupdates?\b/i.test(q) && !/offline|sensor|signal|batter/i.test(q))) return [];
+    var up = D.allHomes().filter(function (h) { return h.check.name && h.kind !== "offline" && !(h.kind === "setup" && h.check.status === "down"); });
+    var hit = up.filter(function (h) { return called(q, h.check.name); });
+    if (!hit.length) {
+      var off = up.filter(function (h) { var b = D.cachedBody(h), p = b ? D.parseBody(b) : null; return p && p.offline && p.offline.n; });
+      hit = /batter|signal|weak|link|sensor|device|radiator|plug|drop|\boff/i.test(q) ? up : off;
+    }
+    return hit.map(function (h) { return h.check.name; });
+  }
+  function fixCard(f) {
+    var el = D.el, s = window.HQDevices.says(f), box = [el("h4", { text: s.ok ? "Fixed" : f.state === "trying" ? "HQ is trying a fix" : "HQ's fix" }), el("p", { text: s.t })];
+    if (s.p) box.push(el("p", { class: "rep-note", text: s.p }));
+    if (f.state === "trying") box.push(el("p", { class: "ask-wait", text: "Checking every 15 seconds…" }));
+    if (s.again) box.push(el("div", { class: "rep-acts" }, [el("button", { class: "btn", type: "button", text: "Try again", onclick: function () {
+      this.disabled = true;
+      window.HQDevices.load(f.home, true).then(function () { var n = window.HQDevices.fix(f.home, true); if (n) turns.forEach(function (t) { if (t.fixes) t.fixes = t.fixes.map(function (x) { return x === f ? n : x; }); }); draw(); });
+    } })]));
+    return el("section", { class: "rep", "aria-label": "Fix at " + f.home, "aria-live": "polite" }, [el("h3", { text: f.home }), el("div", { class: "rep-item" }, box)]);
+  }
   function repairNote(name) { // what Claude is told
     var r = rep[name];
     if (!r) return undefined;
@@ -177,13 +205,13 @@
   function wantsReview(q) { return /\breview\b/i.test(q) && /\bupdates?\b/i.test(q); }
   function runReview(q, opts) {
     var hs = D.allHomes(), named = hs.filter(function (h) { return h.check.name && q.toLowerCase().indexOf(h.check.name.toLowerCase()) >= 0; });
-    var seen = {}, jobs = [], lines = [], saved = 0, snap = JSON.parse(snapshot()).homes;
+    var seen = {}, jobs = [], lines = [], saved = 0, report = JSON.parse(snapshot()).homes;
     (named.length ? named : hs).forEach(function (h) {
       var u = D.updatesOf(h), list = ((u && u.list) || []).filter(function (t) {
         var r = D.reviewOf(t, h.check.name); // not reviewed, or only by Ask HQ: read it (again)
         return (r.cat === "new" || (r.ai && named.length)) && !seen[t] && (seen[t] = 1);
       });
-      var s = snap[hs.indexOf(h)]; delete s.updates;
+      var s = report[hs.indexOf(h)]; delete s.updates; delete s.device_history;
       for (var i = 0; i < list.length; i += 3) jobs.push({ report: JSON.stringify(s).slice(0, 20000), updates: list.slice(i, i + 3) });
     });
     var total = Object.keys(seen).length, done = 0;
@@ -235,12 +263,18 @@
       if (wantsReview(q) && !window.HQ_ASK_REVIEW) return runReview(q, { signal: ctl.signal, onWait: function (t) { if (busy === mine) { mine.wait = t; draw(); } } });
       var rh = window.HQ_ASK_REVIEW ? [] : repairHomes(), named = rh.filter(function (n) { return q.toLowerCase().indexOf(n.toLowerCase()) >= 0; });
       mine.homes = named.length ? named : rh;
-      return Promise.all(rh.map(function (n) { return loadRepairs(n); }));
+      mine.dev = deviceHomes(q);
+      if (mine.dev.length) { mine.wait = "Reading the devices' history…"; draw(); }
+      return Promise.all(rh.map(function (n) { return loadRepairs(n); }).concat(mine.dev.map(function (n) {
+        return window.HQDevices.load(n).then(function () { if (busy === mine) { var f = window.HQDevices.fix(n); if (f) (mine.fixes = mine.fixes || []).push(f); return f && f.started && Promise.race([f.started, new Promise(function (ok) { setTimeout(ok, 5000); })]); } });
+      }))).then(function () { if (busy === mine && mine.wait) { mine.wait = null; draw(); } });
     }).then(function (r) {
       if (r && r.text !== undefined) return r; // a review has already answered
       if (busy !== mine) return { text: "" };
-      if (mine.homes && mine.homes.length) { // goes with the question, so it holds whichever prompt the Worker has
-        var m = msgs[msgs.length - 1]; m.content = m.content.slice(0, 1100) + REPAIR_NOTE;
+      var addNote = function (note) { var m = msgs[msgs.length - 1]; m.content = m.content.slice(0, 2000 - note.length) + note; };
+      if (mine.dev && mine.dev.length && !/\brepairs?\b/i.test(q)) addNote(DEVICE_NOTE);
+      else if (mine.homes && mine.homes.length) { // goes with the question, so it holds whichever prompt the Worker has
+        addNote(REPAIR_NOTE);
       }
       return (window.HQ_ASK_REVIEW || viaWorker)({ snapshot: snapshot(), messages: msgs }, { signal: ctl.signal, onText: function (t) { if (busy === mine) { mine.text = show(t); draw(); } } });
     }).then(function (r) {
@@ -248,7 +282,7 @@
       // show the repairs themselves when that is what this is about; "fix it" counts only straight after talk of repairs
       var prev = turns.slice(-3, -1).map(function (t) { return t.content; }).join(" "), about = /\brepairs?\b/i;
       var cards = about.test(q) || about.test(r.text) || (/\b(fix|sort|do) (it|them|this|that|those)\b/i.test(q) && about.test(prev)) ? mine.homes : null;
-      turns.push({ role: "assistant", cards: cards && cards.length ? cards : null, content: show(r.text) + (r.truncated ? "\n\n(Cut short. Ask me to carry on.)" : "") });
+      turns.push({ role: "assistant", fixes: mine.fixes, cards: cards && cards.length ? cards : null, content: show(r.text) + (r.truncated ? "\n\n(Cut short. Ask me to carry on.)" : "") });
     }, function (e) {
       if (busy !== mine) return;
       // take the question back out of the chat and put it back in the box, so nothing is lost
@@ -307,8 +341,10 @@
       })));
     }
     var last = turns.filter(function (t) { return t.cards; }).pop(); // live buttons once only, under the newest answer about repairs
+    var lastFix = turns.filter(function (t) { return t.fixes; }).pop();
     turns.forEach(function (t) {
       list.appendChild(t.role === "user" ? el("p", { class: "ask-q", text: t.content }) : rich(t.content));
+      if (t === lastFix) t.fixes.forEach(function (f) { list.appendChild(fixCard(f)); });
       if (t === last) t.cards.forEach(function (n) { list.appendChild(repairCard(n)); });
     });
     if (busy) { list.appendChild(busy.text ? rich(busy.text) : el("p", { class: "ask-wait", text: busy.wait || "Reading the reports…" })); }
@@ -338,6 +374,7 @@
     if (typeof home === "string" && ready() && !busy) ask("What's going on at " + home + ", and what should I do?");
   }
   function attach(hooks) {
+    if (window.HQDevices) window.HQDevices.attach(function () { if (dlg && dlg.open) draw(); });
     D = hooks; dlg = document.getElementById("ask"); list = document.getElementById("ask-list");
     box = document.getElementById("ask-box"); send = document.getElementById("ask-send");
     document.getElementById("ask-open").addEventListener("click", function () { open(); });
@@ -359,5 +396,5 @@
     box.addEventListener("input", grow);
     box.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer: coarse)").matches) { e.preventDefault(); if (!busy) { fail(); ask(box.value); } } });
   }
-  window.HQAsk = { attach: attach, open: open, ready: ready, rich: rich, advise: advise, reviewFor: reviewFor, ask: function (q) { if (ready()) { fail(); ask(q); } }, forget: function () { try { localStorage.removeItem(STORE); } catch (e) { /* ignore */ } turns = []; }, _snapshot: function () { learnNames(); return snapshot(); } };
+  window.HQAsk = { attach: attach, open: open, ready: ready, rich: rich, advise: advise, reviewFor: reviewFor, ask: function (q) { if (ready()) { fail(); ask(q); } }, forget: function () { try { localStorage.removeItem(STORE); } catch (e) { /* ignore */ } turns = []; if (window.HQDevices) window.HQDevices.forget(); }, _snapshot: function () { learnNames(); return snapshot(); } };
 })();

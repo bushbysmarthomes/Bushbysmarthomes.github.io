@@ -322,6 +322,11 @@
     });
   }
 
+  // Let Zigbee devices reconnect for a few minutes (2.38). Only HQDevices calls it, for a device that is offline.
+  function rejoin(home, seconds) {
+    return rest(home, "POST", "/api/services/zha/permit", { duration: seconds });
+  }
+
   // Repairs (15 Dec 2026, Matt: "So fix it"): Home Assistant's own Repairs list with its full wording, and its own fix
   // steps. Reading changes nothing; fixing and ignoring only happen from a button Matt presses in Ask HQ.
   function repairs(home) {
@@ -353,7 +358,7 @@
 
   window.BushbyHubs = {
     repairs: repairs, ignoreRepair: ignoreRepair, fixRepair: fixRepair, fixStep: fixStep, fixCancel: fixCancel,
-    template: template, statistics: statistics, historyOf: historyOf, reach: reach, zigbee: zigbee,
+    template: template, statistics: statistics, historyOf: historyOf, reach: reach, zigbee: zigbee, rejoin: rejoin,
     normalise: normalise, address: address, find: find, setAddress: setAddress, expect: expect, hubName: hubName, signedIn: signedIn, forget: forget, adoptVault: adoptVault, seen: checkAndMark,
     signIn: signIn, finishSignIn: finishSignIn, read: read, install: install, engine: engine, files: files, pages: pages, lockouts: lockouts, letBackIn: letBackIn
   };

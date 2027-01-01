@@ -21,13 +21,14 @@
 <script src="gate.js?v=20261219g3" data-gate="on" defer></script>
 <script src="europe.js?v=20261119d" defer></script>
 <script src="../haws.umd.js" defer></script>
-<script src="hubs.js?v=20261219v223" defer></script>
+<script src="hubs.js?v=20270101v238" defer></script>
 <script src="dash.js?v=20261216v217" defer></script>
 <script src="history.js?v=20261213d" defer></script>
-<script src="ask.js?v=20261227v236" defer></script>
+<script src="devices.js?v=20270101v238" defer></script>
+<script src="ask.js?v=20270101v238" defer></script>
 <script src="smap.js?v=20261216smap2" defer></script>
 <script src="alerts.js?v=20261225v234" defer></script>
-<script src="status.js?v=20261227v236" defer></script>
+<script src="status.js?v=20270101v238" defer></script>
 </head>
 <body>
 <!-- Everything in .pin stays on screen while the page scrolls (v2.13) -->
@@ -149,7 +150,7 @@
     <label class="sr-only" for="ask-box">Your question</label>
     <textarea id="ask-box" rows="1" maxlength="2000" placeholder="Ask about any home"></textarea>
     <button class="btn primary" id="ask-send" type="submit">Ask</button>
-    <p class="ask-note">Claude can get things wrong. Nothing changes unless you press a button. Home names, map positions and phone names on the board aren't sent.</p>
+    <p class="ask-note">Claude can get things wrong. When a device is offline, HQ lets it reconnect for 4 minutes by itself. Nothing else changes unless you press a button. Home names, map positions and phone names on the board aren't sent.</p>
   </form>
 </dialog>
 

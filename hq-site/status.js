@@ -10,7 +10,7 @@
   var DEMO = /[?&]demo\b/.test(location.search);
   // Version shown on screen (13 Dec 2026, Matt: "start adding a version number"). Raise it with every change
   // that goes live; the rules and the list are in hq-site/VERSIONS.md.
-  var APP_VERSION = "2.37";
+  var APP_VERSION = "2.39";
   // HQ has its own address (30 Dec 2026). These two lists stay where Studio and the update review job keep them, so there is only one of each.
   var HUB_FILES = "https://app.bushbysmarthomes.co.uk/app/status/hub-files.json", REVIEW = "https://bushbysmarthomes.github.io/app/status/update-review.json", listGone = {};
   if (/[?&]fresh=\d+/.test(location.search)) history.replaceState(null, "", location.pathname + location.search.replace(/[?&]fresh=\d+/, "").replace(/^&/, "?") + location.hash);
