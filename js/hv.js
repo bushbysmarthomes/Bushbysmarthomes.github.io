@@ -18,16 +18,17 @@ box.innerHTML="";var v=el("div","hv-v",box),im=el("img","hv-p",v),al=el("div","h
 im.alt="A sample house from above with its rooms open to look into";im.decoding="async";al.setAttribute("aria-hidden","true");bs.setAttribute("role","group");bs.setAttribute("aria-label","See what it does");tx.setAttribute("role","status");
 function pic(k){im.src=B+"img/house/"+k+(wide.matches?"-d":"-m")+".webp?v="+V}
 function show(k){now=k;[].forEach.call(bs.children,function(b){b.setAttribute("aria-pressed",String(b.__k===k))});var a=A[k];tx.innerHTML="<p>"+a[1]+"</p>"+(a[2]?'<p class="hv-m">'+a[2]+"</p>":"");
- al.classList.remove("on");clearTimeout(show.t);if(a[3])show.t=setTimeout(function(){al.querySelector("b").textContent=a[3][0];al.querySelector("em").textContent=a[3][1];al.classList.add("on")},up?1300:300);
+ al.classList.remove("on");clearTimeout(show.t);if(a[3]&&(up||!intro||still0()))show.t=setTimeout(function(){al.querySelector("b").textContent=a[3][0];al.querySelector("em").textContent=a[3][1];al.classList.add("on")},up?1300:300);
  if(up){fr.contentWindow.postMessage({hvdo:k},location.origin);hint.textContent=H[k]||"";hint.hidden=!H[k]}else pic(intro?"hello":k)}
 /* the first time: the whole house at dusk, then the roof lifts and you see the rooms */
 function hello(){if(!intro||matchMedia("(prefers-reduced-motion:reduce)").matches){intro=false;return show(now)}hint.hidden=true;al.classList.remove("on");clearTimeout(show.t);fr.contentWindow.postMessage({hvdo:"hello"},location.origin);held=setTimeout(function(){held=0;intro=false;if(now!==F)return;fr.contentWindow.postMessage({hvdo:F,slow:1},location.origin);setTimeout(function(){if(now!==F)return;hint.textContent=H[F]||"";hint.hidden=!H[F];var a=A[F];if(a[3]){al.querySelector("b").textContent=a[3][0];al.querySelector("em").textContent=a[3][1];al.classList.add("on")}},3200)},1300)}
 K.forEach(function(k){var b=el("button","",bs,A[k][0]);b.type="button";b.__k=k;b.addEventListener("click",function(){clearTimeout(held);intro=false;show(now===k&&F==="start"?"start":k)})});
 hint.hidden=true;go.type="button";go.hidden=true;go.addEventListener("click",function(){go.hidden=true;load()});
+function still0(){return matchMedia("(prefers-reduced-motion:reduce)").matches}
 function still(){hint.hidden=true;go.hidden=true}
 function gl(){try{var c=document.createElement("canvas");return !!(window.WebGLRenderingContext&&(c.getContext("webgl2")||c.getContext("webgl")))}catch(e){return false}}
 function load(){if(fr)return;var n=navigator.connection||{};if(!gl()||n.saveData||/2g/.test(n.effectiveType||""))return still();
- hint.hidden=false;hint.textContent="Loading the 3D house…";fr=document.createElement("iframe");fr.title="A 3D house you can turn";fr.src=B+"house/index.html?v="+V+(phone?"&m=1":"");v.insertBefore(fr,al);setTimeout(function(){if(!up)still()},30000)}
+ hint.hidden=false;hint.textContent="Loading the 3D house…";fr=document.createElement("iframe");fr.title="A 3D house you can turn";fr.src=B+"house/index.html?v="+V+(phone?"&m=1":"")+(intro&&!still0()?"&k=hello":"");v.insertBefore(fr,al);setTimeout(function(){if(!up)still()},30000)}
 addEventListener("message",function(e){if(!fr||e.source!==fr.contentWindow||e.origin!==location.origin||!e.data)return;var m=e.data.hv;
  if(m==="fail"){fr.remove();return still()}if(m==="up"&&!up){up=true;v.classList.add("up");hello()}
  if(m==="drag"||m==="tap"){hint.hidden=true;if(held){clearTimeout(held);held=0;intro=false;show(now)}}});
