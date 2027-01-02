@@ -41,6 +41,7 @@
 # 2026-12-16f: who's home (binary_sensor.huso_someone_home), buttons on alerts, If nobody answers, quiet hours, Holiday mode.
 # 2026-12-16g: those are for homes only; in a holiday let they never run.
 # 2026-12-16h: somebody locked out after too many wrong passwords can be let back in from Huso HQ (homes and holiday lets).
+# 2027-01-02a: when a customer switches Huso support off, nothing is sent after an update either. Five places sent one check-in anyway.
 # 2027-01-01a: a fix to the hub part (custom_components/huso_home or huso_host) can come from Huso HQ: script.huso_update_hub_part.
 #   Matt, 1 Jan 2027: a tested fix couldn't reach a home because he was away from the laptop. Same press-and-hold, same md5
 #   check. A fix names the exact files it was made for, so it never lands on a different version. The old files are kept.
@@ -107,7 +108,7 @@ template:
       - name: "Bushby updates package version"
         unique_id: bushby_updates_package_version
         icon: mdi:package-variant
-        state: "2027-01-01a"   # files_version
+        state: "2027-01-02a"   # files_version
   - triggers:
       - trigger: event
         event_type: bushby_update_installed
@@ -1050,9 +1051,12 @@ script:
         target: { entity_id: input_text.bushby_update_progress }
         data:
           value: "{{ ('Finished ' ~ now().strftime('%d %b %H:%M') ~ ': ' ~ summary)[:255] }}"
-      - action: automation.trigger
-        target: { entity_id: automation.bushby_status_ping_to_the_status_board }
-        continue_on_error: true
+      # only if this home's check-ins are on (a customer can ask us to switch them off)
+      - if: "{{ is_state('automation.bushby_status_ping_to_the_status_board', 'on') }}"
+        then:
+          - action: automation.trigger
+            target: { entity_id: automation.bushby_status_ping_to_the_status_board }
+            continue_on_error: true
       - event: bushby_update_finished
 
   bushby_update_engine:
@@ -1111,9 +1115,12 @@ script:
           value: >-
             {{ (('Finished ' if ok else '3D model not changed ') ~ now().strftime('%d %b %H:%M') ~ ': ' ~ said
                ~ (' Screens reload by themselves within a minute.' if ok else ''))[:255] }}
-      - action: automation.trigger
-        target: { entity_id: automation.bushby_status_ping_to_the_status_board }
-        continue_on_error: true
+      # only if this home's check-ins are on (a customer can ask us to switch them off)
+      - if: "{{ is_state('automation.bushby_status_ping_to_the_status_board', 'on') }}"
+        then:
+          - action: automation.trigger
+            target: { entity_id: automation.bushby_status_ping_to_the_status_board }
+            continue_on_error: true
 
   bushby_update_files:
     alias: "Bushby: update the Bushby files"
@@ -1365,9 +1372,12 @@ script:
           value: >-
             {{ (('Finished ' if ok else 'App pages not changed ') ~ now().strftime('%d %b %H:%M') ~ ': ' ~ said
                ~ (' Close and reopen the app to see them.' if ok else ''))[:255] }}
-      - action: automation.trigger
-        target: { entity_id: automation.bushby_status_ping_to_the_status_board }
-        continue_on_error: true
+      # only if this home's check-ins are on (a customer can ask us to switch them off)
+      - if: "{{ is_state('automation.bushby_status_ping_to_the_status_board', 'on') }}"
+        then:
+          - action: automation.trigger
+            target: { entity_id: automation.bushby_status_ping_to_the_status_board }
+            continue_on_error: true
 
 automation:
   # The buttons on an alert (16 Dec 2026). Only ever acts on an alert the hub itself sent: the button brings a tag, and
@@ -1571,9 +1581,12 @@ automation:
                ~ (state_attr('update.home_assistant_core_update', 'installed_version') or 'its new version')
                ~ '. Last step was: ' ~ p[11:])[:255] }}
             {% endif %}
-      - action: automation.trigger
-        target: { entity_id: automation.bushby_status_ping_to_the_status_board }
-        continue_on_error: true
+      # only if this home's check-ins are on (a customer can ask us to switch them off)
+      - if: "{{ is_state('automation.bushby_status_ping_to_the_status_board', 'on') }}"
+        then:
+          - action: automation.trigger
+            target: { entity_id: automation.bushby_status_ping_to_the_status_board }
+            continue_on_error: true
       - event: bushby_update_finished
 
   - id: bushby_updates_health_check
@@ -1617,6 +1630,9 @@ automation:
                ~ ("couldn't compare with before the update (its list was lost), so nothing is flagged." if not known
                   else 'everything is running as before the update.' if not names
                   else 'not working since the update: ' ~ names | join(', ')))[:255] }}
-      - action: automation.trigger
-        target: { entity_id: automation.bushby_status_ping_to_the_status_board }
-        continue_on_error: true
+      # only if this home's check-ins are on (a customer can ask us to switch them off)
+      - if: "{{ is_state('automation.bushby_status_ping_to_the_status_board', 'on') }}"
+        then:
+          - action: automation.trigger
+            target: { entity_id: automation.bushby_status_ping_to_the_status_board }
+            continue_on_error: true

@@ -5,7 +5,7 @@
   "updates": "2026-12-16h",
   "updates_md5": "7a785756c28845ada73d149dc3be42e7",
   "files_notes": "2026-12-15a: reads the remote-access Apps without the old Supervisor token (ends in Home Assistant 2027.6.0) and reports only repairs that are really open.",
-  "fix": {"version": "2027-01-01a", "part": "huso_home", "name": "Heating alert", "md5": "3374a91cb9786f311b04f4939dd5b88e", "says": "Stops the false \"Heating not warming\" alert when one slow room is still heating, and spots a boiler that stops in a warm house sooner.", "updater": "2027-01-01a", "updater_md5": "807c314431876b270da12309b1b1fdd4", "updater_from": ["2026-12-16h"]},
+  "fix": {"version": "2027-01-02a", "part": "huso_home", "name": "Alerts", "md5": "aca566f9d0546d06de0b31558b69723e", "says": "Stops the false \"Heating not warming\" alert, and remembers how long a sensor has been quiet when the hub restarts, so one that has stopped is still reported.", "updater": "2027-01-02a", "updater_md5": "2ff8250099796b10733ecdf541926985", "updater_from": ["2026-12-16h", "2027-01-01a"]},
   "pages": "2026-12-20a",
   "pages_md5": "b3d00900ada3071bae417798854d926c",
   "pages_log": {
