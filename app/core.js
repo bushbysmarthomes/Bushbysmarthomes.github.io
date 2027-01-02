@@ -641,6 +641,424 @@
     return [v, day].filter(Boolean).join(", ");
   }
   const MYTAG = (document.currentScript && document.currentScript.src) || "";
+
+  /* ==== Huso Home on a phone: the same Settings as the wall tablet (2 Jan 2027) ====
+     Taken from the wall tablet's start page (huso.html) by build.py, so the words and the rules are the same. Everything here waits until the home's own hub
+     has said it has Huso Home and answers each page for this login: a home without it, a guest and a holiday let see no difference, except Get help for hosts. */
+  const H = { conn: null, std: false, bench: false, app: { css() {} } };
+  const within = (p, ms) => { let t; return Promise.race([p, new Promise((_, r) => { t = setTimeout(() => r(new Error("No answer from the Huso Hub")), ms); })]).finally(() => clearTimeout(t)); };
+  const tDoc = () => document.getElementById("vMenu") ? document : null, T3 = (q) => { const d = tDoc(); return d && d.querySelector(q); };
+  const t3 = { page: () => { const w = T3("#welcome"); return w && !w.hidden ? w : null; } };
+  { const st = document.createElement("style"); st.textContent = `.bhx .bhs-h .bhs-bk{flex:none;box-sizing:border-box;height:44px;min-height:44px;width:auto;margin:0;padding:0 14px;border:1px solid #E6DCCB;border-radius:12px;background:#fff;color:#13294B;font:700 15px/1 "Nunito Sans",system-ui,sans-serif;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent}.bhx .bhs-h .bhs-bk[hidden]{display:none}.bhs-cog h3[hidden]{display:none}.bhs-cog [data-at]:not([data-at=""]){padding-top:18px}`; document.head.appendChild(st); }
+  /* A page of the hub, shown inside the app: taken from the 3D home (home.html), plus the part after # in its address, which says which page Energy, Damp, Who is home and the rest open at */
+const hubRoot=()=>{try{const u=new URL(window.__bushbyBase||"./",location.href);return /^https?:$/.test(u.protocol)?u.origin:location.origin;}catch(e){return location.origin;}};
+const hubSrc=(f,path)=>{const root=hubRoot();if(root===location.origin){f.src=path;return;}
+ const u=new URL(path,root),dir=u.href.split("?")[0].replace(/[^/]*$/,""),q=s=>JSON.stringify(s),NO='<!doctype html><title>404</title><p>404: Not found</p>';
+ const line="<script>"+'class HubLine{constructor(){this.readyState=0;setTimeout(()=>{this.readyState=1;this.say({type:"auth_required"})},0)}say(d){if(this.readyState===1&&this.onmessage)this.onmessage({data:JSON.stringify(d)})}'+
+  'send(t){const m=JSON.parse(t);if(m.type==="auth")return setTimeout(()=>this.say({type:"auth_ok"}),0);const id=m.id;if(m.type==="ping")return setTimeout(()=>this.say({id,type:"pong"}),0);delete m.id;let h=null;try{h=parent.__bushby.hass()}catch(e){}'+
+  'if(!h||!h.callWS)return setTimeout(()=>this.close(),0);const t0=Date.now(),slow=setTimeout(()=>{try{parent.dispatchEvent(new Event("online"))}catch(e){}},3000),tell=w=>{clearTimeout(slow);const s=Date.now()-t0;if(s>5000)try{const p=h.callService("system_log","write",{message:"Huso page: "+m.type+" "+(m.do||"")+" "+w+" after "+(s/1000).toFixed(1)+" s",level:"warning",logger:"huso.page"});if(p&&p.catch)p.catch(()=>{})}catch(e){}};h.callWS(m).then(r=>(tell("answered"),this.say({id,type:"result",success:true,result:r===undefined?null:r})),e=>{tell("line dropped");if(e&&typeof e==="object"&&e.code!=null&&typeof e.code!=="number")this.say({id,type:"result",success:false,error:{code:e.code,message:e.message}});else this.close()})}'+
+  'close(){if(this.readyState===3)return;this.readyState=3;if(this.onclose)this.onclose({})}}HubLine.OPEN=1;'+"</"+"script>";
+ fetch(u.href,{cache:"no-cache"}).then(r=>r.ok?r.text():NO).then(t=>{
+  t=t.replace(/,\s*location\.origin\)/g,()=>","+q(location.origin)+")").replace(/\blocation\.search\b/g,()=>q(u.search)).replace(/\blocation\.hash\b/g,()=>q(u.hash)).replace(/\blocation\.origin\b/g,()=>q(root)).replace(/\blocation\.host\b/g,()=>q(u.host)).replace(/\blocation\.protocol\b/g,()=>q(u.protocol))
+   .replace(/localStorage\.getItem\("hassTokens"\)/g,()=>"'{\"access_token\":\"-\",\"refresh_token\":\"-\",\"expires\":9000000000000000}'").replace(/new WebSocket\(/g,"new HubLine(")
+   .replace(/fetch\("videos\.json"/g,()=>"fetch("+q(dir+"videos.json")).replace(/(poster|src)="' \+ esc\(v\.id\)/g,(_,a)=>a+'="'+dir+"' + esc(v.id)")
+   .replace(/<head>/i,()=>"<head>"+line);
+  if(f.isConnected)f.srcdoc=t;}).catch(()=>{if(f.isConnected)f.srcdoc=NO;});};
+  const BK = '<button class="bhs-bk" type="button" data-a="bk" data-noaway hidden></button>';
+  const bkSay = (wrap, kind) => { const b = wrap.querySelector(".bhs-bk"); b.hidden = !kind; b.textContent = kind === "menu" ? "‹ Menu" : "‹ Back"; b.setAttribute("aria-label", kind === "menu" ? "Back to the Menu" : "Back"); };
+  const menuWin = (any) => { const L = [window]; try { L.push(tDoc().defaultView); } catch (e) {} for (const w of L) try { if (typeof w.__husoToMenu === "function" && (any || w.__husoFromMenu === true)) return w; } catch (e) {} return null; };
+  // __husoFromMenu answers for the page on screen, so it's read once this window is up. A page of the 3D home underneath (Upkeep, say) makes this an inner screen: "‹ Back" to it, and the X shuts it too
+  const under3 = () => { try { return t3.page() || T3(".bzdv") || T3(".bzstat:not([hidden])") || null; } catch (e) { return null; } }; // 2.32: Devices and Home status too, so Add or reconnect a device has its Back
+  let helpFrom = null; document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("[data-bzgh]")) { helpFrom = menuWin(); setTimeout(() => { helpFrom = null; }, 1500); } }, true); // Menu > Help > Get help: Help shuts itself first
+  const toMenu = (w) => { try { w.__husoToMenu(); } catch (e) {} };
+  // the X: this window is already shut; shut what it was opened over too, from the top down. A page with something unsaved asks first, and everything under it then stays.
+  const leaveAll = (n = 0) => { const w = topSheet() || under3(); if (!w || n > 4) return; if (!w.matches(".bhx,#huso-page,#huso-pair")) { const x = [...w.querySelectorAll(".wx,[data-go=close],[data-bzhx],[aria-label^='Close']")].find((b) => b.getClientRects().length); if (x) x.click(); return; } if (w.askShut) w.askShut(); else { const x = w.querySelector(".bhs-x"); if (x) x.click(); } setTimeout(() => { if (!w.isConnected) leaveAll(n + 1); }, 80); };
+  const HELP_CSS = `.bhx.bhhw{z-index:70}.bhh{padding-top:14px}.bhh p{margin:0 0 14px;color:#5A6472;font-size:15px}.bhh p.bad{margin-top:-8px;color:#A3261C;font-weight:700}.bhh label{display:block;margin:0 0 6px;font-weight:800}.bhh a{color:#13294B}.bhh p b{color:#0F1B2D;-webkit-user-select:text;user-select:text}
+  .bhh textarea{display:block;width:100%;box-sizing:border-box;margin:0 0 16px;padding:12px;border:1.5px solid #8A93A0;border-radius:12px;background:#fff;color:#0F1B2D;font:16px/1.4 "Nunito Sans",system-ui,sans-serif;resize:vertical}.bhh textarea[aria-invalid]{border-color:#A3261C}
+  .bhh details{margin:0 0 14px}.bhh summary{min-height:44px;display:flex;align-items:center;color:#13294B;font-weight:700;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+  .bhh dl{margin:0 0 16px;border-top:1px solid #E6DCCB;font-size:15px}.bhh dl div{display:flex;gap:12px;padding:9px 2px;border-bottom:1px solid #E6DCCB}.bhh dt{flex:none;width:38%;color:#5A6472}.bhh dd{flex:1;min-width:0;margin:0;overflow-wrap:anywhere}
+  .bhh h3{margin:20px 0 8px;font-size:17px;font-weight:800}.bhh ol{margin:0 0 16px;padding-left:22px}.bhh li{margin:0 0 9px;padding-left:4px}
+  .bhe-c{margin:0 0 6px}.bhh .bhe-c a{display:flex;align-items:center;gap:12px;min-height:54px;margin:0 0 8px;padding:8px 14px;box-sizing:border-box;border-radius:12px;background:#13294B;color:#fff;text-decoration:none}.bhe-c b{flex:1;min-width:0;overflow-wrap:anywhere}.bhe-c span{flex:none;font-size:15px}
+  .bhew input{display:block;width:100%;height:50px;box-sizing:border-box;margin:0 0 14px;padding:0 12px;border:1.5px solid #8A93A0;border-radius:12px;background:#fff;color:#0F1B2D;font:16px "Nunito Sans",system-ui,sans-serif}.bhew input[aria-invalid]{border-color:#A3261C}.bhew input::placeholder{color:#6B7684}
+  .bhew fieldset{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0;padding:0;border:0}.bhew legend{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}.bhew form p.bad{margin:0 0 12px}.bhew .bhx-b{justify-content:center;font-weight:700}
+  .bh2-l{margin:0 0 16px;background:#fff;border:1px solid #E6DCCB;border-radius:14px;overflow:hidden}.bh2-r{display:flex;align-items:center;gap:12px;min-height:60px;padding:8px 14px;border-top:1px solid #EFE8DB;margin-top:-1px}.bh2-r div{flex:1;min-width:0}.bh2-r b,.bh2-r small{display:block;overflow-wrap:anywhere}.bh2-r small{color:#5A6472;font-size:15px}
+  .bh2-r button{flex:none;min-height:48px;padding:0 4px;border:0;background:none;color:#A3261C;font:800 15px "Nunito Sans",system-ui,sans-serif;text-decoration:underline;text-underline-offset:3px;cursor:pointer}.bh2-r button:focus-visible{outline:3px solid #13294B;outline-offset:2px}.bhpw2 .bhx-b{justify-content:center;font-weight:700;margin-bottom:14px}
+  .bhh .bhx-b{justify-content:center;text-align:center;font-weight:800;font-size:16px}.bhh :is(textarea,input,select,summary,a,button):focus-visible{outline:3px solid #13294B;outline-offset:2px}`;
+  const HELP_TO = "support@husohome.co.uk", HELP_AT = "https://help.husohome.co.uk/send";
+  let helpDraft = "";
+  const hubNow = () => (window.__bushby && window.__bushby.hass && window.__bushby.hass()) || (peopleHome && peopleHome.hass); // the host dashboard has no 3D home to ask
+  async function phoneKind() {
+    const u = navigator.userAgent; let m;
+    if (/iPad/.test(u) || (/Macintosh/.test(u) && navigator.maxTouchPoints > 1)) return "iPad";
+    if ((m = /iPhone OS (\d+(?:_\d+)*)/.exec(u))) return "iPhone, iOS " + m[1].replace(/_/g, ".");
+    if ((m = /Android ([\d.]+)(?:; ([^;)]+))?/.exec(u))) {
+      let v = m[1], k = (m[2] || "").replace(/ Build\/.*/, "").trim(); // newer browsers hide the model here ("K") and tell it when asked
+      try { const h = await navigator.userAgentData.getHighEntropyValues(["model", "platformVersion"]); if (h.model) k = h.model; if (parseInt(h.platformVersion)) v = String(parseInt(h.platformVersion)); } catch (e) {}
+      return [/^(K|wv)$/.test(k) ? "Android phone or tablet" : k, "Android " + v].filter(Boolean).join(", ");
+    }
+    return /Windows/.test(u) ? "Windows computer" : /Macintosh/.test(u) ? "Mac" : "Computer";
+  }
+  // Devices where nothing answers. A movement sensor in a quiet room looks the same, so it only counts after 14 days (as on Huso's own board).
+  function deviceNames() {
+    const h = hubNow(), by = {}, out = [];
+    for (const id in h.states) {
+      const e = (h.entities || {})[id], s = h.states[id]; if (!e || !e.device_id || e.hidden || e.platform === "mobile_app") continue;
+      (by[e.device_id] = by[e.device_id] || []).push(s);
+    }
+    for (const d in by) {
+      if (!by[d].every((s) => s.state === "unavailable")) continue;
+      if (by[d].some((s) => /^(motion|occupancy|presence)$/.test((s.attributes || {}).device_class || "") && Date.now() - Date.parse(s.last_changed) < 14 * 864e5)) continue;
+      const x = (h.devices || {})[d] || {}, n = x.name_by_user || x.name || (by[d][0].attributes || {}).friendly_name; if (n) out.push(String(n));
+    }
+    return out.sort((a, b) => a.localeCompare(b));
+  }
+  // 2.17: the bench is opened by its own address, which holds no home code, so Get help and Upgrades couldn't say which home they were from
+  function benchCode() {
+    if (location.protocol === "https:") return "";
+    try { const c = codeOf((((hubNow() || {}).config) || {}).external_url || ""); if (/^huso-[a-z0-9]+$/.test(c)) return c; } catch (e) {} // 31 Dec 2026: a real home's hub knows its own address, so a wall tablet can say which home it is
+    let n = "", b = false; try { n = ((hubNow() || {}).config || {}).location_name || ""; } catch (e) {} try { b = localStorage.getItem("husoBench") === "1"; } catch (e) {}
+    return n === "Bench Home" || (b && !n) ? "huso-f2e0" : "";
+  }
+  async function helpFacts(o) {
+    const h = homes().find((x) => x.id === rget("active")), at = o.url || (h && h.url), code = codeOf(at).startsWith("huso-") ? codeOf(at) : benchCode(), list = [];
+    if (/^huso-[a-z0-9]+$/.test(code)) list.push(["Home code", code]); // never a private address
+    let who = ""; try { who = (hubNow().user || {}).name || ""; } catch (e) {} if (who) list.push(["Signed in as", who]);
+    list.push(["App version", await appVersion() || "not known"]);
+    if (!o.url && window.__bzEngine) list.push(["Huso View version", window.__bzEngine]);
+    list.push(["This device", await phoneKind()]);
+    let live = false; try { const c = hubNow().connection; live = !o.url && !document.querySelector(".bh-lost") && navigator.onLine !== false && Object.keys(hubNow().states).length > 0 && (!c || c.connected !== false); } catch (e) {}
+    if (!live) list.push(["Huso Hub", navigator.onLine === false || o.off ? "Not known, this device is offline" : "Not answering"]);
+    else { const d = deviceNames(); list.push(["Huso Hub", "Answering"], ["Not responding", d.length ? d.slice(0, 15).join(", ") + (d.length > 15 ? " and " + (d.length - 15) + " more" : "") : "Nothing"]); }
+    return list;
+  }
+  /* 28 Dec 2026 (Matt: one Help place): the 3D home's Help page opens this same Get help */ const getHelp = (topic) => { try { if (H.std) helpSheet({ topic: typeof topic === "string" ? topic : "" }, null); } catch (e) {} };
+
+  /* 28 Dec 2026 (Matt: "Lets customers choose drop downs on what the issues are, along with recommendations on how to fix"). Rules from Matt:
+     customers change their own batteries, guests are never asked to (Matt, 30 Dec 2026), so a guest sees no line about batteries; re-connecting: since 28 Dec 2026 the owner or host can do it
+     themselves from a link on these cards (Matt: "refer to it with a link on help cards"), never offered to guests; radiator heads: press nothing (holding the middle button restarts pairing, the dial changes the room);
+     sensors: one short press (two quick flashes = connected, one = not), never hold. Checked against SONOFF's manuals (TRVZB, SNZB-04P/05P, S60ZBTPG) and Lenovo's force-restart steps, 28 Dec 2026. No makes or product names. The chosen topic goes at the top of the message to Huso. */
+  // [id, label, tries, who ("host" = hosts only), last line, example for the message box]. "Reconnect" only where Huso really can: radiators and sensors.
+  const HELP_TOPICS = [
+    ["heat", "Heating or a radiator", ["In Heating, check the room isn't set to Eco or Low, and that Away isn't on.", "Give it 15 minutes to warm up.", "If a radiator says it's not answering, don't press anything on it. Even a short press of its button changes its mode.", "If the boiler isn't firing at all, check it has power and its pressure gauge is in the green."], "", "Still not answering? Reconnect it yourself in a couple of minutes, or tell us below.", "The bedroom radiator won't warm up"],
+    ["sensor", "A sensor not answering", ["A red dashed ring means a sensor hasn't checked in.", "Press its button once (don't hold it, holding it disconnects it).", "Two quick flashes means it's connected. One flash means it isn't.", "If the app shows its battery is low, please change it when you can. Not sure which battery it takes? Tell us below."], "", "One flash, or nothing? Reconnect it yourself in a couple of minutes, or tell us below.", "The hall door sensor shows a red dashed ring"],
+    ["plug", "Lights or plugs", ["Make sure the wall switch or socket is on.", "Press the button on the plug once to switch it on or off by hand (don't hold it).", "A steady blue light on the plug means it's connected. A plug that's been unplugged can take a minute to come back."], "", "No blue light? Reconnect it yourself, or tell us below which one and what it does.", "The lounge lamp won't turn on from the app"],
+    ["button", "A wireless button", ["Press the big button once, firmly, and give it a few seconds.", "Check the lamp or plug it works is switched on at the wall.", "Open Home status, then Devices, to see if it's working and how much battery it has.", "If you hold its small pairing button by mistake, it leaves your Huso Hub and needs reconnecting."], "", "Still nothing? Reconnect it yourself in a couple of minutes. Want it to do something else? Tell us below.", "The button by the sofa doesn't switch the lamp on"],
+    ["boost", "Heating boost", ["A boost can't start while a window is open in that room. Close it, then boost again.", "\"Warm already\" means the room is set at least as warm as the boost.", "If somebody turns the radiator's dial or sets the room in the app, the boost ends in that room and their number stays.", "A radiator can take a few minutes to get the message. Huso keeps trying."], "", "Still cold? Tell us below which room.", "The boost didn't warm the lounge"],
+    ["water", "Hot water", ["After 3 hours on, it rests for half an hour before you can switch it on again.", "In Holiday mode the timer waits. You can still use Boost.", "Huso only says when the water heats. The thermostat on your tank decides how hot it gets.", "If it says the hot water switch isn't answering, check it has power."], "", "Still not right? Tell us below what the Hot water page says.", "The water is cold in the morning"],
+    ["scenes", "Scenes and lights", ["If a lamp didn't change, check it's switched on at the wall.", "A scene only changes the lights that are in it.", "\"Put it back\" works for 10 minutes after you tap a scene."], "", "Still not right? Tell us below which scene and which light.", "Film night doesn't dim the lounge lamp"],
+    ["visitors", "Visitors", ["They sign in with the home code everybody here uses, and the sign-in name shown on their line in Visitors.", "If they hadn't chosen a password within an hour of being added, add them again.", "Access ends by itself, in your home's own time. Give access again lets them back in with the password they had."], "", "Still not right? Tell us below what they see on their phone.", "My house sitter can't sign in"],
+    ["wifi", "Wi-Fi or internet", ["Turn the router off, wait 30 seconds, then turn it back on.", "Give it 5 minutes."], "", "Still down? Contact your broadband provider. Huso can't fix your internet, but it keeps your home running without it and catches up when it's back.", "", "noSend"],
+    ["tablet", "The wall tablet", ["Keep it on its charger.", "If the screen is frozen, hold the tablet's power and volume-down buttons together for about 12 seconds until it turns off.", "Then press the power button to turn it back on. It opens Huso by itself."], "", "Still not working? Tell us below, or use the Huso app on your phone.", "The wall tablet screen is frozen"],
+    ["tub", "The hot tub", ["The tub keeps running by itself even when Huso can't reach it.", "Check the tub's own panel shows a temperature.", "If the panel is blank, check the tub's power switch or trip."], "host", "Still not right? Tell us below what the tub's panel shows.", "The hot tub says it's not answering"],
+    ["app", "The app or the 3D home", ["Close the app fully and open it again.", "Check your phone or tablet has internet."], "", "Still not right? Tell us below what you see.", "The 3D home won't load"],
+    ["bins", "Bin day", ["Open Bin day and check the address.", "If the dates look old, tap Check now."], "", "Dates still wrong? Tell us below what's wrong.", "Bin day shows the wrong collection day"],
+    ["energy", "Energy figures", ["Figures arrive about a day late.", "If it says your sign-in stopped working, reconnect your supplier in Settings."], "", "Still not right? Tell us below what you see.", "Yesterday's energy figures are missing"],
+    ["other", "Something else", [], "", "", "Tell us what's wrong"]
+  ];
+  const TOPIC_NEEDS = { boost: "boost", water: "hot_water", scenes: "scenes", visitors: "visitors" }; // not offered in a home that doesn't have it
+  const topicOk = (t, asked) => t[0] === asked || (!t[3] || hostPage) && (!TOPIC_NEEDS[t[0]] || pgHas[TOPIC_NEEDS[t[0]]] === true) && !(t[0] === "tub" && pgHas.tub === false) && !(t[0] === "button" && !hasButton());
+  const hasButton = () => { try { const h = hubNow(); return Object.keys(h.states).some((i) => i.startsWith("event.") && (h.states[i].attributes || {}).device_class === "button"); } catch (e) { return true; } }; // only in a home that has one; if it can't tell, it's offered
+  const PAIR_TOPICS = ["heat", "sensor", "plug", "button"]; // cards with a Reconnect a device link
+  const pairOk = () => !(hostPage === "guest" || guestLogin);
+  /* ---- huso-start 2.15 (bench, 29 Dec 2026): every finished page opens the same way, full screen over what's there, and closes itself ----
+     Each page sends its own word when its X is pressed ({huso:"boost-close"} and so on), checked against the frame it came from.
+     Layers on the wall tablet: over the 3D home the page sits above every sheet (75) but under the night dimming (90), so the tablet still
+     dims and the first tap only wakes it; over Huso Host it sits above Quick access (1000). The battery stays on top of both. A tap inside
+     the page counts as the tablet being used: without that it would dim, or load a new version, under somebody's finger. */
+  const REFER_ON = false; // Recommend a friend (£25 each) stays out of sight until launch: this one word brings back its line and its page
+  const PAGES = { // dir, closing word, title for screen readers, the hub's command that says it's there (none: Recommend a friend)
+    hot_water: ["huso-hot-water", "hot-water-close", "Hot water", "hot_water"],
+    visitors: ["huso-visitors", "visitors-close", "Visitors", "visitors"],
+    pair: ["huso-pair", "pair-close", "Add or reconnect a device", "pair"],
+    boost: ["huso-boost", "boost-close", "Heating boost", "boost"], scenes: ["huso-scenes", "scenes-close", "Scenes", "scenes"],
+    heat: ["huso-heat", "heat-close", "Heat leaks", "heat_leaks"], refer: ["huso-refer", "refer-close", "Recommend a friend", ""], videos: ["huso-videos", "videos-close", "Help videos", ""],
+    mode: ["huso-home-extras", "extras-close", "Goodnight and Away", "mode"], damp: ["huso-home-extras", "extras-close", "Damp", "damp"], boiler: ["huso-home-extras", "extras-close", "Boiler check", "boiler"],
+    share: ["huso-share", "share-close", "Share Huso", ""], // 2.38 (31 Dec 2026): the website's QR code, never on a guest login
+    support: ["huso-support", "support-close", "Huso support", "support"], people: ["huso-home-extras", "extras-close", "Who's home", "people"], energy_month: ["huso-home-extras", "extras-close", "Energy this month", "energy_month"], care_month: ["huso-home-extras", "extras-close", "Monthly report", "care_month"],
+    notice: ["huso-host-extras", "extras-close", "Guest notice", "guest_notes"], reports: ["huso-host-extras", "extras-close", "Stay reports", "stay_report"], tub: ["huso-host-extras", "extras-close", "Hot tub care", "tub_care"]
+  };
+  if (0) setTimeout(() => fetch("/local/huso-videos/videos.json", { cache: "no-cache" }).then((r) => r.ok ? r.json() : null).then((d) => { H.vids = !!(d && d.sets && (d.sets.host || []).length); }).catch(() => {}), 1500); // 2.25: the host's Help videos, only when this hub has them
+  const PG_HOME = ["mode", "boost", "hot_water", "scenes", "energy_month", "heat", "damp", "boiler", "people", "visitors", "support", "care_month"];
+  const pgApp = () => hostPage === "host" || hostPage === "3d" ? "huso_host" : "huso_home";
+  const PG_HOST = ["boost", "scenes", "notice", "tub", "support"];
+  const pgHas = {}; let pgAt = 0, pgBusy = null; // which of them this hub answers for this login
+  const pgAsk = () => pgBusy || (pgBusy = (async () => {
+    if (!H.conn || hostPage === "guest" || guestLogin) return;
+    let noRad = false;
+    const cold = hostPage ? null : within(H.conn.sendMessagePromise({ type: pgApp() + "/cold", do: "view" }), 12000).then((v) => { pgHas.coldOn = (v || {}).on === true; }, () => {}); // for "3 alerts on" in Settings
+    await Promise.all((hostPage ? PG_HOST : PG_HOME).map((k) => within(H.conn.sendMessagePromise({ type: pgApp() + "/" + PAGES[k][3], do: "view" }), 12000).then((v) => { if (k === "damp") pgHas.dampOn = (v || {}).on === true; if (k === "boiler") noRad = (v || {}).valves === 0; const c = Object.values((v || {}).can || {}); pgHas[k] = k === "mode" ? !c.length || (v.can.use !== false && c.some(Boolean)) : k === "tub" ? (v || {}).tub !== false : k !== "hot_water" || /^(ok|many)$/.test((v || {}).relay); }, // no hot water relay in this home: no line
+      (e) => { const c = (e && (e.code || (e.error && e.error.code))) || ""; if (c === "unknown_command" || c === "unauthorized") pgHas[k] = false; }))); // a slow or lost answer changes nothing
+    if (noRad) pgHas.boost = pgHas.boiler = pgHas.heat = false; // 2.39: a home with no radiator valves has no lines about heating
+    await cold; pgAt = Date.now(); [window, document].forEach((t) => { try { t.dispatchEvent(new CustomEvent("huso-pages", { detail: { ...pgHas } })); } catch (e) {} });
+  })().finally(() => { pgBusy = null; }));
+  /* 2.19 (29 Dec 2026): for the 3D home's Menu and the hub pages. __husoHas(k): true or false once the hub has said if it answers page k for this login, undefined until then
+     (event "huso-pages" on window and document each time it's known). __husoFacts(): a Promise of the same [[name, value], ...] that Get help sends. */
+  window.__husoHas = (k) => hostPage ? undefined : pgHas[k]; window.__husoFacts = () => helpFacts({}).catch(() => []);
+  /* 2.19: Tab stays inside the sheet or page that's on top (they all say aria-modal), round from the last button to the first. Escape reaches it too when the
+     focus was lost, as when a button that was pressed is greyed out. The tour looks after its own keys. */
+  const tabStops = (root) => [...root.querySelectorAll('button,a[href],input,select,textarea,summary,[tabindex]')].filter((x) => x.tabIndex >= 0 && !x.disabled && x.getClientRects().length && x.ownerDocument.defaultView.getComputedStyle(x).visibility !== "hidden" && !(x.type === "radio" && x.name && !x.checked && x.ownerDocument.querySelector(`input[name="${CSS.escape(x.name)}"]:checked`)));
+  function loop(root, e) {
+    const L = tabStops(root), a = root.ownerDocument.activeElement, go = (x) => { e.preventDefault(); if (x) x.focus(); }; if (!L.length) return go(null);
+    if (!a || !root.contains(a) || a === root.ownerDocument.body) return go(e.shiftKey ? L[L.length - 1] : L[0]);
+    if (e.shiftKey ? !L.some((x) => x !== a && a.compareDocumentPosition(x) & 2 && !x.contains(a)) : !L.some((x) => x !== a && a.compareDocumentPosition(x) & 4)) go(e.shiftKey ? L[L.length - 1] : L[0]);
+  }
+  /* where the focus goes when a sheet or page closes: back to what opened it; if that's hidden or gone (a line in the 3D home's Menu), to the sheet still open underneath, or to the Menu button */
+  function focusBack(from) {
+    if (from && from !== document.body && from.isConnected && from.getClientRects().length) return from.focus({ preventScroll: true });
+    const w = topSheet(), e = w ? w.querySelector("h2[tabindex]") || w.querySelector(".bhs-x") : T3("#vMenu"); if (e && e.getClientRects().length) e.focus({ preventScroll: true });
+  }
+  const zOf = (x) => +getComputedStyle(x).zIndex || 0, topSheet = () => [...document.querySelectorAll('.bhx[aria-modal="true"],#huso-page,#huso-pair')].filter((x) => x.getClientRects().length).reduce((a, b) => (a && zOf(a) > zOf(b) ? a : b), null);
+  document.addEventListener("keydown", (e) => {
+    if (!e.isTrusted || !/^(Tab|Escape)$/.test(e.key) || document.getElementById("hstour")) return; const w = topSheet(); if (!w) return; const f = w.querySelector(":scope > iframe");
+    if (e.key === "Tab") { if (!f) return loop(w, e); e.preventDefault(); f.contentWindow.focus(); return; }
+    if (!f && !w.contains(document.activeElement)) { e.preventDefault(); e.stopImmediatePropagation(); w.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }
+  }, true);
+  function openPage(k, o) {
+    const P = PAGES[k]; if (hostPage || !P || k === "refer" && !REFER_ON || !pairOk() || document.querySelector("#huso-pair,#huso-page")) return false;
+    const w = document.createElement("div"), from = document.activeElement, below = topSheet() || under3(), app = pgApp(), q = new URLSearchParams({ app, v: ((window.__husoStart || {}).marks || {})[P[0]] || "2.22" }); w.id = k === "pair" ? "huso-pair" : "huso-page"; w.husoUnder = !!below; /* its first screen then says "‹ Back" */ w.setAttribute("role", "dialog"); w.setAttribute("aria-modal", "true"); w.setAttribute("aria-label", P[2]); w.setAttribute("data-no-back", ""); // the phone's Back button has its own line for it, below
+    w.style.cssText = "position:fixed;inset:0;z-index:2147483100;background:#F4EFE6;box-sizing:border-box;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)";
+    if (o && o.room) q.set("room", o.room); if (P[0] === "huso-host-extras") q.set("tab", k); if (o && o.device) q.set("device", o.device);
+    const f = document.createElement("iframe"); f.title = P[2]; f.style.cssText = "display:block;border:0;width:100%;height:100%"; const at = `/local/${P[0]}/index.html?${q}${P[0] === "huso-home-extras" ? "#" + k : ""}`;
+    const inner = (x) => { try { return f.contentDocument.getElementById(x); } catch (e) { return null; } };
+    const shut = () => { if (!w.isConnected) return; w.remove(); removeEventListener("message", done); document.removeEventListener("keydown", key, true); focusBack(from); if (o && o.after) o.after(); };
+    w.askShut = () => { const x = inner("x"); if (x) { x.click(); w.husoX = false; } else shut(); };
+    const done = (e) => { if (e.source === f.contentWindow && e.origin === location.origin && e.data && e.data.huso === P[1]) { const all = w.husoX; shut(); if (all && below) leaveAll(); }
+      else if (e.source === f.contentWindow && e.origin === location.origin && e.data && e.data.huso === "open-energy" && window.__bzEn && window.__bzEn.menu() === "ok") { shut(); window.__bzEn.open(); } }; // 2.22 (Matt: "You'd think this would take you to the connect energy supplier page")
+    const key = (e) => { if (e.key !== "Escape" || document.querySelector(".bhhw")) return; e.preventDefault(); e.stopImmediatePropagation(); if (!inner("x")) return shut(); const c = f.contentWindow; if (typeof c.husoEsc === "function") c.husoEsc(); else c.document.body.dispatchEvent(new c.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); w.husoX = false; }; // the page's own Escape: one step back, then its own X, so pairing stops too and nothing typed is lost
+    f.addEventListener("load", () => { if (!w.isConnected || !f.hasAttribute("srcdoc") && !f.hasAttribute("src")) return; // the empty frame, before the page is in it
+      if (!inner("x")) { w.innerHTML = '<div class="bhx bhs" style="position:absolute"><div class="bhs-in"><div class="bhs-h">' + BK + '<h2></h2><button class="bhs-x" type="button" aria-label="Close"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l12 12M14 2L2 14"/></svg></button></div><p>This page isn\'t on your Huso Hub yet.</p></div></div>'; w.querySelector("h2").textContent = P[2]; const x = w.querySelector(".bhs-x"); const mw = below ? null : menuWin(); bkSay(w, below ? "back" : mw ? "menu" : ""); w.querySelector(".bhs-bk").onclick = (e) => { e.stopPropagation(); shut(); if (!below) toMenu(mw); }; x.onclick = (e) => { e.stopPropagation(); shut(); if (below) leaveAll(); }; x.focus(); return; }
+      f.contentWindow.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("button"); if (b && !b.closest("[data-foot]")) w.husoX = b.id === "x" && Date.now() - (w.escAt || 0) > 400; }, true); f.contentWindow.addEventListener("keydown", (e) => { if (e.key === "Escape") w.escAt = Date.now(); }, true); // the X shuts what's underneath too; anything else goes back to it
+      ["pointerdown", "touchstart", "keydown", "wheel"].forEach((t) => f.contentWindow.addEventListener(t, () => { dispatchEvent(new Event("wheel")); }, { capture: true, passive: true })); f.contentWindow.addEventListener("keydown", (e) => { if (e.key === "Tab") loop(f.contentDocument.body, e); }, true); f.contentWindow.focus(); });
+    try { H.app.css(); } catch (e) {} w.appendChild(f); document.body.appendChild(w); hubSrc(f, at); addEventListener("message", done); document.addEventListener("keydown", key, true); return true;
+  }
+  const openPair = () => openPage("pair");
+  // A page's own "Get help" button: it posts {huso: "help", topic: "boost"} and Get help opens over the page, which stays as it was underneath
+  addEventListener("message", (e) => { if (e.origin !== location.origin || !e.data || e.data.huso !== "help" || !pairOk()) return; if (![...document.querySelectorAll("iframe")].some((f) => f.contentWindow === e.source) && e.source !== window) return; helpSheet({ topic: String(e.data.topic || "") }, null); });
+  window.__husoPage = openPage; // the Huso Host dashboard opens its pages through this
+  window.__husoPair = (dev) => { if (pairOk()) openPage("pair", typeof dev === "string" && dev ? { device: dev } : null); }; // dev: the hub's id for a device, to open at its reconnect steps
+  const HELP_TIPS_CSS = `.bhh [hidden]{display:none!important}.bhh-pick{appearance:none;-webkit-appearance:none;width:100%;min-height:48px;margin:6px 0 12px;padding:10px 40px 10px 12px;border:1.5px solid #8A93A0;border-radius:12px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' fill='none' stroke='%2313294B' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 14px center;color:#0F1B2D;font:600 16px/1.3 "Nunito Sans",system-ui,sans-serif}
+.bhh-tips{margin:0 0 16px;padding:14px 16px;border-radius:12px;background:#fff;border:1px solid #E6DCCB}.bhh-tips h3{margin:0 0 8px;font:800 16px/1.3 "Nunito Sans",system-ui,sans-serif;color:#0F1B2D}
+.bhh-tips ol{margin:0 0 10px;padding-left:20px}.bhh-tips li{margin:4px 0;color:#0F1B2D}.bhh-tips p{margin:0;font-weight:700;color:#13294B}.bhh-pair{margin:12px 0 0;min-height:44px;padding:0 18px;border-radius:22px;border:1px solid #13294B;background:#fff;color:#13294B;font:700 15px/1 \"Nunito Sans\",system-ui,sans-serif;cursor:pointer}`;
+  /* the 3D home's Help page (Menu > Help), wherever the 3D home is on this screen; Get help on its own if it isn't */
+  function openHomeHelp(up) { const find = (d) => { try { const b = d.getElementById("bzHelpBtn"); if (b) return b; for (const f of d.querySelectorAll("iframe")) { const x = f.contentDocument && find(f.contentDocument); if (x) return x; } } catch (e) {} return null; }; const b = find(document); if (b) { b.click(); const w = b.ownerDocument.defaultView; if (up && typeof w.__husoBackTo === "function") w.__husoBackTo(up); } else helpSheet({}, up || null); } // 2.32: Help from Settings goes back to Settings
+  function helpSheet(o, after) {
+    if (document.querySelector(".bhhw")) return;
+    if (!document.getElementById("bhh-css")) { const s = document.createElement("style"); s.id = "bhh-css"; s.textContent = HELP_CSS; document.head.appendChild(s); }
+    const wrap = document.createElement("div"), from = document.activeElement; wrap.className = "bhx bhs bhhw"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true"); wrap.setAttribute("aria-labelledby", "bhh-t");
+    wrap.innerHTML = `<div class="bhs-in"><div class="bhs-h">${BK}<h2 id="bhh-t" tabindex="-1" style="outline:none">Get help</h2><button class="bhs-x" type="button" data-a="close" aria-label="Close Get help"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l12 12M14 2L2 14"/></svg></button></div>
+      <div class="bhh"><p>If someone could be hurt, call the emergency services first. Huso isn't an emergency service.</p>
+      <label for="bhh-k">What's it about?</label><select id="bhh-k" class="bhh-pick" data-topic></select><div class="bhh-tips" id="bhh-tips" role="region" aria-live="polite" hidden></div>
+      <label for="bhh-m">What's wrong?</label><textarea id="bhh-m" rows="5" maxlength="1000" placeholder="The bedroom radiator won't warm up" aria-describedby="bhh-e"></textarea><p id="bhh-e" class="bad" role="alert" hidden>Write a few words about what's wrong first.</p>
+      <button class="bhx-b go" type="button" data-a="send" disabled>Send to Huso</button>
+      <details data-sent><summary>What Huso gets with it</summary><dl id="bhh-d"></dl></details>
+      <div data-later hidden><p role="alert"><b>Your message wasn't sent.</b> <span></span></p><button class="bhx-b" type="button" data-a="mail">Send it from my email instead</button><button class="bhx-b" type="button" data-a="copy">Copy the message</button><p>Huso's address is <a href="mailto:${HELP_TO}">${HELP_TO}</a>.</p></div></div></div>`;
+    const under = document.querySelector("#huso-pair,#huso-page"); if (under) wrap.style.zIndex = String(+under.style.zIndex + 1); // over the page that asked for it
+    const below = topSheet() || under3(); document.body.appendChild(wrap); const mw = below ? null : helpFrom || menuWin(); helpFrom = null; bkSay(wrap, below ? "back" : mw ? "menu" : "");
+    const q = (x) => wrap.querySelector(x), m = q("#bhh-m"), dl = q("#bhh-d"), send = q("[data-a=send]"); let facts = [], busy = false;
+    m.value = helpDraft;
+    if (!document.getElementById("bhh-tips-css")) { const st = document.createElement("style"); st.id = "bhh-tips-css"; st.textContent = HELP_TIPS_CSS; document.head.appendChild(st); }
+    const topics = () => { const k = q("#bhh-k"), was = k.value; k.innerHTML = `<option value="">Choose one</option>` + HELP_TOPICS.filter((t) => topicOk(t, was || o.topic)).map((t) => `<option value="${t[0]}">${esc(t[1])}</option>`).join(""); k.value = was; };
+    topics(); const known = () => (wrap.isConnected ? topics() : removeEventListener("huso-pages", known)); addEventListener("huso-pages", known); if (Date.now() - pgAt > 6e5) pgAsk();
+    const pick = q("#bhh-k"), tips = q("#bhh-tips"), topic = () => (HELP_TOPICS.find((t) => t[0] === pick.value) || [])[1] || "";
+    pick.onchange = () => { const t = HELP_TOPICS.find((x) => x[0] === pick.value); m.placeholder = (t && t[5]) || "The bedroom radiator won't warm up"; const ns = !!(t && t[6] === "noSend"); [q("label[for=bhh-m]"), m, send, q("[data-sent]")].forEach((x) => { if (x) x.hidden = ns; }); if (ns) { q("#bhh-e").hidden = true; q("[data-later]").hidden = true; } if (!t || !t[2].length) { tips.hidden = true; tips.innerHTML = ""; return; }
+      tips.innerHTML = `<h3>Try this first</h3><ol>${t[2].filter((x) => pairOk() || !/batter/i.test(x)).map((x) => `<li>${esc(x)}</li>`).join("")}</ol>${t[4] ? `<p>${esc(t[4])}</p>` : ""}${PAIR_TOPICS.includes(t[0]) && pairOk() ? `<button type="button" class="bhh-pair" data-a="pair">Reconnect a device</button>` : ""}`; tips.hidden = false; };
+    m.oninput = () => { helpDraft = m.value; if (m.value.trim()) { q("#bhh-e").hidden = true; m.removeAttribute("aria-invalid"); } };
+    if (o.topic && HELP_TOPICS.some((t) => t[0] === o.topic)) { pick.value = o.topic; pick.onchange(); }
+    helpFacts(o).catch(() => []).then((f) => { facts = f; dl.innerHTML = f.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join(""); send.disabled = false; });
+    const said = () => (topic() ? "About: " + topic() + "\n\n" : "") + m.value.trim();
+    const text = () => said() + (facts.length ? "\n\n---\n" + facts.map(([k, v]) => k + ": " + v).join("\n") : "");
+    const ready = () => { if (m.value.trim()) return true; q("#bhh-e").hidden = false; m.setAttribute("aria-invalid", "true"); m.focus(); return false; };
+    const close = () => { wrap.remove(); if (after) after(); else { focusBack(from); if (from && from.tagName === "IFRAME" && from.isConnected) from.contentWindow.focus(); } };
+    wrap.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } });
+    wrap.addEventListener("click", async (e) => {
+      e.stopPropagation(); // the host dashboard listens to every button on the page
+      const b = e.target.closest("button"); if (!b) return; const a = b.dataset.a;
+      if (a === "close") { close(); if (below && b.classList.contains("bhs-x")) leaveAll(); }
+      else if (a === "bk") { close(); if (mw) toMenu(mw); }
+      else if (a === "pair") { if (!under || !under.isConnected) return void openPair(); close(); if (under.id !== "huso-pair") { under.askShut(); setTimeout(() => { if (!under.isConnected) openPair(); }, 60); } } // a page with something unsaved asks first and stays
+      else if (a === "send" && !busy && ready()) {
+        busy = true; send.disabled = true; send.textContent = "Sending…"; q("[data-later]").hidden = true;
+        let why = "", j = {}; const stop = new AbortController(), t = setTimeout(() => stop.abort(), 20000);
+        try {
+          const x = await fetch(HELP_AT, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message: said(), facts }), signal: stop.signal, credentials: "omit", referrerPolicy: "no-referrer" });
+          j = await x.json().catch(() => ({}));
+          if (!x.ok || !j.sent) why = x.status === 429 ? "Wait a minute, then try again." : "Try again, or use your own email.";
+        } catch (e) { why = navigator.onLine === false ? "You're offline. Connect to the internet, then try again." : "Try again, or use your own email."; }
+        clearTimeout(t); busy = false;
+        if (!wrap.isConnected) { if (!why) helpDraft = ""; return; }
+        send.disabled = false; send.textContent = "Send to Huso";
+        if (why) { q("[data-later] span").textContent = why; q("[data-later]").hidden = false; return q("[data-later]").scrollIntoView({ block: "nearest" }); }
+        helpDraft = ""; q("#bhh-t").textContent = "Message sent"; q(".bhh").innerHTML = `<p role="status">${j.ticket ? `Your ticket number is <b>${esc(j.ticket)}</b>.` : "We've got your request."}</p><p>${j.confirmed ? "We've emailed it to you too, and we'll reply there." : j.ticket ? "Keep a note of it. We'll be in touch." : "We'll be in touch."}</p><button class="bhx-b go" type="button" data-a="close">Done</button>`; q("#bhh-t").focus();
+      } else if (a === "mail" && ready()) {
+        const c = (facts.find((x) => x[0] === "Home code") || [])[1];
+        const l = document.createElement("a"); l.href = `mailto:${HELP_TO}?subject=${encodeURIComponent("Huso help" + (c ? ", " + c : ""))}&body=${encodeURIComponent(text().replace(/\r?\n/g, "\r\n"))}`; l.hidden = true; wrap.appendChild(l); l.click(); l.remove();
+      } else if (a === "copy" && ready()) {
+        let ok = false; try { await navigator.clipboard.writeText(text()); ok = true; } catch (x) { const t = document.createElement("textarea"); t.value = text(); wrap.appendChild(t); t.select(); try { ok = document.execCommand("copy"); } catch (y) {} t.remove(); }
+        b.textContent = ok ? "Copied" : "Couldn't copy. Take a screenshot instead"; setTimeout(() => { b.textContent = "Copy the message"; }, 4000);
+      }
+    });
+    q("#bhh-t").focus({ preventScroll: true });
+  }
+
+  // Emergency card (23 Dec 2026, Matt: "Yeah, keep it, build it"): where the water, electricity and boiler are, and who to call. Kept in the hub's own
+  // shared store, so everyone who signs in can read it, only somebody who can change the home can change it, and it's in the backups. A copy stays
+  // on the phone, because a leak can take the hub or the internet with it. Homes only: in a let, a guest's login could read it.
+  const EM = "huso_emergency", EM_AT = [["stopcock", "Water: main stop tap", "Under the kitchen sink, at the back"], ["fuse", "Electricity: fuse box", "In the hall cupboard"], ["boiler", "Boiler", "In the garage"]];
+  const TEL = /^\+?[\d ()-]{3,20}$/;
+  let em = null; // { conn, admin } once the hub has answered
+  const emClean = (v) => { const o = v && typeof v === "object" ? v : {}, t = (x, n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n); const r = {}; EM_AT.forEach(([k]) => { r[k] = t(o[k], 200); }); r.people = (Array.isArray(o.people) ? o.people : []).map((p) => ({ who: t(p && p.who, 40), phone: t(p && p.phone, 20) })).filter((p) => p.who && TEL.test(p.phone)).slice(0, 4); return r; };
+  const emCard = () => { try { return emClean(JSON.parse(store.get("emergency") || "{}")); } catch (e) { return emClean(); } };
+  const emFilled = (c) => EM_AT.some(([k]) => c[k]) || c.people.length > 0;
+  const emShown = () => H.std && !hostPage && !guestLogin && (!!em || emFilled(emCard()));
+  async function setupEmergency(hass, conn, admin) {
+    em = null; if (!H.std || hostPage) return; // the bench is a home and a let in one, so its guest switch is no reason to hide this
+    try { const r = await conn.sendMessagePromise({ type: "frontend/get_system_data", key: EM }); store.set("emergency", r && r.value ? JSON.stringify(emClean(r.value)) : null); em = { conn, admin }; } catch (e) { return; } // an older hub: leave it out
+    const look = () => { const sh = document.getElementById("sheet"); if (!sh || sh.hidden || !sh.classList.contains("bzwater") || sh.querySelector(".bh-em")) return; // the 3D home's own "Water detected"
+      const b = document.createElement("button"); b.type = "button"; b.className = "bh-em"; b.textContent = "Where the stop tap is, and who to call"; b.style.cssText = "display:block;width:100%;min-height:50px;margin:12px 0 0;padding:0 14px;border:0;border-radius:12px;background:#13294B;color:#fff;font:700 16px 'Nunito Sans',system-ui,sans-serif;cursor:pointer"; b.onclick = () => emergencySheet(); sh.appendChild(b); };
+    let sh; for (let i = 0; i < 240 && !(sh = document.getElementById("sheet")); i++) await new Promise((r) => setTimeout(r, 500)); if (sh) { new MutationObserver(look).observe(sh, { childList: true, attributes: true, attributeFilter: ["class", "hidden"] }); look(); }
+  }
+  const wetNow = () => { try { const h = hubNow(); return Object.keys(h.states).filter((i) => i.startsWith("binary_sensor.") && h.states[i].state === "on" && (h.states[i].attributes || {}).device_class === "moisture" && !((h.entities || {})[i] || {}).hidden).map((i) => h.states[i].attributes.friendly_name || i); } catch (e) { return []; } };
+  // A leak alert was tapped: if something is still wet, this card is on top of the list of alerts. The hub's answer can come a little after the page.
+  async function leakCard() { for (let i = 0; i < 40; i++) { if (em) { if (wetNow().length && emShown()) emergencySheet(); return; } await new Promise((r) => setTimeout(r, 500)); } }
+  function emergencySheet(after) {
+    if (document.querySelector(".bhew")) return;
+    if (!document.getElementById("bhh-css")) { const s = document.createElement("style"); s.id = "bhh-css"; s.textContent = HELP_CSS; document.head.appendChild(s); }
+    const wrap = document.createElement("div"), from = document.activeElement; wrap.className = "bhx bhs bhhw bhew"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true"); wrap.setAttribute("aria-labelledby", "bhe-t");
+    wrap.innerHTML = `<div class="bhs-in"><div class="bhs-h">${BK}<h2 id="bhe-t" tabindex="-1" style="outline:none"></h2><button class="bhs-x" type="button" data-a="close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l12 12M14 2L2 14"/></svg></button></div><div class="bhh"></div></div>`;
+    const below = topSheet(); document.body.appendChild(wrap); const mw = below || !after ? null : menuWin(); // it also opens by itself, for a leak
+    const q = (x) => wrap.querySelector(x), box = q(".bhh"), title = q("#bhe-t"); let editing = false, busy = false;
+    const put = (t, html) => { title.textContent = t; box.innerHTML = html; bkSay(wrap, editing || below ? "back" : mw ? "menu" : ""); wrap.scrollTop = 0; title.focus({ preventScroll: true }); };
+    const list = (a) => a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1];
+    const where = (v) => v ? ` <b>${esc(v)}.</b>`.replace(/([.!?])\.<\/b>/, "$1</b>") : "";
+    const view = (said) => {
+      editing = false; const c = emCard(), wet = wetNow(), can = !!(em && em.admin);
+      // The same steps, in the same order, as the 3D home and Help (Matt, 30 Nov and 19 Dec 2026): look first, and only turn the water off for a real leak.
+      put(wet.length ? "Water leak" : "Emergency card", `${said ? `<p role="status"><b>${esc(said)}</b></p>` : ""}${wet.length ? `<p class="bad" role="status">Wet now: ${esc(list(wet))}</p>` : ""}<p style="font-size:20px;font-weight:800;color:#A3261C">In danger? Get out and call 999 or 112.</p>
+        ${c.people.length ? `<div class="bhe-c">${c.people.map((p) => `<a href="tel:${esc(p.phone.replace(/[^+\d]/g, ""))}"><b>Call ${esc(p.who)}</b><span>${esc(p.phone)}</span></a>`).join("")}</div>` : ""}
+        <h3>If there's water</h3><ol><li>Look where the sensor is first. It may only be a splash. Don't touch wet sockets or anything electrical.</li>
+        <li>If it's just a splash, or it's dry: wipe the sensor dry. Leave the water on.</li>
+        <li>If there's a leak or a drip: turn off the water at the main stop tap. Turn it clockwise.${where(c.stopcock)}</li>
+        <li>If water has reached anything electrical: switch the electricity off at the fuse box, but only if you can get to it without touching water.${where(c.fuse)}</li>
+        <li>If you can't stop it, call a plumber.</li></ol>
+        ${EM_AT.some(([k]) => c[k]) ? `<h3>Where things are</h3><dl>${EM_AT.filter(([k]) => c[k]).map(([k, l]) => `<div><dt>${l}</dt><dd>${esc(c[k])}</dd></div>`).join("")}</dl>` : ""}
+        ${can ? `<button class="bhx-b${emFilled(c) ? "" : " go"}" type="button" data-a="edit">${emFilled(c) ? "Change this card" : "Add where things are and who to call"}</button>` : emFilled(c) ? "" : `<p>Ask whoever looks after Huso in your home to add where things are and who to call.</p>`}`);
+    };
+    const edit = () => {
+      editing = true; const c = emCard(), rows = Array.from({ length: 4 }, (_, i) => c.people[i] || { who: "", phone: "" }), hint = ["Plumber", "Neighbour with a key", "Home insurance", "Someone else"];
+      put("Change this card", `<p>Everyone who signs in to this home can see it. Don't write door or alarm codes here.</p><form novalidate>${EM_AT.map(([k, l, h]) => `<label for="bhe-${k}">${l}</label><input id="bhe-${k}" maxlength="200" value="${esc(c[k])}" placeholder="${h}">`).join("")}
+        <h3>Who to call</h3>${rows.map((p, i) => `<fieldset><legend>${i + 1}</legend><input aria-label="Name ${i + 1}" data-who maxlength="40" value="${esc(p.who)}" placeholder="${hint[i]}"><input aria-label="Phone number ${i + 1}" data-tel type="tel" maxlength="20" value="${esc(p.phone)}" placeholder="Phone number"></fieldset>`).join("")}
+        <p class="bad" role="alert" hidden></p><button class="bhx-b go" type="submit">Save</button><button class="bhx-b" type="button" data-a="back">Cancel</button></form>`);
+      const f = q("form"), bad = (t, el) => { const e = q("form .bad"); e.textContent = t; e.hidden = false; if (el) { el.setAttribute("aria-invalid", "true"); el.focus(); } else e.scrollIntoView({ block: "nearest" }); };
+      f.oninput = (e) => { e.target.removeAttribute("aria-invalid"); q("form .bad").hidden = true; };
+      f.onsubmit = async (e) => {
+        e.preventDefault(); if (busy) return; const v = { people: [] };
+        EM_AT.forEach(([k]) => { v[k] = q("#bhe-" + k).value; });
+        for (const r of f.querySelectorAll("fieldset")) { const w = r.querySelector("[data-who]"), t = r.querySelector("[data-tel]"), a = w.value.trim(), b = t.value.trim(); if (!a && !b) continue; if (!a) return bad("Add a name for that number.", w); if (!TEL.test(b)) return bad(`Check the phone number for ${a}.`, t); v.people.push({ who: a, phone: b }); }
+        const c = emClean(v), b = q("[type=submit]"); busy = true; b.disabled = true; b.textContent = "Saving…";
+        const ws = (m) => Promise.race([em.conn.sendMessagePromise(m), new Promise((_, no) => setTimeout(() => no("slow"), 15000))]);
+        try { await ws({ type: "frontend/set_system_data", key: EM, value: c }); const r = await ws({ type: "frontend/get_system_data", key: EM }); if (JSON.stringify(emClean(r && r.value)) !== JSON.stringify(c)) throw 0; store.set("emergency", JSON.stringify(c)); busy = false; if (wrap.isConnected) view("Saved."); }
+        catch (x) { busy = false; if (!wrap.isConnected) return; b.disabled = false; b.textContent = "Save"; bad("That wasn't saved. Check your home is online, then try again."); }
+      };
+    };
+    const close = () => { wrap.remove(); if (after) after(); else focusBack(from); };
+    const up = () => { if (busy) return; editing ? view() : close(); };
+    wrap.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); up(); } });
+    wrap.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; const a = b.dataset.a; if (a === "close") { if (!busy) { close(); if (below) leaveAll(); } } else if (a === "back") up(); else if (a === "bk") { const m = !editing && !busy && mw; up(); if (m) toMenu(m); } else if (a === "edit") edit(); });
+    view();
+  }
+
+  // Phones signed in (23 Dec 2026, for a lost or stolen phone). The hub knows every sign-in but not which phone it is, so each phone writes its
+  // own name beside its sign-in, in that person's private store on the hub. A person can only see and end their own: the hub allows nothing else.
+  // Ending a sign-in works at once. The phone's alerts are switched off too, or a stolen phone would go on showing them.
+  let ph = null; // { conn, base } once a home is open
+  const phKey = (id) => "huso_phone_" + id;
+  const phList = async () => (await Promise.race([ph.conn.sendMessagePromise({ type: "auth/refresh_tokens" }), new Promise((_, no) => setTimeout(() => no("slow"), 15000))])).filter((t) => t.type === "normal");
+  const phGet = async (id) => { try { const r = await ph.conn.sendMessagePromise({ type: "frontend/get_user_data", key: phKey(id) }); return (r && r.value) || {}; } catch (e) { return {}; } };
+  async function setupPhones(hass, conn, base) {
+    ph = null; if (!H.std || hostPage) return;
+    ph = { conn, base };
+    const write = async () => {
+      try {
+        const me = (await phList()).find((t) => t.is_current); if (!me || !ph || ph.conn !== conn) return;
+        let p = null; for (const k of ["push:" + base]) try { p = JSON.parse(store.get(k)); } catch (e) {}
+        const was = await phGet(me.id), now = { name: await phoneKind(), hook: (p && p.webhook_id) || null, dev: (p && p.device_name) || "" };
+        if (was.name !== now.name || (was.hook || null) !== now.hook || (was.dev || "") !== now.dev) await conn.sendMessagePromise({ type: "frontend/set_user_data", key: phKey(me.id), value: now });
+      } catch (e) {}
+    };
+    write(); setTimeout(write, 45000); // again once this phone's alerts are set up
+  }
+  const phWhen = (t) => { const d = new Date(t || NaN); if (isNaN(d)) return "Not used yet"; const m = (Date.now() - d) / 6e4, day = (x) => x.toDateString(), y = new Date(Date.now() - 864e5); return "Last used " + (m < 45 ? "just now" : (day(d) === day(new Date()) ? "today" : day(d) === day(y) ? "yesterday" : d.toLocaleDateString("en-GB", { day: "numeric", month: "long" })) + " at " + d.toTimeString().slice(0, 5)); };
+  const phName = (t, x) => x.name || (/home-assistant\.io\/(android|iOS)/i.test(t.client_id || "") ? "Phone with the older app" : "A phone or computer we don't have a name for");
+  async function phEnd(id) {
+    const x = await phGet(id);
+    await Promise.race([ph.conn.sendMessagePromise({ type: "auth/delete_refresh_token", refresh_token_id: id }), new Promise((_, no) => setTimeout(() => no("slow"), 15000))]);
+    let quiet = !x.hook;
+    if (x.hook && x.dev) for (let i = 0; i < 2 && !quiet; i++) try { // no address to send to any more; signing in again on that phone puts it back. Its name must stay: the hub makes the name of its alerts from it
+      const r = await fetch(ph.base + "/api/webhook/" + encodeURIComponent(x.hook), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "update_registration", data: { app_data: { push_token: "signed-out", push_url: PUSH_URL }, app_version: "0", device_name: x.dev, manufacturer: "Huso", model: "Signed out", os_version: "" } }) });
+      const j = r.ok ? await r.json().catch(() => null) : null; quiet = !!(j && j.device_name) || r.status === 410 || (r.ok && !j);
+    } catch (e) {}
+    try { await ph.conn.sendMessagePromise({ type: "frontend/set_user_data", key: phKey(id), value: null }); } catch (e) {}
+    return quiet;
+  }
+  function phonesSheet(after) {
+    if (document.querySelector(".bhpw2") || !ph) return;
+    if (!document.getElementById("bhh-css")) { const s = document.createElement("style"); s.id = "bhh-css"; s.textContent = HELP_CSS; document.head.appendChild(s); }
+    const wrap = document.createElement("div"), from = document.activeElement; wrap.className = "bhx bhs bhhw bhpw2"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true"); wrap.setAttribute("aria-labelledby", "bh2-t");
+    wrap.innerHTML = `<div class="bhs-in"><div class="bhs-h">${BK}<h2 id="bh2-t" tabindex="-1" style="outline:none">Phones signed in</h2><button class="bhs-x" type="button" data-a="close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l12 12M14 2L2 14"/></svg></button></div><div class="bhh"><p>One moment…</p></div></div>`;
+    const below = topSheet(); document.body.appendChild(wrap); bkSay(wrap, below ? "back" : "");
+    const box = wrap.querySelector(".bhh"); let sure = "", busy = false, tm = 0, items = [];
+    const draw = (said, warn) => {
+      const mine = items.filter((x) => x.t.is_current), others = items.filter((x) => !x.t.is_current);
+      const row = (x) => `<div class="bh2-r"><div><b>${esc(phName(x.t, x.d))}</b><small>${x.t.is_current ? "This phone" : esc(phWhen(x.t.last_used_at || x.t.created_at))}</small></div>${x.t.is_current ? "" : `<button type="button" data-end="${esc(x.t.id)}" aria-label="${sure === x.t.id ? "Confirm: sign out" : "Sign out"} ${esc(phName(x.t, x.d))}"${busy ? " disabled" : ""}>${busy && sure === x.t.id ? "Signing out…" : sure === x.t.id ? "Tap again" : "Sign out"}</button>`}</div>`;
+      box.innerHTML = `${said ? `<p role="status"${warn ? ` class="bad"` : ""}><b>${esc(said)}</b></p>` : ""}${said && !warn ? `<p>${peopleHome ? `Lost that phone? Change your password too, in case it's saved on it.</p><button class="bhx-b go" type="button" data-a="pw">Change my password</button>` : `Lost that phone? Ask whoever looks after Huso in your home for a new password too, in case it's saved on it.</p>`}` : ""}
+        <p>These are your own sign-ins to this home. Lost a phone? Sign it out here. It stops working in Huso straight away.</p>
+        <div class="bh2-l">${[...mine, ...others].map(row).join("")}</div>
+        ${others.length > 1 ? `<button class="bhx-b out" type="button" data-a="all"${busy ? " disabled" : ""}>${sure === "all" ? (busy ? "Signing out…" : "Tap again to sign out everything else") : "Sign out everything except this one"}</button>` : ""}
+        <p>Somebody else's phone? They sign in to Huso on another phone and do this there.</p>`;
+    };
+    const read = async () => { const l = (await phList()).sort((a, b) => Date.parse(b.last_used_at || b.created_at) - Date.parse(a.last_used_at || a.created_at)); items = await Promise.all(l.map(async (t) => ({ t, d: await phGet(t.id) }))); };
+    const load = async (said, warn) => { try { await read(); } catch (e) { if (wrap.isConnected) box.innerHTML = `<div style="margin-top:18px;background:#fff;border:1px solid #E6DCCB;border-radius:16px;padding:16px"><p class="bad" role="alert" style="margin:0 0 12px">Couldn't reach your home just now.</p><button class="bhx-b go" type="button" data-a="again" style="margin:0">Try again</button></div>`; return; } if (wrap.isConnected) draw(said, warn); };
+    const end = async (ids) => {
+      busy = true; clearTimeout(tm); draw(); let loud = false, bad = false;
+      for (const id of ids) try { if (!(await phEnd(id))) loud = true; } catch (e) { bad = true; }
+      busy = false; sure = ""; await load(); const left = items.filter((x) => ids.includes(x.t.id)).length; if (!wrap.isConnected || !box.querySelector(".bh2-l")) return;
+      draw(left || bad ? "That didn't work for every phone. Check the list and try again." : (ids.length > 1 ? "They're signed out." : "That phone is signed out.") + (loud ? " Its alerts couldn't be switched off, so it may still show them. Get help from Huso." : ""), !!(left || bad)); wrap.scrollTop = 0;
+    };
+    const close = () => { if (busy) return; clearTimeout(tm); wrap.remove(); if (after) after(); else focusBack(from); };
+    wrap.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } });
+    wrap.addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b || b.disabled) return; const a = b.dataset.a, id = b.dataset.end || (a === "all" ? "all" : "");
+      if (a === "bk") return close(); if (a === "close") { if (!busy) { close(); if (below) leaveAll(); } return; } if (a === "again") return load(); if (a === "pw") { close(); return peopleSheet("own", after); }
+      if (!id) return;
+      if (sure !== id) { sure = id; draw(); clearTimeout(tm); tm = setTimeout(() => { if (!busy) { sure = ""; if (wrap.isConnected) draw(); } }, 6000); const n = box.querySelector(id === "all" ? "[data-a=all]" : `[data-end="${CSS.escape(id)}"]`); if (n) n.focus(); return; }
+      end(id === "all" ? items.filter((x) => !x.t.is_current).map((x) => x.t.id) : [id]);
+    });
+    wrap.querySelector("h2").focus({ preventScroll: true }); load();
+  }
+
+  async function testAlerts(b) {
+    const t = b.querySelector("small"); if (b.dataset.busy || !H.conn) return;
+    b.dataset.busy = "1"; t.setAttribute("role", "status"); t.classList.remove("bad"); t.textContent = "Sending…";
+    try {
+      const r = await H.conn.sendMessagePromise({ type: "huso_home/test_alert" }), n = Math.max(0, Math.round(+(r && r.sent) || 0));
+      if (r && r.care === false) { t.textContent = "Phone alerts come with Huso Care."; return; } // nothing was sent, so nothing says it was
+      t.textContent = n ? `Sent to ${n} ${n === 1 ? "phone" : "phones"}. Check yours.` : "No phones get alerts yet";
+    } catch (e) {
+      const c = (e && (e.code || (e.error && e.error.code))) || "";
+      t.textContent = c === "unknown_command" ? "Not on this hub yet" : "Didn't send. Try again"; t.classList.add("bad");
+    } finally { delete b.dataset.busy; }
+  }
+
+  window.__husoBack.find(() => { const w = document.querySelector("#huso-page,#huso-pair"); return w && w.askShut ? [{ key: "husopage", lv: 3, close: () => { const f = w.querySelector("iframe"), c = f && f.contentWindow; if (c && typeof c.husoEsc === "function") { c.husoEsc(); w.husoX = false; } else w.askShut(); } }] : []; });
+  /* once a home is open and its login is known */
+  let homeOn = null;
+  async function homeExtras(hass, base, conn) {
+    if (homeOn === conn || guestLogin || hostPage === "guest") return; homeOn = conn; H.conn = conn; H.std = false; Object.keys(pgHas).forEach((k) => { delete pgHas[k]; });
+    if (hostPage) { if (hostPage === "host") { H.std = true; window.__husoGetHelp = getHelp; } return; } // a host's pages are the dashboard's own; only Get help is the app's
+    await pgAsk(); if (!Object.keys(pgHas).some((k) => pgHas[k] === true) || H.conn !== conn) return;
+    H.std = true; window.__husoGetHelp = getHelp; setupEmergency(hass, conn, !!peopleHome); setupPhones(hass, conn, base);
+    dispatchEvent(new CustomEvent("huso-pages", { detail: { ...pgHas } }));
+  }
   // A guest's Settings (18 Dec 2026, Matt: "guests can see this!!!"): the app version and Sign out, and their other homes if they have any.
   // Never the host's People, phone alerts or Alerts & automations. A host in Guest view sees the same page, without being signed out by it.
   let guestLogin = false;
@@ -689,20 +1107,38 @@
     const list = homes(), act = rget("active"), A = alertsPage(), from = document.activeElement;
     const item = (html) => `<div class="bhs-i">${html}</div>`, nm = (h) => esc(h.name || codeOf(h.url));
     const group = (id, title, rows) => `<section class="bhs-g" data-g="${id}"${rows.length ? "" : " hidden"}><h3>${title}</h3><div class="bhs-l">${rows.map(item).join("")}</div></section>`;
-    const wrap = document.createElement("div"); wrap.className = inside ? "bhs inpage" : "bhx bhs"; if (!inside) { wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true"); wrap.setAttribute("aria-label", "Settings"); }
-    wrap.innerHTML = `<div class="bhs-in"><div class="bhs-h"${inside ? " hidden" : ""}><h2>Settings</h2><button class="bhs-x" type="button" data-a="close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l12 12M14 2L2 14"/></svg></button></div>
-      ${group("you", "You", peopleHome ? [setRow("pw", "Password", "Change")] : [])}
+    const cog = !inside && !hostPage && H.std;
+    const pgRow = (k, name, say) => pgHas[k] ? setRow("page", name, say, ` data-page="${k}"`) : "";
+    const cogPages = () => ({ // the same four groups, in the same order, as the wall tablet
+      heat: [pgHas.boiler === false && pgHas.boost === false ? "Energy" : "Energy and heating", [peopleHome && pgRow("boost", "Heating boost", "Temperature and rooms"), pgRow("energy_month", "Energy this month", "Use and target"), pgRow("heat", "Heat leaks", "Which rooms lose heat"), pgRow("damp", "Damp", "Rooms and alert"), pgRow("boiler", "Boiler check", "Is it warming?")]],
+      alerts: ["Alerts and devices", [A && setRow("auto", "Alerts &amp; automations", alertsOn(A)), peopleHome && setRow("testme", "Test my alerts", "Send one"), peopleHome && setRow("pair", "Add or reconnect a device", "Step by step"), emShown() && setRow("emerg", "Emergency card", emFilled(emCard()) ? "" : "Not filled in")]],
+      people: ["People and sign-in", [pgRow("people", "Who's home", "Who's in or out"), peopleHome && setRow("people", "People in this home", ""), pgRow("visitors", "Visitors", "Access for a few days"), peopleHome && setRow("pw", "Change your password", ""), ph && setRow("signed", "Phones signed in", "")]],
+      about: ["Help and about", [setRow("help3d", "Help", "How-to and Get help"), pgRow("care_month", "Monthly report", "How your home did"), pgRow("support", "Huso support", "What we can see, on or off"), setRow("page", "Share Huso", "A code for a friend to scan", ' data-page="share"'), `<div class="bhs-r"><b>App version</b><small data-ver></small></div>`, peopleOrHome() && `<div class="bhs-r"><b>Huso View version</b><small>${homeVersion()}</small></div>`]]
+    });
+    const yours = () => group("homes", "Your homes", [...list.map((h) => h.id === act ? `<div class="bhs-r"><b>${nm(h)}</b><small>This home</small></div>` : setRow("open", nm(h), "Switch", ` data-open="${esc(h.id)}"`)), list.length > 1 && setRow("all", "All homes", ""), setRow("add", "Add a home", "")].filter(Boolean));
+    const cogHtml = () => { const pg = cogPages(); Object.keys(pg).forEach((k) => { pg[k][1] = pg[k][1].filter(Boolean); });
+      const more = (k) => pg[k][1].length ? setRow("more", pg[k][0], "", ` data-more="${k}"`) : "";
+      return `<div data-at="">${group("phone", "This phone", webAlerts ? [setRow("alerts", "Alerts on this iPhone", "Off")] : [])}
+        ${group("home", "This home", [more("heat"), more("alerts"), more("people"), more("about")].filter(Boolean))}${yours()}
+        <button class="bhs-out" type="button" data-a="out">Sign out of this home</button></div>${Object.keys(pg).map((k) => `<div data-at="${k}" hidden>${group("in-" + k, pg[k][0], pg[k][1])}</div>`).join("")}`; };
+    const wrap = document.createElement("div"); wrap.className = inside ? "bhs inpage" : "bhx bhs"; if (cog) wrap.classList.add("bhs-cog"); if (!inside) { wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true"); wrap.setAttribute("aria-label", "Settings"); }
+    wrap.innerHTML = `<div class="bhs-in"><div class="bhs-h"${inside ? " hidden" : ""}>${BK}<h2 tabindex="-1" style="outline:none">Settings</h2><button class="bhs-x" type="button" data-a="close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l12 12M14 2L2 14"/></svg></button></div>
+      ${cog ? `<div class="bhs-cogb">${cogHtml()}</div></div>` : `${group("you", "You", peopleHome ? [setRow("pw", "Password", "Change")] : [])}
       ${group("phone", "This phone", webAlerts ? [setRow("alerts", "Alerts on this iPhone", "Off")] : [])}
       ${group("home", "This home", inside ? [] : [hostPage && hostPage !== "guest" && setRow("flip", hostPage === "host" ? "3D home" : "Host dashboard", "Open"), hostPage && hostPage !== "guest" && has3dHome && setRow("guest", "What guests see", "Open"), peopleHome && setRow("people", "People", ""), A && !hostPage && setRow("auto", "Alerts &amp; automations", alertsOn(A))].filter(Boolean))}
       ${group("homes", "Your homes", [...list.map((h) => h.id === act ? `<div class="bhs-r"><b>${nm(h)}</b><small>This home</small></div>` : setRow("open", nm(h), "Switch", ` data-open="${esc(h.id)}"`)), list.length > 1 && setRow("all", "All homes", ""), setRow("add", "Add a home", "")].filter(Boolean))}
-      ${group("about", "About", [`<div class="bhs-r"><b>App version</b><small data-ver></small></div>`, peopleOrHome() && hostPage !== "host" && `<div class="bhs-r"><b>3D home version</b><small>${homeVersion()}</small></div>`].filter(Boolean))}
-      <button class="bhs-out" type="button" data-a="out">Sign out of this home</button></div>`;
+      ${group("about", hostPage === "host" ? "Help and about" : "About", [hostPage === "host" && H.std && setRow("help", "Get help", "Message Huso"), `<div class="bhs-r"><b>App version</b><small data-ver></small></div>`, peopleOrHome() && hostPage !== "host" && `<div class="bhs-r"><b>3D home version</b><small>${homeVersion()}</small></div>`].filter(Boolean))}
+      <button class="bhs-out" type="button" data-a="out">Sign out of this home</button></div>`}`;
+    const mw = inside ? null : menuWin(); bkSay(wrap, mw ? "menu" : ""); let cogAt = "";
+    const cogShow = (k, focus) => { cogAt = k; wrap.querySelectorAll("[data-at]").forEach((x) => { x.hidden = x.dataset.at !== k; }); const g = k && wrap.querySelector(`[data-at="${k}"] h3`); wrap.querySelector(".bhs-h h2").textContent = g ? g.textContent : "Settings"; if (g) g.hidden = true; bkSay(wrap, k ? "back" : mw ? "menu" : ""); wrap.scrollTop = 0; if (focus) ((!k && wrap.querySelector(`[data-more="${focus}"]`)) || wrap.querySelector(".bhs-h h2")).focus({ preventScroll: true }); window.__husoBack.check(); };
+    const cogBack = (at) => { homeSheet(); const m = at && document.querySelector(`.bhs [data-more="${at}"]`); if (m) m.click(); };
+    const cogAgain = () => { if (!cog) return; const was = JSON.stringify(pgHas); pgAsk().then(() => { if (!wrap.isConnected || JSON.stringify(pgHas) === was || wrap.querySelector(".bhs-box :focus")) return; const at = cogAt, y = wrap.scrollTop; wrap.querySelector(".bhs-cogb").innerHTML = cogHtml(); cogShow(at); dress(); wrap.scrollTop = y; }); };
     if (inside) { inPage = wrap; slot.appendChild(wrap); } else document.body.appendChild(wrap);
-    alertsCheck(wrap); lockSwitch(wrap); shareWire(wrap);
     const count = () => { const b = wrap.querySelector("[data-a=people] small"); if (b) peopleCount().then((n) => { b.textContent = n || ""; }).catch(() => {}); };
-    count(); appVersion().then((v) => { wrap.querySelector("[data-ver]").textContent = v; });
+    const dress = () => { alertsCheck(wrap); lockSwitch(wrap); shareWire(wrap); count(); appVersion().then((v) => { wrap.querySelector("[data-ver]").textContent = v; }); };
+    dress(); cogAgain();
     const close = () => { if (inside) return; wrap.remove(); document.removeEventListener("keydown", esck); if (from && from.isConnected) from.focus(); };
-    const esck = (e) => { if (!wrap.isConnected) return document.removeEventListener("keydown", esck); if (e.key === "Escape" && ![...document.querySelectorAll(".bhx")].some((x) => x !== wrap)) close(); };
+    const esck = (e) => { if (!wrap.isConnected) return document.removeEventListener("keydown", esck); if (e.key === "Escape" && !document.querySelector("#huso-pair,#huso-page") && ![...document.querySelectorAll(".bhx")].some((x) => x !== wrap)) { if (cogAt) cogShow("", cogAt); else close(); } };
     if (!inside) document.addEventListener("keydown", esck);
     const back = (a) => () => { if (!wrap.isConnected) return; count(); const b = wrap.querySelector(`[data-a=${a}]`); if (b) b.focus(); };
     wrap.addEventListener("click", (e) => {
@@ -714,7 +1150,10 @@
       const a = b.dataset.a;
       if (a === "all") go("?view=homes"); else if (a === "add") go("?view=add"); else if (a === "out") signOut();
       else if (a === "people") peopleSheet("", back("people")); else if (a === "pw") peopleSheet("own", back("pw"));
-      else if (a === "auto") { close(); A.open("alert"); }
+      else if (a === "more") cogShow(b.dataset.more, true); else if (a === "bk") { if (cogAt) cogShow("", cogAt); else { close(); toMenu(mw); } }
+      else if (a === "page") openPage(b.dataset.page); else if (a === "pair") openPage("pair"); else if (a === "testme") testAlerts(b); else if (a === "help") helpSheet({}, back("help"));
+      else if (a === "help3d") { const at = cogAt; close(); setTimeout(() => openHomeHelp(() => cogBack(at)), 60); } else if (a === "emerg") emergencySheet(back("emerg")); else if (a === "signed") phonesSheet(back("signed"));
+      else if (a === "auto") { const at = cogAt; close(); if (cog) window.__bushbyBack = Object.assign(() => cogBack(at), { back: true }); A.open("alert"); }
       else if (a === "alerts") { close(); webAlerts(); } else if (a === "close") close();
     });
     if (!inside) wrap.querySelector(".bhs-x").focus({ preventScroll: true });
@@ -1267,7 +1706,7 @@
     let started = false;
     HAWS.subscribeEntities(conn, (ents) => {
       hass.states = ents; isLet = true;
-      if (!started) { started = true; document.body.appendChild(el); setTimeout(() => { setupPush(hass, base, conn); setupWebPush(hass, base, conn); }, 4000); }
+      if (!started) { started = true; document.body.appendChild(el); setTimeout(() => { setupPush(hass, base, conn); setupWebPush(hass, base, conn); homeExtras(hass, base, conn).catch(() => {}); }, 4000); }
       el.hass = { ...hass };
       if (!document.querySelector(".bh-hb")) dress(has3d);
     });
@@ -1523,7 +1962,7 @@
     keepHonest();
     HAWS.subscribeEntities(conn, (ents) => {
       hass.states = ents; isLet = "input_boolean.guests_staying" in ents; guestLogin = isLet && !admin;
-      if (!started) { started = true; document.body.appendChild(el); setTimeout(() => { setupPush(hass, base, conn); setupWebPush(hass, base, conn); if (hostPage !== "guest") setupPeople(hass, base, conn); }, 4000); }
+      if (!started) { started = true; document.body.appendChild(el); setTimeout(() => { setupPush(hass, base, conn); setupWebPush(hass, base, conn); if (hostPage !== "guest") setupPeople(hass, base, conn).then(() => homeExtras(hass, base, conn)).catch(() => {}); }, 4000); }
       el.hass = hostPage === "guest" ? asGuest(hass) : { ...hass };
     });
   }
@@ -1555,7 +1994,7 @@
       if (!HH) return;
       const me = known(), id = me && me.webhook_id; let s = {};
       if (id) { try { s = await HH.setHome({ id, url: base + "/api/webhook/" + id }); HH.check(); } catch (e) {} }
-      // 20 Dec 2026 (Katharine: her hub's home spot was moved after she started sharing, and Matt: "I shouldn't have to do that"):
+      // 20 Dec 2026 (one hub's home spot was moved after she started sharing, and Matt: "I shouldn't have to do that"):
       // each time the app opens, a phone that is sharing checks the home's spot on the hub and quietly takes up a new one.
       try {
         const z = hass.states["zone.home"], c = hass.config || {}, at = (z && z.attributes) || {};
